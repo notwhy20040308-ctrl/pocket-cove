@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,6 +52,18 @@ import androidx.compose.ui.platform.LocalConfiguration
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+
+/**
+ * Phone chat top bar density control provided from [UnifiedChatTopBar] to [ChatOverflowMenu]
+ * so the overflow menu offers a non-swipe 3-tier fallback without occupying any top bar pixels.
+ */
+@Stable
+internal data class ChatTopBarDensityControl(
+    val tier: ChatTopBarDensityTier,
+    val onSelect: (ChatTopBarDensityTier) -> Unit,
+)
+
+internal val LocalChatTopBarDensityControl = compositionLocalOf<ChatTopBarDensityControl?> { null }
 
 /**
  * Shared dual-skin 3-zone chat overflow popover (ISS-245) used by both Liquid Glass
@@ -89,9 +103,14 @@ internal fun ChatOverflowMenu(
     onSelectEdgeHandleSide: (Boolean) -> Unit,
     onRenameRequest: () -> Unit,
     onOpenSettings: () -> Unit,
+    topBarDensityTier: ChatTopBarDensityTier? = null,
+    onSelectTopBarDensityTier: ((ChatTopBarDensityTier) -> Unit)? = null,
 ) {
     val tokens = rememberUiSkinTokens(night, palette)
     val skinTokens = tokens
+    val densityControl = LocalChatTopBarDensityControl.current
+    val effectiveTopBarDensityTier = topBarDensityTier ?: densityControl?.tier
+    val effectiveOnSelectTopBarDensityTier = onSelectTopBarDensityTier ?: densityControl?.onSelect
     val sessionNav = LocalSessionNavigationController.current
     val fullscreenMode = LocalFullscreenModeController.current
     val forceReconnect = LocalForceReconnect.current
@@ -306,6 +325,14 @@ internal fun ChatOverflowMenu(
                         onSessionMenu(false)
                         fullscreenMode.onToggle(!fullscreenMode.enabled)
                     }
+                )
+            }
+
+            if (effectiveTopBarDensityTier != null && effectiveOnSelectTopBarDensityTier != null) {
+                OverflowTopBarDensityRow(
+                    selectedTier = effectiveTopBarDensityTier,
+                    tokens = tokens,
+                    onSelect = effectiveOnSelectTopBarDensityTier,
                 )
             }
         }
@@ -637,6 +664,93 @@ private fun OverflowLivePill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun OverflowTopBarDensityRow(
+    selectedTier: ChatTopBarDensityTier,
+    tokens: UiSkinTokens,
+    onSelect: (ChatTopBarDensityTier) -> Unit,
+) {
+    val menuLabel = stringResource(R.string.chat_topbar_density_menu_label)
+    val trackShape = tokens.shapes.chip
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            text = menuLabel,
+            fontSize = 10.5.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 3.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(trackShape)
+                .background(tokens.colors.insetBg)
+                .border(0.7.dp, tokens.colors.divider.copy(alpha = 0.72f), trackShape)
+                .semantics { contentDescription = menuLabel }
+                .padding(2.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (tier in ChatTopBarDensityTier.entries) {
+                val selected = tier == selectedTier
+                val tierLabel = stringResource(
+                    when (tier) {
+                        ChatTopBarDensityTier.MINIMAL_NUMERIC -> R.string.chat_topbar_density_l1
+                        ChatTopBarDensityTier.COMPACT_SINGLE -> R.string.chat_topbar_density_l2
+                        ChatTopBarDensityTier.FULL_EXPANDED -> R.string.chat_topbar_density_l3
+                    },
+                )
+                val segBg by animateColorAsState(
+                    targetValue = if (selected) {
+                        tokens.colors.softTint(tokens.colors.accent, strong = true)
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = tween(durationMillis = 120),
+                    label = "overflowTopBarDensityBg",
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 28.dp)
+                        .clip(trackShape)
+                        .background(segBg)
+                        .then(
+                            if (selected) {
+                                Modifier.border(
+                                    width = 0.8.dp,
+                                    color = tokens.colors.accent.copy(alpha = 0.45f),
+                                    shape = trackShape,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable { onSelect(tier) }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = tierLabel,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) tokens.colors.accent else tokens.colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -5,9 +5,25 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -16,7 +32,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
@@ -156,10 +171,37 @@ internal fun ProjectIdeasEdge(
     updateDraft: (String) -> Unit,
     topTuckedSide: ChromeTuckSide = ChromeTuckSide.NONE,
     suppressedByReadingMode: Boolean = false,
+    sessionDocuments: List<SessionDocumentMention> = emptyList(),
 ) {
     val hubEnabled = LocalEngineeringHubController.current.enabled
     val host = LocalProjectIdeas.current ?: return
     val session = state.activeSession ?: return
+    val sessionProject = host.key(session.projectId, session.projectName)
+    val starredHost = LocalStarredDocumentHost.current
+    val resolvedSessionDocuments = remember(
+        sessionDocuments,
+        session.id,
+        session.displayTitle,
+        sessionProject,
+        session.projectId,
+        state.mapData.turns,
+    ) {
+        if (sessionDocuments.isNotEmpty()) {
+            sessionDocuments
+        } else {
+            collectSessionDocumentMentions(
+                sessionId = session.id,
+                sessionTitle = resolveChatTopBarTitle(session),
+                projectKey = sessionProject ?: session.projectId,
+                turns = state.mapData.turns,
+            )
+        }
+    }
+    LaunchedEffect(starredHost, session.id, resolvedSessionDocuments) {
+        if (starredHost != null && resolvedSessionDocuments.isNotEmpty()) {
+            starredHost.store.observeMentions(resolvedSessionDocuments)
+        }
+    }
     val choices = remember(host.hub, host.projectNames, session.projectId, session.projectName) {
         host.choices(session.projectId, session.projectName)
     }
@@ -178,7 +220,6 @@ internal fun ProjectIdeasEdge(
             hubEnabled = hubEnabled,
         )
     ) return
-    val sessionProject = host.key(session.projectId, session.projectName)
     key(session.id) {
         val showHandle = resolveEdgeHandleVisible(
             hubEnabled = hubEnabled,

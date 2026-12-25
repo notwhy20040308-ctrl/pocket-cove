@@ -434,6 +434,35 @@ class MainActivity : ComponentActivity() {
                 runCatching { PocketHttp.knownGatewayId(vm.store, PocketHttp.activeEndpoint(vm.store)) }.getOrNull()
             )
             val homePositionMemory = rememberHomePositionMemory(homeGatewayScope)
+            val starredDocStore = remember(activeHostId) { StarredDocumentStore(applicationContext) }
+            LaunchedEffect(activeHostId, dir.connMeta.online, chrome.offlineDemoMode) {
+                val scope = withContext(Dispatchers.IO) { resolveReaderGatewayScope(vm.store) }
+                starredDocStore.bindScope(scope)
+            }
+            var showHomeStarredDocsSheet by remember(activeHostId) { mutableStateOf(false) }
+            var homeOpenedReaderRequest by remember(activeHostId) { mutableStateOf<ReaderSheetRequest?>(null) }
+            fun openSessionByIdFromUi(targetSessionId: String): Boolean {
+                val sid = targetSessionId.trim()
+                if (sid.isEmpty()) return false
+                val target = vm.findOrBuildSessionItem(sid)
+                if (target == null) {
+                    vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_invalid_session_id, sid))
+                    return false
+                }
+                showHomeStarredDocsSheet = false
+                homeOpenedReaderRequest = null
+                if (vm.state.value.activeSession?.id == target.id) {
+                    return true
+                }
+                if (vm.state.value.activeSession != null) {
+                    val reading = themeHost.continuity.let { c -> c.capture(); c.reading }
+                    themeHost.continuity.openedReaderRequest.value = null
+                    vm.openNestedChat(target, reading)
+                } else {
+                    openChatFromUi(target)
+                }
+                return true
+            }
             ProvideAppLanguageLocals(localizedContext = localizedContext) {
             val baseDensity = LocalDensity.current
             val scaledDensity = remember(baseDensity.density, baseDensity.fontScale, displayPrefs.fontScale) {
@@ -599,8 +628,42 @@ class MainActivity : ComponentActivity() {
                             } ?: ParentSubagentSignal()),
                             LocalHomePositionMemory provides homePositionMemory,
                             LocalFullscreenModeController provides fullscreenModeController,
-                            LocalSessionNavigationController provides remember(activeMeta.sessionBackStackDepth) {
-                                SessionNavigationController(activeMeta.sessionBackStackDepth, onBackToHome = ::leaveChatFromUi)
+                            LocalSessionNavigationController provides remember(
+                                activeMeta.sessionBackStackDepth,
+                                activeSession?.id,
+                                activeSession?.displayTitle,
+                                activeSession?.projectId,
+                            ) {
+                                SessionNavigationController(
+                                    backStackDepth = activeMeta.sessionBackStackDepth,
+                                    onBackToHome = ::leaveChatFromUi,
+                                    onOpenSessionById = ::openSessionByIdFromUi,
+                                    activeSessionId = activeSession?.id,
+                                    activeSessionTitle = activeSession?.displayTitle?.takeIf { it.isNotBlank() }
+                                        ?: activeSession?.id.orEmpty(),
+                                    activeProjectKey = activeSession?.projectId.orEmpty(),
+                                )
+                            },
+                            LocalStarredDocumentHost provides remember(starredDocStore, activeSessionId, dir.sessions) {
+                                StarredDocumentHost(
+                                    store = starredDocStore,
+                                    onOpenDocument = { req ->
+                                        showHomeStarredDocsSheet = false
+                                        if (vm.state.value.activeSession != null) {
+                                            themeHost.continuity.openedReaderRequest.value = req
+                                        } else {
+                                            homeOpenedReaderRequest = req
+                                        }
+                                    },
+                                    onJumpToSession = ::openSessionByIdFromUi,
+                                    onOpenStarredSheet = { showHomeStarredDocsSheet = true },
+                                    sessionTitleResolver = { sid ->
+                                        dir.sessions.firstOrNull { it.id == sid }?.displayTitle?.takeIf { it.isNotBlank() }
+                                            ?: vm.state.value.platformSessionsByAgent.values.asSequence().flatten()
+                                                .firstOrNull { it.id == sid }?.displayTitle?.takeIf { it.isNotBlank() }
+                                            ?: ""
+                                    },
+                                )
                             },
                             LocalReduceMotion provides reduceMotion,
                             LocalDeskPool provides hostPool.takeUnless { chrome.offlineDemoMode },
@@ -634,6 +697,37 @@ class MainActivity : ComponentActivity() {
                                             overlays = overlays,
                                             continuity = themeHost.continuity,
                                             latestLocalizedContext = { latestLocalizedContext },
+                                        )
+                                    }
+                                    if (showHomeStarredDocsSheet) {
+                                        StarredDocumentsModalSheet(
+                                            activeSessionId = activeSessionId,
+                                            onOpenDoc = { req ->
+                                                showHomeStarredDocsSheet = false
+                                                if (vm.state.value.activeSession != null) {
+                                                    themeHost.continuity.openedReaderRequest.value = req
+                                                } else {
+                                                    homeOpenedReaderRequest = req
+                                                }
+                                            },
+                                            onJumpToSession = { sid ->
+                                                showHomeStarredDocsSheet = false
+                                                openSessionByIdFromUi(sid)
+                                            },
+                                            onDismiss = { showHomeStarredDocsSheet = false },
+                                            onToast = vm::showToast,
+                                        )
+                                    }
+                                    homeOpenedReaderRequest?.let { req ->
+                                        FileAndDiffReaderSheet(
+                                            request = req,
+                                            paper = !uiSkinTokens.capabilities.floatingChrome,
+                                            night = chrome.nightMode,
+                                            palette = chrome.themePalette,
+                                            onToast = vm::showToast,
+                                            onDismiss = { homeOpenedReaderRequest = null },
+                                            dockInChat = false,
+                                            onSwitchRequest = { next -> homeOpenedReaderRequest = next },
                                         )
                                     }
                                 }

@@ -38,13 +38,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -187,11 +189,14 @@ internal fun UnifiedHomeHeader(
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
     provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
+    val isFloating = tokens.capabilities.floatingChrome
+    val isDemo = offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE
+    val isDegraded = offline || rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
     val dotCol = when {
-        offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> tokens.colors.accent
-        offline -> tokens.colors.warn
+        isDemo -> tokens.colors.accent
+        offline -> tokens.colors.danger
         rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS -> tokens.colors.warn
-        else -> tokens.colors.connectedAccent
+        else -> tokens.colors.live
     }
     val tinyStatus = HomeHeaderMetrics.localizedTinyStatus(
         fixtureScenario = fixtureScenario,
@@ -203,7 +208,7 @@ internal fun UnifiedHomeHeader(
     val hostHub = LocalHostHubController.current
     val haptic = LocalHapticFeedback.current
     val activeHost = hostHub.index.activeEntry()
-    val showHostSlot = hostHub.wired && (hostHub.index.hosts.size > 1 || activeHost.shortLabel.isNotBlank())
+    val showHostSlot = hostHub.wired && hostHub.index.hosts.size > 1
     val slotBadgeText = activeHost.displayShortBadge()
     val otherAttention = if (hostHub.wired) hostHub.index.otherHostsAttentionCount() else 0
     val otherPending = if (hostHub.wired) hostHub.index.otherHostsPendingCount() else 0
@@ -219,10 +224,10 @@ internal fun UnifiedHomeHeader(
         null
     }
 
-    val startPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp else 16.dp
-    val endPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp else 14.dp
-    val topPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_TOP_PADDING_DP.dp else 10.dp
-    val bottomPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_BOTTOM_PADDING_DP.dp else 9.dp
+    val startPad = 16.dp
+    val endPad = 14.dp
+    val topPad = if (isFloating) HomeHeaderMetrics.HEADER_TOP_PADDING_DP.dp else 10.dp
+    val bottomPad = if (isFloating) HomeHeaderMetrics.HEADER_BOTTOM_PADDING_DP.dp else 9.dp
 
     Row(
         modifier = Modifier
@@ -231,95 +236,102 @@ internal fun UnifiedHomeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MastheadIdentityWithHost(tokens.night, tokens.palette, Modifier.weight(1f)) {
-            if (tokens.capabilities.floatingChrome) {
-                val plateMod = with(provider) {
-                    Modifier
+            if (isFloating) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
                         .height(HomeHeaderMetrics.mastheadHeight)
-                        .floatingOverlaySurface(tokens = tokens, tint = tokens.colors.accent)
-                }
-                    .semantics { contentDescription = linkStatusDesc }
-                    .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
-                Box(modifier = plateMod, contentAlignment = Alignment.CenterStart) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 11.dp),
-                    ) {
-                        Box(Modifier.size(7.5.dp).clip(CircleShape).background(dotCol))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            fontSize = 14.sp,
-                            fontFamily = tokens.typography.titleFont,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.2).sp,
-                            color = tokens.colors.inkPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                        .clip(tokens.shapes.chip)
+                        .semantics { contentDescription = linkStatusDesc }
+                        .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
+                        .padding(horizontal = 4.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(14.dp)) {
+                        Box(
+                            Modifier
+                                .size(13.dp)
+                                .clip(CircleShape)
+                                .background(dotCol.copy(alpha = if (tokens.night) 0.24f else 0.16f)),
                         )
-                        if (showHostSlot) {
-                            Spacer(Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(tokens.shapes.badge)
-                                    .background(tokens.colors.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = slotBadgeText,
-                                    style = TextStyle(
-                                        fontSize = 10.sp,
-                                        fontFamily = tokens.typography.metaFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum",
-                                        color = tokens.colors.accent,
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                        if (otherAttention > 0) {
-                            Spacer(Modifier.width(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (otherPending > 0) tokens.colors.warn else tokens.colors.accent),
+                        Box(
+                            Modifier
+                                .size(7.5.dp)
+                                .clip(CircleShape)
+                                .background(dotCol),
+                        )
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        fontSize = 17.sp,
+                        fontFamily = tokens.typography.titleFont,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                        color = tokens.colors.inkPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (showHostSlot) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(tokens.shapes.badge)
+                                .background(tokens.colors.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = slotBadgeText,
+                                style = TextStyle(
+                                    fontSize = 10.sp,
+                                    fontFamily = tokens.typography.metaFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                    color = tokens.colors.accent,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
-                        val showCompactTinyStatus = tinyStatus.isNotEmpty() && (!showHostSlot || offlineDemoMode)
-                        if (showCompactTinyStatus) {
-                            val isDegraded = offline || rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
-                            val statusInk = when {
-                                isDegraded -> tokens.colors.warn
-                                offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> tokens.colors.accent
-                                else -> tokens.colors.inkSecondary
-                            }
-                            Spacer(Modifier.width(5.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(tokens.shapes.badge)
-                                    .background(statusInk.copy(alpha = if (tokens.night) 0.20f else 0.12f))
-                                    .padding(horizontal = 5.5.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = tinyStatus,
-                                    style = TextStyle(
-                                        fontSize = 10.sp,
-                                        fontFamily = tokens.typography.metaFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                        color = statusInk,
-                                        textAlign = TextAlign.Center,
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
+                    }
+                    if (otherAttention > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (otherPending > 0) tokens.colors.warn else tokens.colors.accent),
+                        )
+                    }
+                    if (tinyStatus.isNotEmpty() && (isDegraded || isDemo)) {
+                        val statusInk = when {
+                            offline -> tokens.colors.danger
+                            isDegraded -> tokens.colors.warn
+                            else -> tokens.colors.accent
+                        }
+                        Spacer(Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(tokens.shapes.badge)
+                                .background(statusInk.copy(alpha = if (tokens.night) 0.20f else 0.12f))
+                                .padding(horizontal = 5.5.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = tinyStatus,
+                                style = TextStyle(
+                                    fontSize = 10.sp,
+                                    fontFamily = tokens.typography.metaFont,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                    color = statusInk,
+                                    textAlign = TextAlign.Center,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -345,7 +357,7 @@ internal fun UnifiedHomeHeader(
                             fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.6.sp,
-                            color = if (offline) tokens.colors.warn else tokens.colors.inkSecondary,
+                            color = if (offline) tokens.colors.danger else tokens.colors.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -392,68 +404,83 @@ internal fun UnifiedHomeHeader(
             }
         }
 
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
+        val capsuleSurfaceMod = with(provider) {
+            if (isFloating) {
+                Modifier.floatingOverlaySurface(
+                    tokens = tokens,
+                    tint = Color.Unspecified,
+                    shape = tokens.shapes.chip,
+                )
+            } else {
+                Modifier.controlPillSurface(
+                    tokens = tokens,
+                    shape = tokens.shapes.chip,
+                    active = false,
+                    tint = Color.Unspecified,
+                )
+            }
+        }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(if (tokens.capabilities.floatingChrome) 4.dp else 6.dp),
+            modifier = capsuleSurfaceMod
+                .height(38.dp)
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            UnifiedHeaderActionButton(
+            UnifiedHeaderCapsuleIconButton(
                 desc = stringResource(R.string.home_cd_search_sessions),
                 active = searchActive,
                 onClick = onToggleSearch,
                 tokens = tokens,
-                provider = provider,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
                     tint = if (searchActive) tokens.colors.accent else tokens.colors.inkPrimary,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(16.5.dp),
                 )
             }
-            UnifiedHeaderActionButton(
+            UnifiedHeaderCapsuleIconButton(
                 desc = stringResource(R.string.home_cd_new_session),
                 onClick = onOpenCreateSession,
                 tokens = tokens,
-                provider = provider,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = null,
-                    tint = tokens.colors.sealAccent,
-                    modifier = Modifier.size(17.dp),
+                    tint = if (isFloating) tokens.colors.inkPrimary else tokens.colors.sealAccent,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            UnifiedHeaderActionButton(
+            UnifiedHeaderCapsuleIconButton(
                 desc = stringResource(R.string.home_cd_toggle_theme),
                 onClick = onToggleNight,
                 tokens = tokens,
-                provider = provider,
             ) {
-                DayNightLineIcon(nightMode = tokens.night, tint = tokens.colors.inkPrimary, size = 15.5.dp)
+                DayNightLineIcon(nightMode = tokens.night, tint = tokens.colors.inkPrimary, size = 16.dp)
             }
             Box {
-                UnifiedHeaderActionButton(
+                UnifiedHeaderCapsuleIconButton(
                     desc = stringResource(R.string.common_settings),
                     onClick = onOpenSettings,
                     tokens = tokens,
-                    provider = provider,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = null,
-                        tint = tokens.colors.inkSecondary,
-                        modifier = Modifier.size(15.5.dp),
+                        tint = tokens.colors.inkPrimary.copy(alpha = 0.86f),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
                 if (hasAvailableUpdate) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = (-1).dp, y = 1.dp)
-                            .size(7.5.dp)
+                            .offset(x = (-4).dp, y = 4.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (tokens.capabilities.floatingChrome) tokens.colors.live else tokens.colors.sealAccent)
+                            .background(if (isFloating) tokens.colors.live else tokens.colors.sealAccent)
                             .border(1.1.dp, tokens.colors.cardBg, CircleShape),
                     )
                 }
@@ -850,6 +877,37 @@ internal fun UnifiedRecentGroupingBar(
             }
         }
     }
+}
+
+@Composable
+private fun UnifiedHeaderCapsuleIconButton(
+    desc: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val activeBgMod = if (active) {
+        Modifier.background(
+            tokens.colors.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f),
+            CircleShape,
+        )
+    } else {
+        Modifier
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .then(activeBgMod)
+            .semantics {
+                contentDescription = desc
+                role = Role.Button
+            }
+            .clickable(onClick = onClick),
+        content = content,
+    )
 }
 
 @Composable

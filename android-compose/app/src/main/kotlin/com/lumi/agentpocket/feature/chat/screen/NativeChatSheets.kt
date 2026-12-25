@@ -199,6 +199,9 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
                     if (continuity.openedReaderRequest.value == readerReq) continuity.openedReaderRequest.value = null
                 },
                 dockInChat = !showRunProgressSheet || dockedProgressDiff,
+                onSwitchRequest = { next ->
+                    continuity.openedReaderRequest.value = next
+                },
                 onSubmitReviewFeedback = if (readerReq is ReaderSheetRequest.MessageMarkdownDoc && readerReq.sessionId == session.id) {
                     { feedback ->
                         if (composer.send(feedback, snapshot.effectiveSendMode.wireMode)) {

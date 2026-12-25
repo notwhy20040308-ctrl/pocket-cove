@@ -1334,4 +1334,46 @@
     <string name="chat_outline_search_user">You</string>
     <string name="chat_outline_search_assistant">Assistant</string>
     <string name="chat_outline_search_locating">Finding message…</string>
+
+    <!-- v1.0.447: Immersive Reader, Starred Docs (Planner/Executor), Multi-Level TopBar & 1-Tap Pure Reading -->
+    <string name="chat_reader_star_add_desc">Star document</string>
+    <string name="chat_reader_star_remove_desc">Remove star</string>
+    <string name="chat_reader_starred_toast">Starred · bound to this session as Planner</string>
+    <string name="chat_reader_unstarred_toast">Removed from starred documents</string>
+    <string name="chat_reader_more_menu_desc">Document options</string>
+    <string name="chat_reader_version_history">Version history</string>
+    <string name="chat_reader_mark_reviewed">Mark reviewed</string>
+    <string name="chat_reader_marked_reviewed">Reviewed</string>
+    <string name="chat_reader_copy_full">Copy full text</string>
+    <string name="chat_reader_quick_switch_desc">Switch starred documents</string>
+    <string name="chat_reader_jump_planner_desc">Jump to Planner session</string>
+    <string name="chat_reader_write_note_desc">Write review feedback</string>
+    <string name="chat_reader_split_pane">Right split</string>
+    <string name="chat_bookmarks_sheet_title">Starred Documents</string>
+    <string name="chat_bookmarks_sheet_subtitle">Tap card to read · Tap ↗ for Planner</string>
+    <string name="chat_bookmarks_tab_session">This Chat</string>
+    <string name="chat_bookmarks_tab_all">All Starred</string>
+    <string name="chat_bookmarks_tab_all_count">All Starred · %1$d</string>
+    <string name="chat_bookmarks_section_starred">Starred</string>
+    <string name="chat_bookmarks_section_session_docs">Mentioned in This Chat</string>
+    <string name="chat_bookmarks_role_planner">Planner</string>
+    <string name="chat_bookmarks_role_executor">Executor</string>
+    <string name="chat_bookmarks_executors_more">+%1$d exec ▾</string>
+    <string name="chat_bookmarks_executors_collapse">Collapse ▴</string>
+    <string name="chat_bookmarks_promote_planner_desc">Promote to Planner</string>
+    <string name="chat_bookmarks_promoted_toast">Promoted to Planner: %1$s</string>
+    <string name="chat_bookmarks_jump_session_desc">Jump to session</string>
+    <string name="chat_bookmarks_current_badge">Reading</string>
+    <string name="chat_bookmarks_glyph_diagram">FIG</string>
+    <string name="chat_bookmarks_empty_title">No starred documents yet</string>
+    <string name="chat_bookmarks_empty_subtitle">Tap ☆ in any document reader to pin it here with its Planner session</string>
+    <string name="chat_bookmarks_session_empty">No documents mentioned in this chat yet</string>
+    <string name="chat_bookmarks_executor_banner">Viewing as Executor · Planner: %1$s</string>
+    <string name="hub_page_docs">Docs</string>
+    <string name="chat_topbar_density_menu_label">Top bar style</string>
+    <string name="chat_topbar_density_l1">Minimal</string>
+    <string name="chat_topbar_density_l2">Compact</string>
+    <string name="chat_topbar_density_l3">Full</string>
+    <string name="chat_topbar_swipe_hint_desc">Swipe down or up to resize top bar</string>
+    <string name="chat_pure_quick_reply_desc">Exit pure reading and start typing</string>
 </resources>

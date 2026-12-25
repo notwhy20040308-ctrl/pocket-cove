@@ -3,6 +3,8 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.systemGestureExclusion
@@ -30,6 +33,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +44,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -49,6 +59,73 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+
+internal fun computeLazyListScrollProgress(
+    listState: LazyListState,
+    totalItems: Int,
+): Float {
+    if (totalItems <= 0) return 0f
+    if (!listState.canScrollBackward) return 0f
+    if (!listState.canScrollForward) return 1f
+    val layoutInfo = listState.layoutInfo
+    val visible = layoutInfo.visibleItemsInfo
+    if (visible.isEmpty()) return 0f
+    val viewportH = layoutInfo.viewportSize.height.coerceAtLeast(1)
+    if (totalItems == 1) {
+        val item = visible.first()
+        val maxScroll = (item.size - viewportH).coerceAtLeast(1)
+        return (-item.offset).coerceAtLeast(0).toFloat() / maxScroll.toFloat()
+    }
+    val avgItemPx = (visible.sumOf { it.size }.toFloat() / visible.size.coerceAtLeast(1)).coerceAtLeast(1f)
+    val estimatedTotalPx = (avgItemPx * totalItems).coerceAtLeast(viewportH.toFloat())
+    val maxScrollPx = (estimatedTotalPx - viewportH.toFloat()).coerceAtLeast(1f)
+    val scrolledPx = listState.firstVisibleItemIndex * avgItemPx + listState.firstVisibleItemScrollOffset
+    return (scrolledPx / maxScrollPx).coerceIn(0f, 1f)
+}
+
+@Composable
+private fun rememberVerticalScrollDirectionTracker(
+    onVerticalScrollDirectionChanged: ((scrollingDown: Boolean) -> Unit)?,
+): NestedScrollConnection? {
+    val callback by rememberUpdatedState(onVerticalScrollDirectionChanged)
+    val density = LocalDensity.current
+    val downThresholdPx = with(density) { 24.dp.toPx() }
+    val upThresholdPx = with(density) { 18.dp.toPx() }
+    return remember(downThresholdPx, upThresholdPx, onVerticalScrollDirectionChanged != null) {
+        if (onVerticalScrollDirectionChanged == null) {
+            null
+        } else {
+            object : NestedScrollConnection {
+                private var accDown = 0f
+                private var accUp = 0f
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    val dy = consumed.y
+                    if (dy < -0.5f) {
+                        accDown += -dy
+                        accUp = 0f
+                        if (accDown >= downThresholdPx) {
+                            accDown = 0f
+                            callback?.invoke(true)
+                        }
+                    } else if (dy > 0.5f) {
+                        accUp += dy
+                        accDown = 0f
+                        if (accUp >= upThresholdPx) {
+                            accUp = 0f
+                            callback?.invoke(false)
+                        }
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ReaderMarkdownRenderedBody(
@@ -62,91 +139,142 @@ internal fun ReaderMarkdownRenderedBody(
     jumpToChunkIndex: Int? = null,
     jumpNonce: Int = 0,
     onFirstVisibleChunkChanged: ((Int) -> Unit)? = null,
+    topPadding: Dp = 8.dp,
+    bottomPadding: Dp = 10.dp,
+    onScrollProgressChanged: ((Float) -> Unit)? = null,
+    onVerticalScrollDirectionChanged: ((scrollingDown: Boolean) -> Unit)? = null,
+    onCanvasTap: (() -> Unit)? = null,
 ) {
     val skinTokens = LocalUiSkinTokens.current
-    val viewportShape: Shape = skinTokens.shapes.card
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(viewportShape)
-                .background(tokens.viewportBg)
-                .border(if (skinTokens.capabilities.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
-        ) {
-            val mdListState = rememberLazyListState()
-            val palette = LocalThemePalette.current
-            LaunchedEffect(jumpNonce, jumpToChunkIndex) {
-                val target = jumpToChunkIndex ?: return@LaunchedEffect
-                if (jumpNonce > 0 && target in chunks.indices) {
-                    mdListState.animateScrollToItem(target)
-                }
-            }
-            if (onFirstVisibleChunkChanged != null) {
-                val firstIdx by remember(mdListState) { derivedStateOf { mdListState.firstVisibleItemIndex } }
-                LaunchedEffect(firstIdx) {
-                    onFirstVisibleChunkChanged(firstIdx)
-                }
-            }
-            val showMdRail by remember(mdListState, chunks.size) {
-                derivedStateOf { mdListState.showOverflowFastScroller(chunks.size, minItems = 2) }
-            }
-            LazyColumn(
-                state = mdListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 10.dp, top = 8.dp, end = if (showMdRail) 18.dp else 10.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                itemsIndexed(
-                    items = chunks,
-                    key = { index, _ -> "$stableKey#$index" }
-                ) { index, chunk ->
-                    CompositionLocalProvider(LocalContentColor provides tokens.inkPrimary) {
-                        SelectionContainer {
-                            ChatMarkdown(
-                                content = chunk,
-                                modifier = Modifier.fillMaxWidth(),
-                                nightMode = night,
-                                accent = tokens.accent,
-                                onAccentSurface = false,
-                                stableKey = "$stableKey#$index",
-                                isStreaming = false,
-                                onOpenExternalLink = onOpenExternalLink
-                            )
+    val mdListState = rememberLazyListState()
+    val palette = LocalThemePalette.current
+    val latestOnCanvasTap by rememberUpdatedState(onCanvasTap)
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val directionConnection = rememberVerticalScrollDirectionTracker(onVerticalScrollDirectionChanged)
+
+    LaunchedEffect(jumpNonce, jumpToChunkIndex) {
+        val target = jumpToChunkIndex ?: return@LaunchedEffect
+        if (jumpNonce > 0 && target in chunks.indices) {
+            mdListState.animateScrollToItem(target)
+        }
+    }
+    if (onFirstVisibleChunkChanged != null) {
+        val firstIdx by remember(mdListState) { derivedStateOf { mdListState.firstVisibleItemIndex } }
+        LaunchedEffect(firstIdx) {
+            onFirstVisibleChunkChanged(firstIdx)
+        }
+    }
+    if (onScrollProgressChanged != null) {
+        val scrollProgress by remember(mdListState, chunks.size) {
+            derivedStateOf { computeLazyListScrollProgress(mdListState, chunks.size) }
+        }
+        LaunchedEffect(scrollProgress) {
+            onScrollProgressChanged(scrollProgress)
+        }
+    }
+    if (onVerticalScrollDirectionChanged != null) {
+        val atBoundary by remember(mdListState) {
+            derivedStateOf { !mdListState.canScrollBackward || !mdListState.canScrollForward }
+        }
+        LaunchedEffect(atBoundary) {
+            if (atBoundary) onVerticalScrollDirectionChanged(false)
+        }
+    }
+    val showMdRail by remember(mdListState, chunks.size) {
+        derivedStateOf { mdListState.showOverflowFastScroller(chunks.size, minItems = 2) }
+    }
+    val tapRevealMod = if (onCanvasTap != null) {
+        Modifier.pointerInput(touchSlop) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                val startPos = down.position
+                var moved = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if ((change.position - startPos).getDistance() > touchSlop) {
+                        moved = true
+                    }
+                    if (!change.pressed) {
+                        if (!moved && !change.isConsumed) {
+                            latestOnCanvasTap?.invoke()
                         }
+                        break
                     }
                 }
             }
-            if (showMdRail && chunks.isNotEmpty()) {
-                ListFastScroller(
-                    rowCount = chunks.size,
-                    description = stringResource(R.string.common_fast_scroll),
-                    previewAt = { idx ->
-                        chunks.getOrNull(idx)?.let { ch ->
-                            val firstLine = ch.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-                            FastScrollPreview(
-                                position = "${idx + 1} / ${chunks.size}",
-                                title = firstLine.ifBlank { "#${idx + 1}" }
-                            )
-                        }
-                    },
-                    listState = mdListState,
-                    hasHeaderRow = false,
-                    paper = !skinTokens.capabilities.floatingChrome,
-                    night = night,
-                    palette = palette,
-                    ink = tokens.inkPrimary,
-                    secondary = tokens.inkSecondary,
-                    accent = tokens.accent,
-                    modifier = Modifier.fillMaxSize()
-                )
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (directionConnection != null) Modifier.nestedScroll(directionConnection) else Modifier)
+            .then(tapRevealMod),
+    ) {
+        LazyColumn(
+            state = mdListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 18.dp,
+                top = topPadding,
+                end = if (showMdRail) 22.dp else 18.dp,
+                bottom = bottomPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(
+                items = chunks,
+                key = { index, _ -> "$stableKey#$index" },
+            ) { index, chunk ->
+                CompositionLocalProvider(LocalContentColor provides tokens.inkPrimary) {
+                    SelectionContainer {
+                        ChatMarkdown(
+                            content = chunk,
+                            modifier = Modifier.fillMaxWidth(),
+                            nightMode = night,
+                            accent = tokens.accent,
+                            onAccentSurface = false,
+                            stableKey = "$stableKey#$index",
+                            isStreaming = false,
+                            onOpenExternalLink = onOpenExternalLink,
+                        )
+                    }
+                }
+            }
+            if (truncated) {
+                item(key = "$stableKey#truncated") {
+                    ReaderTruncatedFootnote(tokens = tokens)
+                }
             }
         }
-        if (truncated) {
-            ReaderTruncatedFootnote(tokens = tokens)
+        if (showMdRail && chunks.isNotEmpty()) {
+            ListFastScroller(
+                rowCount = chunks.size,
+                description = stringResource(R.string.common_fast_scroll),
+                previewAt = { idx ->
+                    chunks.getOrNull(idx)?.let { ch ->
+                        val firstLine = ch.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                        FastScrollPreview(
+                            position = "${idx + 1} / ${chunks.size}",
+                            title = firstLine.ifBlank { "#${idx + 1}" },
+                        )
+                    }
+                },
+                listState = mdListState,
+                hasHeaderRow = false,
+                paper = !skinTokens.capabilities.floatingChrome,
+                night = night,
+                palette = palette,
+                ink = tokens.inkPrimary,
+                secondary = tokens.inkSecondary,
+                accent = tokens.accent,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topPadding, bottom = bottomPadding),
+            )
         }
     }
 }
@@ -162,6 +290,10 @@ internal fun ReaderRawSourceBody(
     jumpToLineIndex: Int? = null,
     jumpNonce: Int = 0,
     onFirstVisibleLineChanged: ((Int) -> Unit)? = null,
+    topPadding: Dp = 6.dp,
+    bottomPadding: Dp = 6.dp,
+    onScrollProgressChanged: ((Float) -> Unit)? = null,
+    onVerticalScrollDirectionChanged: ((scrollingDown: Boolean) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtLeast(1f)
@@ -179,10 +311,13 @@ internal fun ReaderRawSourceBody(
     val skinTokens = LocalUiSkinTokens.current
     val viewportShape: Shape = skinTokens.shapes.card
     val dividerColor = tokens.hairlineBorder.copy(alpha = if (skinTokens.capabilities.floatingChrome) 0.50f else 0.70f)
+    val directionConnection = rememberVerticalScrollDirectionTracker(onVerticalScrollDirectionChanged)
 
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (directionConnection != null) Modifier.nestedScroll(directionConnection) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -190,7 +325,7 @@ internal fun ReaderRawSourceBody(
                 .weight(1f)
                 .clip(viewportShape)
                 .background(tokens.viewportBg)
-                .border(if (skinTokens.capabilities.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
+                .border(if (skinTokens.capabilities.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape),
         ) {
             val availableCodeWidthDp = (maxWidth - numColWidthDp).coerceAtLeast(120.dp)
             val effectiveCodeWidthDp = maxOf(availableCodeWidthDp, boundedCodeWidthDp)
@@ -240,6 +375,22 @@ internal fun ReaderRawSourceBody(
                     onFirstVisibleLineChanged((lineNum - 1).coerceAtLeast(0))
                 }
             }
+            if (onScrollProgressChanged != null) {
+                val progress by remember(rawListState, prepared.lines.size) {
+                    derivedStateOf { computeLazyListScrollProgress(rawListState, prepared.lines.size) }
+                }
+                LaunchedEffect(progress) {
+                    onScrollProgressChanged(progress)
+                }
+            }
+            if (onVerticalScrollDirectionChanged != null) {
+                val atBoundary by remember(rawListState) {
+                    derivedStateOf { !rawListState.canScrollBackward || !rawListState.canScrollForward }
+                }
+                LaunchedEffect(atBoundary) {
+                    if (atBoundary) onVerticalScrollDirectionChanged(false)
+                }
+            }
             val showRawRail by remember(rawListState, prepared.lines.size) {
                 derivedStateOf { rawListState.showOverflowFastScroller(prepared.lines.size, minItems = 4) }
             }
@@ -248,15 +399,15 @@ internal fun ReaderRawSourceBody(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(panMod),
-                contentPadding = PaddingValues(top = 6.dp, end = if (showRawRail) 12.dp else 0.dp, bottom = 6.dp)
+                contentPadding = PaddingValues(top = topPadding, end = if (showRawRail) 12.dp else 0.dp, bottom = bottomPadding),
             ) {
                 itemsIndexed(
                     items = prepared.lines,
-                    key = { index, _ -> index }
+                    key = { index, _ -> index },
                 ) { _, line ->
                     Row(
                         verticalAlignment = Alignment.Top,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = line.lineNumber?.toString().orEmpty(),
@@ -277,16 +428,16 @@ internal fun ReaderRawSourceBody(
                                         color = dividerColor,
                                         start = Offset(size.width - strokePx * 0.5f, 0f),
                                         end = Offset(size.width - strokePx * 0.5f, size.height),
-                                        strokeWidth = strokePx
+                                        strokeWidth = strokePx,
                                     )
                                 }
-                                .padding(end = 6.dp, top = 1.dp, bottom = 1.dp)
+                                .padding(end = 6.dp, top = 1.dp, bottom = 1.dp),
                         )
                         if (wrapLines) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(vertical = 1.dp)
+                                    .padding(vertical = 1.dp),
                             ) {
                                 SelectionContainer {
                                     Text(
@@ -298,7 +449,7 @@ internal fun ReaderRawSourceBody(
                                         softWrap = true,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 8.dp, end = 10.dp)
+                                            .padding(start = 8.dp, end = 10.dp),
                                     )
                                 }
                             }
@@ -307,7 +458,7 @@ internal fun ReaderRawSourceBody(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clipToBounds()
-                                    .padding(vertical = 1.dp)
+                                    .padding(vertical = 1.dp),
                             ) {
                                 SelectionContainer {
                                     Text(
@@ -322,7 +473,7 @@ internal fun ReaderRawSourceBody(
                                             .wrapContentWidth(align = Alignment.Start, unbounded = true)
                                             .width(effectiveCodeWidthDp)
                                             .graphicsLayer { translationX = -hScrollPx }
-                                            .padding(start = 8.dp, end = 12.dp)
+                                            .padding(start = 8.dp, end = 12.dp),
                                     )
                                 }
                             }
@@ -339,7 +490,7 @@ internal fun ReaderRawSourceBody(
                             val lineNum = ln.lineNumber ?: (idx + 1)
                             FastScrollPreview(
                                 position = "L$lineNum",
-                                title = ln.text.trim().ifBlank { "${idx + 1} / ${prepared.lines.size}" }
+                                title = ln.text.trim().ifBlank { "${idx + 1} / ${prepared.lines.size}" },
                             )
                         }
                     },
@@ -351,7 +502,7 @@ internal fun ReaderRawSourceBody(
                     ink = tokens.inkPrimary,
                     secondary = tokens.inkSecondary,
                     accent = tokens.accent,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

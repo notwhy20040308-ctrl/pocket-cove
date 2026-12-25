@@ -457,4 +457,14 @@
     <string name="home_load_more_sessions">加载更多会话</string>
     <string name="home_loading_more_sessions">正在加载更多会话…</string>
     <string name="home_sessions_shown_progress">已显示 %1$d / %2$d</string>
+
+    <!-- v1.0.447: Home Declutter & Starred Docs Footer -->
+    <string name="home_footer_starred_docs">文档</string>
+    <string name="home_footer_starred_docs_count">文档 %1$d</string>
+    <string name="home_footer_starred_docs_cd">打开星标文档</string>
+    <string name="home_footer_archived_cd">查看已归档会话</string>
+    <string name="home_platform_idle_label">空闲</string>
+    <string name="home_platform_active_badge">%1$d ▶</string>
+    <string name="home_platform_reset_compact">↻ %1$s</string>
+    <string name="home_heatmap_icon_cd">打开用量热图</string>
 </resources>

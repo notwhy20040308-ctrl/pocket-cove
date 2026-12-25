@@ -457,4 +457,14 @@
     <string name="home_load_more_sessions">Load more sessions</string>
     <string name="home_loading_more_sessions">Loading more sessions…</string>
     <string name="home_sessions_shown_progress">Showing %1$d / %2$d</string>
+
+    <!-- v1.0.447: Home Declutter & Starred Docs Footer -->
+    <string name="home_footer_starred_docs">Docs</string>
+    <string name="home_footer_starred_docs_count">Docs %1$d</string>
+    <string name="home_footer_starred_docs_cd">Open starred documents</string>
+    <string name="home_footer_archived_cd">Open archived sessions</string>
+    <string name="home_platform_idle_label">Idle</string>
+    <string name="home_platform_active_badge">%1$d ▶</string>
+    <string name="home_platform_reset_compact">↻ %1$s</string>
+    <string name="home_heatmap_icon_cd">Open usage heatmap</string>
 </resources>

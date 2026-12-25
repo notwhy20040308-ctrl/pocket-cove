@@ -6,10 +6,29 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,10 +47,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import java.util.Locale
 import kotlinx.coroutines.delay
-import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 /**
  * Adaptive Liquid Glass Bento Platform & Quota Widget:
@@ -57,7 +75,8 @@ internal fun PlatformQuotaGridTile(
     onMove: (Offset) -> Unit,
     onRelease: () -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactHeroMode: Boolean = !wideMode,
 ) {
     val tokens = rememberUiSkinTokens(night, palette)
     val skinTokens = tokens
@@ -75,6 +94,7 @@ internal fun PlatformQuotaGridTile(
     val stale = primary?.status == WorkbenchModels.ObservationStatus.STALE
     val badgeLabel = localizedQuotaAccountBadge(primary)
     val poolGauges = remember(primary) { extractPlatformPoolGauges(primary) }
+    val heroBars = remember(poolGauges) { extractHeroQuotaBars(poolGauges) }
     val billing = primary?.billing
     val hasQuotaReading = poolGauges.isNotEmpty() || billing?.amount != null
     val descriptor = LocalPlatformDescriptors.current[platform]
@@ -196,7 +216,7 @@ internal fun PlatformQuotaGridTile(
 
     val allowLumen = !LocalReduceMotion.current
     val cardMod = modifier
-        .then(if (wideMode) Modifier.fillMaxWidth() else Modifier.heightIn(min = 132.dp))
+        .then(if (wideMode) Modifier.fillMaxWidth() else Modifier.heightIn(min = 128.dp))
         .let { mod ->
             with(surfaceProvider) {
                 mod.cardSurface(
@@ -221,34 +241,35 @@ internal fun PlatformQuotaGridTile(
     Box(modifier = cardMod) {
         Column(
             modifier = Modifier
-                .then(if (wideMode) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+                .then(if (wideMode) Modifier.fillMaxWidth() else Modifier.fillMaxSize().heightIn(min = 128.dp))
                 .background(pressedColor)
                 .then(quickGesture)
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalArrangement = if (wideMode) Arrangement.spacedBy(9.dp) else Arrangement.SpaceBetween
         ) {
-            // Top Row: Platform Icon + Full Untruncated Name + Badge/Count
+            // Top Row: Platform Icon + Full Untruncated Name + Active Badge or Session Count
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box {
-                    PocketRoleTile(platform, 26.dp, night)
+                    PocketRoleTile(platform, if (compactHeroMode) 22.dp else 26.dp, night)
                     if (hasActive) {
                         Box(
                             Modifier
                                 .align(Alignment.BottomEnd)
-                                .size(7.dp)
+                                .size(6.5.dp)
                                 .clip(CircleShape)
                                 .background(runningAccent)
-                                .border(1.2.dp, skinTokens.colors.cardBg, CircleShape)
+                                .border(1.1.dp, skinTokens.colors.cardBg, CircleShape)
                         )
                     }
                 }
                 Text(
                     text = localizedPlatformName(platform),
                     fontSize = 13.5.sp,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
                     color = inkMain,
                     maxLines = 1,
@@ -304,12 +325,37 @@ internal fun PlatformQuotaGridTile(
                         softWrap = false
                     )
                     Chevron(inkSub)
+                } else if (compactHeroMode && hasActive) {
+                    Box(
+                        modifier = with(surfaceProvider) {
+                            Modifier.tintedBadgeSurface(
+                                tokens = skinTokens,
+                                tone = runningAccent,
+                                selected = false,
+                                shape = skinTokens.shapes.chip,
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_platform_active_badge, activeCount),
+                            fontSize = 10.sp,
+                            fontFamily = skinTokens.typography.metaFont,
+                            fontWeight = FontWeight.Bold,
+                            color = runningAccent,
+                            style = TabularNumStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 } else {
                     Text(
                         text = "$displaySessionCount",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        fontFamily = skinTokens.typography.metaFont,
+                        fontWeight = FontWeight.SemiBold,
                         color = inkSub,
+                        style = TabularNumStyle,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -317,8 +363,16 @@ internal fun PlatformQuotaGridTile(
             }
 
             // Center Hero Body
-            if (wideMode && poolGauges.isNotEmpty()) {
-                // Multi-pool Bento (e.g. Antigravity: Gemini + Claude side-by-side, each with 5h/7d concentric rings + reset times)
+            if (compactHeroMode && heroBars.isNotEmpty()) {
+                HeroQuotaBarsContent(
+                    bars = heroBars,
+                    stale = stale,
+                    night = night,
+                    inkMain = inkMain,
+                    inkSub = inkSub,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            } else if (wideMode && poolGauges.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     poolGauges.chunked(2).forEach { pair ->
                         Row(
@@ -349,7 +403,6 @@ internal fun PlatformQuotaGridTile(
                     }
                 }
             } else if (poolGauges.size == 1) {
-                // Compact 1-pool tile (e.g. Codex: 5h + 7d concentric dual-ring OR single window ring + clean countdown)
                 val gauge = poolGauges[0]
                 Box(
                     modifier = Modifier
@@ -489,7 +542,68 @@ internal fun PlatformQuotaGridTile(
             }
 
             // Bottom Calm Footer (shown on compact tiles; wide tiles carry status in header)
-            if (!wideMode) {
+            if (compactHeroMode && !wideMode) {
+                val earliestResetMs = remember(heroBars, nowMs) {
+                    resolveEarliestHeroResetAtMs(heroBars, nowMs)
+                }
+                val compactCountdown = remember(earliestResetMs, nowMs) {
+                    formatCompactQuotaResetCountdown(earliestResetMs, nowMs)
+                }
+                val resetText = compactCountdown?.let {
+                    stringResource(R.string.home_platform_reset_compact, it)
+                }.orEmpty()
+                val sessionsLabel = if (displaySessionCount == 1) {
+                    stringResource(R.string.home_card_sessions_count_one)
+                } else {
+                    stringResource(R.string.home_card_sessions_count, displaySessionCount)
+                }
+                val leftFooter = when {
+                    stale && hasQuotaReading -> stringResource(R.string.home_quota_snapshot)
+                    resetText.isNotEmpty() -> resetText
+                    hasActive -> sessionsLabel
+                    badgeLabel.isNotEmpty() -> badgeLabel
+                    else -> ""
+                }
+                val rightFooter = when {
+                    badgeLabel.isNotEmpty() && badgeLabel != leftFooter && !hasActive -> badgeLabel
+                    hasActive && leftFooter != sessionsLabel -> sessionsLabel
+                    else -> ""
+                }
+                val leftColor = when {
+                    stale && hasQuotaReading -> skinTokens.colors.warn
+                    else -> inkSub.copy(alpha = 0.84f)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = leftFooter,
+                        fontSize = 10.5.sp,
+                        fontFamily = skinTokens.typography.metaFont,
+                        fontWeight = if (stale && hasQuotaReading) FontWeight.SemiBold else FontWeight.Normal,
+                        color = leftColor,
+                        style = TabularNumStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (rightFooter.isNotEmpty()) {
+                        Text(
+                            text = rightFooter,
+                            fontSize = 10.5.sp,
+                            fontFamily = skinTokens.typography.metaFont,
+                            fontWeight = FontWeight.Medium,
+                            color = inkSub.copy(alpha = 0.84f),
+                            style = TabularNumStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Chevron(inkSub.copy(alpha = 0.65f))
+                }
+            } else if (!wideMode) {
                 val footerColor = when {
                     activeCount > 0 -> runningAccent
                     stale && hasQuotaReading -> skinTokens.colors.warn

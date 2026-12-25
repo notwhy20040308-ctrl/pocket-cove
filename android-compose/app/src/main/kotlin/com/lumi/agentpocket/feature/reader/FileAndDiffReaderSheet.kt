@@ -4,59 +4,68 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.core.theme.LocalSessionNavigationController
+import com.lumi.agentpocket.ui.components.controls.PocketSurface
 import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
 import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
 import com.lumi.agentpocket.ui.contract.sheet.UiSheetPreset
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal sealed interface ReaderLoadState {
     data object Loading : ReaderLoadState
     data class DiffLoaded(
         val payload: FileDiffPayload,
         val prepared: PreparedDiffDocument,
-        val markdownChunks: List<String>
+        val markdownChunks: List<String>,
     ) : ReaderLoadState
     data class MarkdownLoaded(
         val payload: MarkdownDocPayload,
         val prepared: PreparedSourceDocument,
         val markdownChunks: List<String>,
-        val headings: List<MarkdownHeadingItem> = emptyList()
+        val headings: List<MarkdownHeadingItem> = emptyList(),
     ) : ReaderLoadState
     data class Failed(
         val reason: ReaderUnavailableReason,
         val isDiff: Boolean,
         val detail: String = "",
-        val errorCode: String = ""
+        val errorCode: String = "",
     ) : ReaderLoadState
 }
 
@@ -67,16 +76,17 @@ internal sealed interface MarkdownLocalDiffState {
         val prepared: PreparedDiffDocument,
         val added: Int,
         val removed: Int,
-        val isReviewedBookmark: Boolean
+        val isReviewedBookmark: Boolean,
     ) : MarkdownLocalDiffState
     data object Unavailable : MarkdownLocalDiffState
 }
 
 /**
- * Skin-agnostic On-Demand Diff & Markdown Reader Sheet (P3 / P-3B3).
+ * Skin-agnostic On-Demand Immersive Diff & Markdown Reader Sheet.
  *
- * - Presents through [LocalUiSurfaceProvider.AdaptiveBottomSheet] (or the active auxiliary dock).
- * - Zero prefetch: fetches strictly on demand when opened, and prepares segmented lines off-thread.
+ * - Presents through [PocketBottomSheetHost] (or the active auxiliary dock).
+ * - Full-bleed frameless reading canvas with floating glass/paper top bar, reading progress hairline,
+ *   overflow `···` options menu, auto-tucking bottom dock, and in-place Starred Document switching.
  */
 @Composable
 internal fun FileAndDiffReaderSheet(
@@ -88,15 +98,22 @@ internal fun FileAndDiffReaderSheet(
     onDismiss: () -> Unit,
     dockInChat: Boolean = false,
     onSubmitReviewFeedback: ((String) -> Unit)? = null,
+    onSwitchRequest: ((ReaderSheetRequest) -> Unit)? = null,
 ) {
     val dock = if (dockInChat) LocalShellAuxiliaryDock.current else null
     val splitCodeHost = LocalPadSplitCodeHost.current
+    val starredHost = LocalStarredDocumentHost.current
+    val navController = LocalSessionNavigationController.current
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val readerTokens = rememberReaderSheetTokens()
     val body = key(request) {
         rememberAuxiliaryContent(docked = dock != null) {
-            CompositionLocalProvider(LocalPadSplitCodeHost provides splitCodeHost) {
+            CompositionLocalProvider(
+                LocalPadSplitCodeHost provides splitCodeHost,
+                LocalStarredDocumentHost provides starredHost,
+                LocalSessionNavigationController provides navController,
+            ) {
                 FileAndDiffReaderContent(
                     request = request,
                     paper = paper,
@@ -106,6 +123,7 @@ internal fun FileAndDiffReaderSheet(
                     onDismiss = onDismiss,
                     embeddedInDock = dock != null,
                     onSubmitReviewFeedback = onSubmitReviewFeedback,
+                    onSwitchRequest = onSwitchRequest,
                 )
             }
         }
@@ -144,51 +162,61 @@ internal fun FileAndDiffReaderContent(
     embeddedInDock: Boolean = false,
     modifier: Modifier = Modifier,
     onSubmitReviewFeedback: ((String) -> Unit)? = null,
+    onSwitchRequest: ((ReaderSheetRequest) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
     val skinTokens = LocalUiSkinTokens.current
-    val surfaceProvider = LocalUiSurfaceProvider.current
     val splitCodeHost = LocalPadSplitCodeHost.current
+    val starredHost = LocalStarredDocumentHost.current
+    val navController = LocalSessionNavigationController.current
     val tokens = rememberReaderSheetTokens()
+
+    var activeRequest by remember(request) { mutableStateOf(request) }
     val onDockToRightSplit: (() -> Unit)? = splitCodeHost?.let { host ->
         {
-            host.openInRightSplit(request)
+            host.openInRightSplit(activeRequest)
             onDismiss?.invoke()
         }
     }
 
-    var loadState by remember(request) { mutableStateOf<ReaderLoadState>(ReaderLoadState.Loading) }
-    var openedLightbox by remember(request) { mutableStateOf<OpenedRichMediaImage?>(null) }
-    val sessionResources = LocalToolChatResources.current?.takeIf { it.parentSessionId == request.sessionId }
-    val activeMarkdownRequest = request as? ReaderSheetRequest.MessageMarkdownDoc
-    var selectedEvent by remember(request) { mutableStateOf<String?>(null) }
-    var historyOpen by remember(request) { mutableStateOf(false) }
-    var anchor by remember(request) { mutableStateOf<ReaderVersion?>(null) }
-    var bookmarkedEventId by remember(request) { mutableStateOf<String?>(null) }
-    var reloadNonce by remember(request) { mutableIntStateOf(0) }
-    var htmlViewportMode by remember(request) { mutableStateOf(HtmlReportViewportMode.MOBILE_FIT) }
-    var htmlTextZoom by remember(request) { mutableIntStateOf(100) }
-    var htmlImmersiveFullscreen by remember(request) { mutableStateOf(false) }
-    var htmlReviewBarExpanded by remember(request) { mutableStateOf(false) }
-    var viewMode by remember(request) {
+    var loadState by remember(activeRequest) { mutableStateOf<ReaderLoadState>(ReaderLoadState.Loading) }
+    var openedLightbox by remember(activeRequest) { mutableStateOf<OpenedRichMediaImage?>(null) }
+    val sessionResources = LocalToolChatResources.current?.takeIf { it.parentSessionId == activeRequest.sessionId }
+    val activeMarkdownRequest = activeRequest as? ReaderSheetRequest.MessageMarkdownDoc
+    var selectedEvent by remember(activeRequest) { mutableStateOf<String?>(null) }
+    var historyOpen by remember(activeRequest) { mutableStateOf(false) }
+    var anchor by remember(activeRequest) { mutableStateOf<ReaderVersion?>(null) }
+    var bookmarkedEventId by remember(activeRequest) { mutableStateOf<String?>(null) }
+    var reloadNonce by remember(activeRequest) { mutableIntStateOf(0) }
+    var htmlViewportMode by remember(activeRequest) { mutableStateOf(HtmlReportViewportMode.MOBILE_FIT) }
+    var htmlTextZoom by remember(activeRequest) { mutableIntStateOf(100) }
+    var htmlImmersiveFullscreen by remember(activeRequest) { mutableStateOf(false) }
+    var viewMode by remember(activeRequest) {
         mutableStateOf(
-            when (request) {
+            when (activeRequest) {
                 is ReaderSheetRequest.MessageMarkdownDoc -> DocumentViewMode.RENDERED
                 is ReaderSheetRequest.ToolChildDiff -> DocumentViewMode.RAW
-            }
+            },
         )
     }
-    var wrapLines by remember(request) { mutableStateOf(true) }
-    var justCopied by remember(request) { mutableStateOf(false) }
+    var wrapLines by remember(activeRequest) { mutableStateOf(true) }
+    var justCopied by remember(activeRequest) { mutableStateOf(false) }
 
-    // Heading outline jump & active section tracking
-    var outlineJumpNonce by remember(request) { mutableIntStateOf(0) }
-    var outlineTargetChunk by remember(request) { mutableStateOf<Int?>(null) }
-    var outlineTargetLine by remember(request) { mutableStateOf<Int?>(null) }
-    var activeHeadingTitle by remember(request) { mutableStateOf<String?>(null) }
+    // Heading outline jump, active section tracking, reading progress & auto-tucking bottom dock
+    var outlineJumpNonce by remember(activeRequest) { mutableIntStateOf(0) }
+    var outlineTargetChunk by remember(activeRequest) { mutableStateOf<Int?>(null) }
+    var outlineTargetLine by remember(activeRequest) { mutableStateOf<Int?>(null) }
+    var activeHeadingTitle by remember(activeRequest) { mutableStateOf<String?>(null) }
+    var scrollProgress by remember(activeRequest, viewMode) { mutableFloatStateOf(0f) }
+    var bottomDockVisible by remember(activeRequest) { mutableStateOf(true) }
+    var reviewComposerExpanded by remember(activeRequest) { mutableStateOf(false) }
+    var bookmarksSheetOpen by remember { mutableStateOf(false) }
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
 
     // Lazy local diff state for MessageMarkdownDoc 3rd tab (`变更`)
-    var localDiffState by remember(request, selectedEvent) {
+    var localDiffState by remember(activeRequest, selectedEvent) {
         mutableStateOf<MarkdownLocalDiffState>(MarkdownLocalDiffState.Idle)
     }
 
@@ -199,13 +227,13 @@ internal fun FileAndDiffReaderContent(
         }
     }
 
-    LaunchedEffect(request, reloadNonce, selectedEvent) {
+    LaunchedEffect(activeRequest, reloadNonce, selectedEvent) {
         loadState = ReaderLoadState.Loading
         localDiffState = MarkdownLocalDiffState.Idle
         if (selectedEvent == null) anchor = null
-        loadState = when (request) {
+        loadState = when (val req = activeRequest) {
             is ReaderSheetRequest.ToolChildDiff -> {
-                when (val res = fetchToolChildDiff(ctx.applicationContext, request, selectedEvent)) {
+                when (val res = fetchToolChildDiff(ctx.applicationContext, req, selectedEvent)) {
                     is DiffFetchResult.Success -> {
                         anchor = res.payload.review
                         val prepared = withContext(Dispatchers.Default) {
@@ -227,19 +255,19 @@ internal fun FileAndDiffReaderContent(
                         ReaderLoadState.DiffLoaded(
                             payload = res.payload,
                             prepared = prepared,
-                            markdownChunks = mdChunks
+                            markdownChunks = mdChunks,
                         )
                     }
                     is DiffFetchResult.Unavailable -> ReaderLoadState.Failed(
                         reason = res.reason,
                         isDiff = true,
                         detail = res.detail,
-                        errorCode = res.errorCode
+                        errorCode = res.errorCode,
                     )
                 }
             }
             is ReaderSheetRequest.MessageMarkdownDoc -> {
-                when (val res = fetchMessageMarkdownDoc(ctx.applicationContext, request, selectedEvent)) {
+                when (val res = fetchMessageMarkdownDoc(ctx.applicationContext, req, selectedEvent)) {
                     is MarkdownDocFetchResult.Success -> {
                         anchor = res.payload.review
                         val (prepared, mdChunks, headings) = withContext(Dispatchers.Default) {
@@ -256,23 +284,76 @@ internal fun FileAndDiffReaderContent(
                             payload = res.payload,
                             prepared = prepared,
                             markdownChunks = mdChunks,
-                            headings = headings
+                            headings = headings,
                         )
                     }
                     is MarkdownDocFetchResult.Unavailable -> ReaderLoadState.Failed(
                         reason = res.reason,
                         isDiff = false,
                         detail = res.detail,
-                        errorCode = res.errorCode
+                        errorCode = res.errorCode,
                     )
                 }
             }
         }
     }
 
-    val diffBaseTarget = remember(request, loadState, bookmarkedEventId) {
+    // Load review bookmark for version history / mark-reviewed state
+    LaunchedEffect(activeRequest, anchor) {
+        val version = anchor
+        if (version == null) {
+            bookmarkedEventId = null
+            return@LaunchedEffect
+        }
+        bookmarkedEventId = try {
+            readerBookmark(ctx, version, false)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // Passively observe opened Markdown/HTML documents so cross-session opens attach as Executor & update lastOpenedAtMs
+    LaunchedEffect(activeRequest, loadState, starredHost) {
+        val host = starredHost ?: return@LaunchedEffect
+        val mdReq = activeRequest as? ReaderSheetRequest.MessageMarkdownDoc ?: return@LaunchedEffect
+        val loaded = loadState as? ReaderLoadState.MarkdownLoaded ?: return@LaunchedEffect
+        val display = loaded.payload.displayPath
+            .ifBlank { mdReq.fallbackPath }
+            .ifBlank { loaded.payload.fileName }
+            .ifBlank { mdReq.fileName }
+        val name = extractFileBasename(display).ifBlank { mdReq.fileName }
+        val docKey = buildStarredDocKey(display, name, mdReq.sessionId)
+        val content = loaded.payload.content
+        val hasMermaid = content.contains("```mermaid", ignoreCase = true) ||
+            content.contains("```mmd", ignoreCase = true)
+        val sessionTitle = if (mdReq.sessionId == navController.activeSessionId && navController.activeSessionTitle.isNotBlank()) {
+            navController.activeSessionTitle
+        } else {
+            host.sessionTitleResolver(mdReq.sessionId)
+        }
+        host.store.observeMention(
+            mention = SessionDocumentMention(
+                docKey = docKey,
+                fileName = name,
+                displayPath = display,
+                docKind = if (loaded.payload.isHtml) "html" else "markdown",
+                sessionId = mdReq.sessionId,
+                sessionTitle = sessionTitle,
+                projectKey = navController.activeProjectKey,
+                messageId = mdReq.messageId,
+                refIndex = mdReq.refIndex,
+                timestampMs = System.currentTimeMillis(),
+            ),
+            hasMermaid = hasMermaid,
+            markOpened = true,
+        )
+    }
+
+    val diffBaseTarget = remember(activeRequest, loadState, bookmarkedEventId) {
         val mdState = loadState as? ReaderLoadState.MarkdownLoaded
-        if (request is ReaderSheetRequest.MessageMarkdownDoc && mdState != null) {
+        if (activeRequest is ReaderSheetRequest.MessageMarkdownDoc && mdState != null) {
             resolveMarkdownDiffBaseTarget(mdState.payload.review, bookmarkedEventId)
         } else {
             null
@@ -288,9 +369,9 @@ internal fun FileAndDiffReaderContent(
     }
 
     // Lazily load base snapshot & build local unified diff ONLY when user opens the `变更` tab
-    LaunchedEffect(request, loadState, viewMode, diffBaseTarget) {
+    LaunchedEffect(activeRequest, loadState, viewMode, diffBaseTarget) {
         if (viewMode != DocumentViewMode.DIFF) return@LaunchedEffect
-        val mdReq = request as? ReaderSheetRequest.MessageMarkdownDoc ?: return@LaunchedEffect
+        val mdReq = activeRequest as? ReaderSheetRequest.MessageMarkdownDoc ?: return@LaunchedEffect
         val mdState = loadState as? ReaderLoadState.MarkdownLoaded ?: return@LaunchedEffect
         val currentVersion = mdState.payload.review ?: return@LaunchedEffect
         val target = diffBaseTarget ?: return@LaunchedEffect
@@ -300,7 +381,7 @@ internal fun FileAndDiffReaderContent(
             context = ctx.applicationContext,
             request = mdReq,
             currentVersion = currentVersion,
-            baseTarget = target
+            baseTarget = target,
         )
         if (baseText == null) {
             localDiffState = MarkdownLocalDiffState.Unavailable
@@ -310,7 +391,7 @@ internal fun FileAndDiffReaderContent(
             val built = UnifiedDiffBuilder.build(
                 oldText = baseText,
                 newText = mdState.payload.content,
-                fileName = extractFileBasename(mdState.payload.fileName).ifBlank { mdReq.fileName }
+                fileName = extractFileBasename(mdState.payload.fileName).ifBlank { mdReq.fileName },
             )
             val payload = FileDiffPayload(
                 fileName = mdState.payload.fileName,
@@ -318,7 +399,7 @@ internal fun FileAndDiffReaderContent(
                 added = built.added,
                 removed = built.removed,
                 unifiedDiff = built.unifiedDiff,
-                diffScope = "unified"
+                diffScope = "unified",
             )
             built to prepareDiffDocument(payload)
         }
@@ -326,19 +407,20 @@ internal fun FileAndDiffReaderContent(
             prepared = preparedDiff,
             added = diffRes.added,
             removed = diffRes.removed,
-            isReviewedBookmark = target.isReviewedBookmark
+            isReviewedBookmark = target.isReviewedBookmark,
         )
     }
 
-    val rawDisplayPath = remember(request, loadState) {
+    val rawDisplayPath = remember(activeRequest, loadState) {
         when (val s = loadState) {
-            is ReaderLoadState.DiffLoaded -> s.payload.displayPath.ifBlank { s.payload.fileName }.ifBlank { request.fileName }
-            is ReaderLoadState.MarkdownLoaded -> s.payload.displayPath.ifBlank { s.payload.fileName }.ifBlank { request.fileName }
-            else -> (request as? ReaderSheetRequest.MessageMarkdownDoc)?.fallbackPath?.ifBlank { request.fileName } ?: request.fileName
+            is ReaderLoadState.DiffLoaded -> s.payload.displayPath.ifBlank { s.payload.fileName }.ifBlank { activeRequest.fileName }
+            is ReaderLoadState.MarkdownLoaded -> s.payload.displayPath.ifBlank { s.payload.fileName }.ifBlank { activeRequest.fileName }
+            else -> (activeRequest as? ReaderSheetRequest.MessageMarkdownDoc)?.fallbackPath?.ifBlank { activeRequest.fileName }
+                ?: activeRequest.fileName
         }
     }
 
-    val headerFileName = remember(rawDisplayPath, request, loadState) {
+    val headerFileName = remember(rawDisplayPath, activeRequest, loadState) {
         val candidate = when (val s = loadState) {
             is ReaderLoadState.MarkdownLoaded -> s.payload.title.ifBlank { extractFileBasename(rawDisplayPath) }
             else -> extractFileBasename(rawDisplayPath)
@@ -354,6 +436,23 @@ internal fun FileAndDiffReaderContent(
         val mdState = loadState as? ReaderLoadState.MarkdownLoaded
         if (mdState != null && viewMode != DocumentViewMode.DIFF) mdState.headings else emptyList()
     }
+
+    val starredRecords = starredHost?.store?.records?.value.orEmpty()
+    val currentDocKey = remember(activeMarkdownRequest, rawDisplayPath, headerFileName) {
+        activeMarkdownRequest?.let { req ->
+            buildStarredDocKey(
+                displayPath = rawDisplayPath.ifBlank { req.fallbackPath },
+                fileName = extractFileBasename(rawDisplayPath).ifBlank { req.fileName },
+                sessionId = req.sessionId,
+            )
+        }
+    }
+    val currentStarredRecord = remember(starredRecords, currentDocKey, rawDisplayPath) {
+        if (currentDocKey == null) null
+        else StarredDocumentReducer.findByKeyOrPath(starredRecords, currentDocKey, rawDisplayPath)
+    }
+    val isCurrentDocStarred = currentStarredRecord != null
+    val currentHostSessionId = navController.activeSessionId?.takeIf { it.isNotBlank() }
 
     val copyableText: String? = remember(loadState, viewMode, localDiffState) {
         when (val s = loadState) {
@@ -377,6 +476,9 @@ internal fun FileAndDiffReaderContent(
 
     val copiedDiffToast = stringResource(R.string.chat_reader_copied_diff_toast)
     val copiedDocToast = stringResource(R.string.chat_reader_copied_doc_toast)
+    val starredToast = stringResource(R.string.chat_reader_starred_toast)
+    val unstarredToast = stringResource(R.string.chat_reader_unstarred_toast)
+    val markFailedToast = stringResource(R.string.file_review_mark_failed)
 
     val showModeSwitcher = when (val s = loadState) {
         is ReaderLoadState.MarkdownLoaded -> s.payload.content.isNotBlank()
@@ -409,205 +511,83 @@ internal fun FileAndDiffReaderContent(
         htmlImmersiveFullscreen = false
     }
 
-    val chromeHorizontalPadding = if (isHtmlRenderedActive) 10.dp else 0.dp
-    Column(
+    val versionAvailable = loadState is ReaderLoadState.MarkdownLoaded || loadState is ReaderLoadState.DiffLoaded
+    val mdReview = (loadState as? ReaderLoadState.MarkdownLoaded)?.payload?.review
+    val deltaBadgeText = if (mdReview?.transfer == "delta") {
+        val saved = mdReview.deltaSavedBytes
+        if (saved != null && saved >= 128) {
+            stringResource(R.string.chat_reader_badge_delta_saved, formatCompactBytes(saved))
+        } else {
+            stringResource(R.string.chat_reader_badge_delta_sync)
+        }
+    } else {
+        null
+    }
+
+    // Only expose review feedback when viewing a Markdown doc owned by the active session
+    val reviewSessionOwnerId = currentHostSessionId ?: request.sessionId
+    val effectiveReviewFeedback: ((String) -> Unit)? = onSubmitReviewFeedback?.takeIf {
+        activeRequest is ReaderSheetRequest.MessageMarkdownDoc &&
+            loadState is ReaderLoadState.MarkdownLoaded &&
+            activeRequest.sessionId == reviewSessionOwnerId
+    }
+    val reviewFileName = remember(rawDisplayPath, headerFileName) {
+        extractFileBasename(rawDisplayPath).ifBlank { headerFileName }
+    }
+
+    val jumpToSession: (String) -> Unit = { targetSessionId ->
+        val jumped = starredHost?.onJumpToSession?.invoke(targetSessionId) == true ||
+            navController.onOpenSessionById(targetSessionId)
+        if (jumped) {
+            onDismiss?.invoke()
+        }
+    }
+
+    val plannerJumpTarget = currentStarredRecord?.plannerSession?.takeIf { planner ->
+        planner.sessionId != currentHostSessionId
+    }
+    val plannerJumpLabel = remember(plannerJumpTarget, starredHost) {
+        if (plannerJumpTarget == null) {
+            null
+        } else {
+            starredHost?.sessionTitleResolver?.invoke(plannerJumpTarget.sessionId)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: plannerJumpTarget.sessionTitle.trim().takeIf { it.isNotEmpty() }
+        }
+    }
+
+    val canShowBottomDock = !htmlImmersiveNow && (
+        starredHost != null ||
+            plannerJumpTarget != null ||
+            effectiveReviewFeedback != null
+        )
+
+    val topBarClearanceDp = remember(topBarHeightPx, density, htmlImmersiveNow) {
+        when {
+            htmlImmersiveNow -> 0.dp
+            topBarHeightPx > 0 -> with(density) { topBarHeightPx.toDp() } + 8.dp
+            else -> 66.dp
+        }
+    }
+    val bottomDockClearanceDp = if (canShowBottomDock) 82.dp else 16.dp
+    val showHeadingSubtitle = scrollProgress > 0.015f ||
+        (activeHeadingTitle != null && activeHeadingTitle != activeHeadings.firstOrNull()?.title)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .fillMaxHeight()
-            .padding(horizontal = if (isHtmlRenderedActive) 0.dp else 10.dp)
-            .padding(
-                top = when {
-                    htmlImmersiveNow -> 0.dp
-                    embeddedInDock -> 6.dp
-                    else -> 0.dp
-                },
-                bottom = if (htmlImmersiveNow) 0.dp else 8.dp,
-            ),
-        verticalArrangement = Arrangement.spacedBy(if (htmlImmersiveNow) 0.dp else 6.dp)
+            .fillMaxHeight(),
     ) {
-        if (!htmlImmersiveNow) {
-            // Row 1: compact title + outline jump + copy + close
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = chromeHorizontalPadding)) {
-                ReaderHeaderRow(
-                    fileName = headerFileName,
-                    parentDirSubtitle = parentDirSubtitle,
-                    request = request,
-                    loadState = loadState,
-                    tokens = tokens,
-                    copyEnabled = copyableText != null,
-                    justCopied = justCopied,
-                    onCopy = {
-                        val text = copyableText ?: return@ReaderHeaderRow
-                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText(headerFileName, text))
-                        justCopied = true
-                        val isDocCopy = (loadState is ReaderLoadState.MarkdownLoaded && viewMode != DocumentViewMode.DIFF) ||
-                            (loadState is ReaderLoadState.DiffLoaded && viewMode == DocumentViewMode.RENDERED)
-                        onToast(if (isDocCopy) copiedDocToast else copiedDiffToast)
-                    },
-                    onDismiss = onDismiss.takeIf { !embeddedInDock },
-                    headings = activeHeadings,
-                    activeHeadingTitle = activeHeadingTitle,
-                    onJumpToHeading = { heading ->
-                        activeHeadingTitle = heading.title
-                        outlineTargetChunk = heading.chunkIndex
-                        outlineTargetLine = heading.lineIndex
-                        outlineJumpNonce++
-                    }
-                )
-            }
-        }
-
-        val versionAvailable = loadState is ReaderLoadState.MarkdownLoaded || loadState is ReaderLoadState.DiffLoaded
-        val mdReview = (loadState as? ReaderLoadState.MarkdownLoaded)?.payload?.review
-        val deltaBadgeText = if (mdReview?.transfer == "delta") {
-            val saved = mdReview.deltaSavedBytes
-            if (saved != null && saved >= 128) {
-                stringResource(R.string.chat_reader_badge_delta_saved, formatCompactBytes(saved))
-            } else {
-                stringResource(R.string.chat_reader_badge_delta_sync)
-            }
-        } else {
-            null
-        }
-
-        // Row 2: unified compact toolbar (mode switcher pinned left + scrollable secondary chips right)
-        if (!htmlImmersiveNow && (showModeSwitcher || anchor != null || showWrapToggle || onDockToRightSplit != null || deltaBadgeText != null)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = chromeHorizontalPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (showModeSwitcher) {
-                    ReaderViewModeSegmentedBar(
-                        selectedMode = viewMode,
-                        tokens = tokens,
-                        onSelect = { nextMode ->
-                            viewMode = nextMode
-                            if (nextMode != DocumentViewMode.RENDERED) {
-                                htmlImmersiveFullscreen = false
-                            }
-                        },
-                        showDiffTab = showDiffTab,
-                        compact = true
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End)
-                ) {
-                    if (isHtmlRenderedActive) {
-                        val isDesktop = htmlViewportMode == HtmlReportViewportMode.DESKTOP_PANORAMA
-                        ReaderCompactActionChip(
-                            label = stringResource(
-                                if (isDesktop) R.string.chat_reader_html_viewport_desktop
-                                else R.string.chat_reader_html_viewport_mobile
-                            ),
-                            active = isDesktop,
-                            tokens = tokens,
-                            onClick = {
-                                htmlViewportMode = if (isDesktop) {
-                                    HtmlReportViewportMode.MOBILE_FIT
-                                } else {
-                                    HtmlReportViewportMode.DESKTOP_PANORAMA
-                                }
-                            }
-                        )
-                        if (!isDesktop) {
-                            ReaderCompactActionChip(
-                                label = "A $htmlTextZoom%",
-                                contentDesc = stringResource(R.string.chat_reader_html_text_zoom_desc),
-                                active = htmlTextZoom != 100,
-                                tokens = tokens,
-                                onClick = { htmlTextZoom = nextHtmlReportTextZoom(htmlTextZoom) }
-                            )
-                        }
-                        ReaderCompactActionChip(
-                            label = stringResource(R.string.chat_reader_html_fullscreen),
-                            active = false,
-                            tokens = tokens,
-                            onClick = { htmlImmersiveFullscreen = true }
-                        )
-                        if (onSubmitReviewFeedback != null) {
-                            ReaderCompactActionChip(
-                                label = stringResource(R.string.chat_reader_html_review_toggle),
-                                active = htmlReviewBarExpanded,
-                                tokens = tokens,
-                                onClick = { htmlReviewBarExpanded = !htmlReviewBarExpanded }
-                            )
-                        }
-                    }
-
-                    if (deltaBadgeText != null) {
-                        ReaderMetaChip(
-                            label = deltaBadgeText,
-                            shape = skinTokens.shapes.badge,
-                            tokens = tokens
-                        )
-                    }
-
-                    anchor?.let { version ->
-                        ReviewVersionInlineChips(
-                            request = request,
-                            version = version,
-                            open = historyOpen,
-                            selected = selectedEvent,
-                            available = versionAvailable,
-                            tokens = tokens,
-                            toggle = { historyOpen = !historyOpen },
-                            select = { selectedEvent = it; historyOpen = false; reloadNonce++ },
-                            onBookmarkChanged = { bookmarkedEventId = it }
-                        )
-                    }
-
-                    if (showWrapToggle) {
-                        ReaderCompactActionChip(
-                            label = stringResource(
-                                if (wrapLines) R.string.chat_code_wrap_lines else R.string.chat_code_scroll_lines
-                            ),
-                            active = wrapLines,
-                            tokens = tokens,
-                            onClick = { wrapLines = !wrapLines }
-                        )
-                    }
-
-                    if (onDockToRightSplit != null) {
-                        ReaderCompactActionChip(
-                            label = "分屏",
-                            contentDesc = "右侧分屏",
-                            active = true,
-                            tokens = tokens,
-                            onClick = onDockToRightSplit
-                        )
-                    }
-                }
-            }
-        }
-
-        anchor?.let { version ->
-            if (!htmlImmersiveNow && historyOpen && versionAvailable) {
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = chromeHorizontalPadding)) {
-                    ReviewVersionHistoryDrawer(
-                        request = request,
-                        version = version,
-                        bookmarkedEventId = bookmarkedEventId,
-                        tokens = tokens,
-                        select = { selectedEvent = it; historyOpen = false; reloadNonce++ }
-                    )
-                }
-            }
-        }
-
-        // Main content viewport
+        // Layer 1: Full-bleed reading canvas
         when (val s = loadState) {
             ReaderLoadState.Loading -> {
-                ReaderLoadingBody(tokens = tokens, modifier = Modifier.weight(1f))
+                ReaderLoadingBody(
+                    tokens = tokens,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topBarClearanceDp, bottom = 12.dp, start = 12.dp, end = 12.dp),
+                )
             }
             is ReaderLoadState.Failed -> {
                 ReaderUnavailableBody(
@@ -617,7 +597,9 @@ internal fun FileAndDiffReaderContent(
                     errorCode = s.errorCode,
                     tokens = tokens,
                     onRetry = { reloadNonce++ },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topBarClearanceDp, bottom = 12.dp, start = 12.dp, end = 12.dp),
                 )
             }
             is ReaderLoadState.DiffLoaded -> {
@@ -628,21 +610,30 @@ internal fun FileAndDiffReaderContent(
                 if (showRenderedMd) {
                     ReaderMarkdownRenderedBody(
                         chunks = s.markdownChunks,
-                        stableKey = "reader-diff-md:${request.sessionId}:${payload.fileName}",
+                        stableKey = "reader-diff-md:${activeRequest.sessionId}:${payload.fileName}",
                         truncated = payload.truncated,
                         night = tokens.night,
                         tokens = tokens,
                         onOpenExternalLink = { href -> SafeExternalLink.openExternalHttpsLink(ctx, href, onToast) },
-                        modifier = Modifier.weight(1f)
+                        topPadding = topBarClearanceDp,
+                        bottomPadding = bottomDockClearanceDp,
+                        onScrollProgressChanged = { scrollProgress = it },
+                        onVerticalScrollDirectionChanged = { scrollingDown ->
+                            if (!reviewComposerExpanded) bottomDockVisible = !scrollingDown
+                        },
+                        onCanvasTap = { bottomDockVisible = true },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     ReaderDiffBody(
                         prepared = s.prepared,
-                        contentKey = "diff:${request.sessionId}:${payload.fileName}:${payload.diffScope}",
+                        contentKey = "diff:${activeRequest.sessionId}:${payload.fileName}:${payload.diffScope}",
                         truncated = payload.truncated,
                         wrapLines = wrapLines,
                         tokens = tokens,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = topBarClearanceDp, bottom = 10.dp, start = 10.dp, end = 10.dp),
                     )
                 }
             }
@@ -652,11 +643,13 @@ internal fun FileAndDiffReaderContent(
                     ReaderEmptyNote(
                         message = stringResource(R.string.chat_reader_empty_doc),
                         tokens = tokens,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = topBarClearanceDp, bottom = 12.dp),
                     )
                 } else when (viewMode) {
                     DocumentViewMode.RENDERED -> {
-                        var renewedEmbeddedMedia by remember(request, selectedEvent, reloadNonce, payload.revision) {
+                        var renewedEmbeddedMedia by remember(activeRequest, selectedEvent, reloadNonce, payload.revision) {
                             mutableStateOf<Pair<Map<String, PocketModels.RichMediaRef>, List<PocketModels.RichMediaRef>>?>(null)
                         }
                         val baseMedia = payload.embeddedMedia to payload.embeddedMediaGallery
@@ -669,7 +662,7 @@ internal fun FileAndDiffReaderContent(
                                     val refreshed = refreshMarkdownDocEmbeddedMedia(
                                         ctx.applicationContext,
                                         activeMarkdownRequest,
-                                        selectedEvent
+                                        selectedEvent,
                                     )
                                     if (refreshed != null) {
                                         withContext(Dispatchers.Main.immediate) {
@@ -683,13 +676,13 @@ internal fun FileAndDiffReaderContent(
                             }
                         }
                         val dynamicResolver = remember(
-                            request,
+                            activeRequest,
                             selectedEvent,
                             reloadNonce,
                             payload.revision,
                             payload.isHtml,
                         ) {
-                            if (payload.isHtml && activeMarkdownRequest != null && !isReaderDemoSession(request.sessionId)) {
+                            if (payload.isHtml && activeMarkdownRequest != null && !isReaderDemoSession(activeRequest.sessionId)) {
                                 DocumentDynamicMediaResolver(
                                     fetchRef = { relativeTarget ->
                                         fetchDocumentMediaRef(ctx.applicationContext, activeMarkdownRequest, relativeTarget)
@@ -700,7 +693,7 @@ internal fun FileAndDiffReaderContent(
                             }
                         }
                         val mediaHost = remember(
-                            request.sessionId,
+                            activeRequest.sessionId,
                             payload.fileName,
                             payload.revision,
                             effectiveMedia,
@@ -709,7 +702,7 @@ internal fun FileAndDiffReaderContent(
                         ) {
                             if (docResources != null && (effectiveMedia.first.isNotEmpty() || dynamicResolver != null)) {
                                 MarkdownRichMediaHost(
-                                    sessionId = request.sessionId,
+                                    sessionId = activeRequest.sessionId,
                                     documentKey = "doc:${payload.fileName}:${payload.revision}",
                                     mediaByTarget = effectiveMedia.first,
                                     gallery = effectiveMedia.second,
@@ -725,7 +718,7 @@ internal fun FileAndDiffReaderContent(
                         if (payload.isHtml) {
                             ReaderHtmlViewport(
                                 rawHtml = payload.content,
-                                stableKey = "reader-html:${request.sessionId}:${payload.fileName}:${payload.revision}:${payload.review?.content.orEmpty()}",
+                                stableKey = "reader-html:${activeRequest.sessionId}:${payload.fileName}:${payload.revision}:${payload.review?.content.orEmpty()}",
                                 truncated = payload.truncated,
                                 displayPath = payload.displayPath.ifBlank { payload.fileName },
                                 viewportMode = htmlViewportMode,
@@ -739,13 +732,15 @@ internal fun FileAndDiffReaderContent(
                                     htmlImmersiveFullscreen = false
                                     viewMode = DocumentViewMode.RAW
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = topBarClearanceDp),
                             )
                         } else {
                             CompositionLocalProvider(LocalMarkdownRichMedia provides mediaHost) {
                                 ReaderMarkdownRenderedBody(
                                     chunks = s.markdownChunks,
-                                    stableKey = "reader-doc:${request.sessionId}:${payload.fileName}:${payload.revision}",
+                                    stableKey = "reader-doc:${activeRequest.sessionId}:${payload.fileName}:${payload.revision}",
                                     truncated = payload.truncated,
                                     night = tokens.night,
                                     tokens = tokens,
@@ -756,7 +751,14 @@ internal fun FileAndDiffReaderContent(
                                         val matched = s.headings.lastOrNull { it.chunkIndex <= visibleChunk }
                                         if (matched != null) activeHeadingTitle = matched.title
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    topPadding = topBarClearanceDp,
+                                    bottomPadding = bottomDockClearanceDp,
+                                    onScrollProgressChanged = { scrollProgress = it },
+                                    onVerticalScrollDirectionChanged = { scrollingDown ->
+                                        if (!reviewComposerExpanded) bottomDockVisible = !scrollingDown
+                                    },
+                                    onCanvasTap = { bottomDockVisible = true },
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }
@@ -765,14 +767,14 @@ internal fun FileAndDiffReaderContent(
                             RichMediaLightboxDialog(
                                 item = activeLightbox,
                                 resources = docResources,
-                                onDismiss = { openedLightbox = null }
+                                onDismiss = { openedLightbox = null },
                             )
                         }
                     }
                     DocumentViewMode.RAW -> {
                         ReaderRawSourceBody(
                             prepared = s.prepared,
-                            contentKey = "raw:${request.sessionId}:${payload.fileName}:${payload.revision}",
+                            contentKey = "raw:${activeRequest.sessionId}:${payload.fileName}:${payload.revision}",
                             truncated = payload.truncated,
                             wrapLines = wrapLines,
                             tokens = tokens,
@@ -782,7 +784,15 @@ internal fun FileAndDiffReaderContent(
                                 val matched = s.headings.lastOrNull { it.lineIndex <= visibleLine }
                                 if (matched != null) activeHeadingTitle = matched.title
                             },
-                            modifier = Modifier.weight(1f)
+                            topPadding = 6.dp,
+                            bottomPadding = if (canShowBottomDock) 72.dp else 10.dp,
+                            onScrollProgressChanged = { scrollProgress = it },
+                            onVerticalScrollDirectionChanged = { scrollingDown ->
+                                if (!reviewComposerExpanded) bottomDockVisible = !scrollingDown
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topBarClearanceDp, bottom = 10.dp, start = 10.dp, end = 10.dp),
                         )
                     }
                     DocumentViewMode.DIFF -> {
@@ -792,33 +802,41 @@ internal fun FileAndDiffReaderContent(
                                 ReaderEmptyNote(
                                     message = stringResource(R.string.chat_reader_diff_loading),
                                     tokens = tokens,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(top = topBarClearanceDp),
                                 )
                             }
                             MarkdownLocalDiffState.Unavailable -> {
                                 ReaderEmptyNote(
                                     message = stringResource(R.string.chat_reader_diff_unavailable),
                                     tokens = tokens,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(top = topBarClearanceDp),
                                 )
                             }
                             is MarkdownLocalDiffState.Ready -> {
                                 Column(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(top = topBarClearanceDp, bottom = 10.dp, start = 10.dp, end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Text(
                                             text = stringResource(
                                                 if (diff.isReviewedBookmark) R.string.chat_reader_diff_vs_reviewed
-                                                else R.string.chat_reader_diff_vs_previous
+                                                else R.string.chat_reader_diff_vs_previous,
                                             ),
                                             fontSize = 11.sp,
-                                            color = tokens.inkSecondary
+                                            color = tokens.inkSecondary,
                                         )
                                         if (diff.added > 0 || diff.removed > 0) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -827,14 +845,14 @@ internal fun FileAndDiffReaderContent(
                                                     fontSize = 11.sp,
                                                     fontFamily = FontFamily.Monospace,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = tokens.addedAccent
+                                                    color = tokens.addedAccent,
                                                 )
                                                 Text(
                                                     text = "-${diff.removed}",
                                                     fontSize = 11.sp,
                                                     fontFamily = FontFamily.Monospace,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = tokens.removedAccent
+                                                    color = tokens.removedAccent,
                                                 )
                                             }
                                         }
@@ -843,16 +861,16 @@ internal fun FileAndDiffReaderContent(
                                         ReaderEmptyNote(
                                             message = stringResource(R.string.chat_reader_diff_no_changes),
                                             tokens = tokens,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
                                         )
                                     } else {
                                         ReaderDiffBody(
                                             prepared = diff.prepared,
-                                            contentKey = "md-diff:${request.sessionId}:${payload.fileName}:${payload.revision}",
+                                            contentKey = "md-diff:${activeRequest.sessionId}:${payload.fileName}:${payload.revision}",
                                             truncated = payload.truncated,
                                             wrapLines = wrapLines,
                                             tokens = tokens,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
                                         )
                                     }
                                 }
@@ -863,21 +881,217 @@ internal fun FileAndDiffReaderContent(
             }
         }
 
-        // Compact review action bar (always visible for Markdown; toggleable via toolbar chip for HTML to preserve screen real estate)
-        val showReviewBar = onSubmitReviewFeedback != null &&
-            request is ReaderSheetRequest.MessageMarkdownDoc &&
-            loadState is ReaderLoadState.MarkdownLoaded &&
-            !htmlImmersiveNow &&
-            (!isHtmlDocument || htmlReviewBarExpanded)
-        if (showReviewBar) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = chromeHorizontalPadding)) {
-                ReaderReviewActionBar(
-                    fileName = extractFileBasename(rawDisplayPath).ifBlank { headerFileName },
-                    activeSectionTitle = activeHeadingTitle,
+        // Layer 2: Single-row floating glass/paper top bar + expandable version history drawer
+        if (!htmlImmersiveNow) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(
+                        start = 10.dp,
+                        end = 10.dp,
+                        top = if (embeddedInDock) 6.dp else 2.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ReaderFloatingTopBar(
+                    fileName = headerFileName,
+                    parentDirSubtitle = parentDirSubtitle,
+                    activeHeadingTitle = activeHeadingTitle,
+                    scrollProgress = scrollProgress,
+                    showHeadingSubtitle = showHeadingSubtitle,
+                    request = activeRequest,
+                    loadState = loadState,
                     tokens = tokens,
-                    onSubmitFeedback = onSubmitReviewFeedback
+                    canStar = activeMarkdownRequest != null && starredHost != null,
+                    isStarred = isCurrentDocStarred,
+                    onToggleStar = {
+                        val host = starredHost ?: return@ReaderFloatingTopBar
+                        val mdReq = activeMarkdownRequest ?: return@ReaderFloatingTopBar
+                        val loaded = loadState as? ReaderLoadState.MarkdownLoaded
+                        val display = rawDisplayPath.ifBlank { mdReq.fallbackPath }.ifBlank { mdReq.fileName }
+                        val name = extractFileBasename(display).ifBlank { mdReq.fileName }
+                        val key = buildStarredDocKey(display, name, mdReq.sessionId)
+                        val hasMermaid = loaded?.payload?.content?.let {
+                            it.contains("```mermaid", ignoreCase = true) || it.contains("```mmd", ignoreCase = true)
+                        } ?: false
+                        val title = if (mdReq.sessionId == navController.activeSessionId && navController.activeSessionTitle.isNotBlank()) {
+                            navController.activeSessionTitle
+                        } else {
+                            host.sessionTitleResolver(mdReq.sessionId)
+                        }
+                        val mention = SessionDocumentMention(
+                            docKey = key,
+                            fileName = name,
+                            displayPath = display,
+                            docKind = if (loaded?.payload?.isHtml == true || isHtmlFileName(name)) "html" else "markdown",
+                            sessionId = mdReq.sessionId,
+                            sessionTitle = title,
+                            projectKey = navController.activeProjectKey,
+                            messageId = mdReq.messageId,
+                            refIndex = mdReq.refIndex,
+                            timestampMs = System.currentTimeMillis(),
+                        )
+                        val nowStarred = host.store.toggleStar(mention = mention, hasMermaid = hasMermaid)
+                        onToast(if (nowStarred) starredToast else unstarredToast)
+                    },
+                    headings = activeHeadings,
+                    onJumpToHeading = { heading ->
+                        activeHeadingTitle = heading.title
+                        outlineTargetChunk = heading.chunkIndex
+                        outlineTargetLine = heading.lineIndex
+                        outlineJumpNonce++
+                    },
+                    viewMode = viewMode,
+                    showModeSwitcher = showModeSwitcher,
+                    showDiffTab = showDiffTab,
+                    onSelectViewMode = { nextMode ->
+                        viewMode = nextMode
+                        if (nextMode != DocumentViewMode.RENDERED) {
+                            htmlImmersiveFullscreen = false
+                        }
+                    },
+                    version = anchor,
+                    versionAvailable = versionAvailable,
+                    historyOpen = historyOpen,
+                    selectedEvent = selectedEvent,
+                    isVersionReviewed = anchor != null && bookmarkedEventId == anchor?.event,
+                    onToggleHistory = { historyOpen = !historyOpen },
+                    onMarkReviewed = {
+                        val version = anchor ?: return@ReaderFloatingTopBar
+                        if (bookmarkedEventId == version.event) return@ReaderFloatingTopBar
+                        coroutineScope.launch {
+                            try {
+                                bookmarkedEventId = readerBookmark(ctx, version, true)
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (_: Exception) {
+                                onToast(markFailedToast)
+                            }
+                        }
+                    },
+                    onSelectLatestVersion = {
+                        selectedEvent = null
+                        historyOpen = false
+                        reloadNonce++
+                    },
+                    copyEnabled = copyableText != null,
+                    justCopied = justCopied,
+                    onCopy = {
+                        val text = copyableText ?: return@ReaderFloatingTopBar
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText(headerFileName, text))
+                        justCopied = true
+                        val isDocCopy = (loadState is ReaderLoadState.MarkdownLoaded && viewMode != DocumentViewMode.DIFF) ||
+                            (loadState is ReaderLoadState.DiffLoaded && viewMode == DocumentViewMode.RENDERED)
+                        onToast(if (isDocCopy) copiedDocToast else copiedDiffToast)
+                    },
+                    showWrapToggle = showWrapToggle,
+                    wrapLines = wrapLines,
+                    onToggleWrapLines = { wrapLines = !wrapLines },
+                    onApprovePlan = effectiveReviewFeedback?.let { submit ->
+                        { submit(formatReviewApprovalMessage(reviewFileName)) }
+                    },
+                    onDockToRightSplit = onDockToRightSplit,
+                    isHtmlRenderedActive = isHtmlRenderedActive,
+                    htmlViewportMode = htmlViewportMode,
+                    htmlTextZoom = htmlTextZoom,
+                    onToggleHtmlViewport = {
+                        htmlViewportMode = if (htmlViewportMode == HtmlReportViewportMode.DESKTOP_PANORAMA) {
+                            HtmlReportViewportMode.MOBILE_FIT
+                        } else {
+                            HtmlReportViewportMode.DESKTOP_PANORAMA
+                        }
+                    },
+                    onCycleHtmlTextZoom = {
+                        htmlTextZoom = nextHtmlReportTextZoom(htmlTextZoom)
+                    },
+                    onEnterHtmlFullscreen = {
+                        htmlImmersiveFullscreen = true
+                    },
+                    deltaBadgeText = deltaBadgeText,
+                    onDismiss = onDismiss.takeIf { !embeddedInDock },
+                    modifier = Modifier.onSizeChanged { sz ->
+                        if (sz.height > 0 && sz.height != topBarHeightPx) {
+                            topBarHeightPx = sz.height
+                        }
+                    },
                 )
+
+                anchor?.let { version ->
+                    if (historyOpen && versionAvailable) {
+                        PocketSurface(
+                            role = UiSurfaceRole.CHROME,
+                            shape = skinTokens.shapes.card,
+                            tint = skinTokens.colors.accent,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                ReviewVersionHistoryDrawer(
+                                    request = activeRequest,
+                                    version = version,
+                                    bookmarkedEventId = bookmarkedEventId,
+                                    tokens = tokens,
+                                    select = {
+                                        selectedEvent = it
+                                        historyOpen = false
+                                        reloadNonce++
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        // Layer 3: Auto-tucking floating glass/paper bottom pill
+        if (canShowBottomDock) {
+            ReaderFloatingBottomDock(
+                visible = bottomDockVisible,
+                fileName = reviewFileName,
+                activeSectionTitle = activeHeadingTitle,
+                tokens = tokens,
+                starredCount = starredRecords.size,
+                onOpenBookmarks = if (starredHost != null) {
+                    { bookmarksSheetOpen = true }
+                } else {
+                    null
+                },
+                plannerSessionTitle = plannerJumpLabel,
+                onJumpToPlanner = plannerJumpTarget?.let { planner ->
+                    { jumpToSession(planner.sessionId) }
+                },
+                onSubmitFeedback = effectiveReviewFeedback,
+                onComposerExpandedChanged = { expanded ->
+                    reviewComposerExpanded = expanded
+                    if (expanded) bottomDockVisible = true
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp),
+            )
+        }
+
+        // Layer 4: In-place Starred Documents quick-switch modal sheet
+        if (bookmarksSheetOpen && starredHost != null) {
+            StarredDocumentsModalSheet(
+                activeDocKey = currentStarredRecord?.docKey ?: currentDocKey,
+                activeSessionId = currentHostSessionId,
+                onOpenDoc = { nextDoc ->
+                    bookmarksSheetOpen = false
+                    if (nextDoc != activeRequest) {
+                        activeRequest = nextDoc
+                        onSwitchRequest?.invoke(nextDoc)
+                    }
+                },
+                onJumpToSession = { targetSessionId ->
+                    bookmarksSheetOpen = false
+                    jumpToSession(targetSessionId)
+                },
+                onDismiss = { bookmarksSheetOpen = false },
+                onToast = onToast,
+            )
         }
     }
 }

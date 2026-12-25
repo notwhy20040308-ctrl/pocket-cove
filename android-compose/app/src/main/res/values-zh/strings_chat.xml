@@ -1334,4 +1334,46 @@
     <string name="chat_outline_search_user">我</string>
     <string name="chat_outline_search_assistant">助手</string>
     <string name="chat_outline_search_locating">正在定位消息…</string>
+
+    <!-- v1.0.447: Immersive Reader, Starred Docs (Planner/Executor), Multi-Level TopBar & 1-Tap Pure Reading -->
+    <string name="chat_reader_star_add_desc">标星收藏文档</string>
+    <string name="chat_reader_star_remove_desc">取消文档标星</string>
+    <string name="chat_reader_starred_toast">已标星 · 当前会话已绑定为计划者</string>
+    <string name="chat_reader_unstarred_toast">已取消星标</string>
+    <string name="chat_reader_more_menu_desc">更多文档选项</string>
+    <string name="chat_reader_version_history">版本历史</string>
+    <string name="chat_reader_mark_reviewed">标记已审</string>
+    <string name="chat_reader_marked_reviewed">已审阅</string>
+    <string name="chat_reader_copy_full">复制全文</string>
+    <string name="chat_reader_quick_switch_desc">切换星标文档</string>
+    <string name="chat_reader_jump_planner_desc">跳转至计划者主会话</string>
+    <string name="chat_reader_write_note_desc">写审阅意见</string>
+    <string name="chat_reader_split_pane">右侧分屏</string>
+    <string name="chat_bookmarks_sheet_title">星标文档</string>
+    <string name="chat_bookmarks_sheet_subtitle">点卡片看正文 · 点 ↗ 直达计划者</string>
+    <string name="chat_bookmarks_tab_session">本会话</string>
+    <string name="chat_bookmarks_tab_all">全部星标</string>
+    <string name="chat_bookmarks_tab_all_count">全部星标 · %1$d</string>
+    <string name="chat_bookmarks_section_starred">星标文档</string>
+    <string name="chat_bookmarks_section_session_docs">本会话出现过</string>
+    <string name="chat_bookmarks_role_planner">计划者</string>
+    <string name="chat_bookmarks_role_executor">执行者</string>
+    <string name="chat_bookmarks_executors_more">+%1$d 执行 ▾</string>
+    <string name="chat_bookmarks_executors_collapse">收起 ▴</string>
+    <string name="chat_bookmarks_promote_planner_desc">设为主计划者</string>
+    <string name="chat_bookmarks_promoted_toast">已将「%1$s」设为计划者</string>
+    <string name="chat_bookmarks_jump_session_desc">跳去关联会话</string>
+    <string name="chat_bookmarks_current_badge">当前</string>
+    <string name="chat_bookmarks_glyph_diagram">图</string>
+    <string name="chat_bookmarks_empty_title">暂无星标文档</string>
+    <string name="chat_bookmarks_empty_subtitle">在任意文档阅读页点顶栏 ☆ 即可收藏，并自动绑定计划者主会话</string>
+    <string name="chat_bookmarks_session_empty">当前会话暂未出现文档链接</string>
+    <string name="chat_bookmarks_executor_banner">当前为执行者 · 计划者：%1$s</string>
+    <string name="hub_page_docs">文档</string>
+    <string name="chat_topbar_density_menu_label">顶栏样式</string>
+    <string name="chat_topbar_density_l1">极简数字</string>
+    <string name="chat_topbar_density_l2">紧凑单行</string>
+    <string name="chat_topbar_density_l3">完整控制</string>
+    <string name="chat_topbar_swipe_hint_desc">上下轻滑切换顶栏层级</string>
+    <string name="chat_pure_quick_reply_desc">退出纯净阅读并立即输入</string>
 </resources>

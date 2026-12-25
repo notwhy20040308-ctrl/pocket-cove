@@ -4,36 +4,37 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,22 +44,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
 import com.lumi.agentpocket.ui.contract.host.LocalUiBackdropProvidedByShell
 import com.lumi.agentpocket.ui.contract.host.LocalUiTopStatusInsetConsumed
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun UnifiedChatScreen(
@@ -108,6 +110,27 @@ internal fun UnifiedChatScreen(
     val inChatSearch = controller.search
     val openExternalLink = controller.openExternalLink
     val reduceMotion = LocalReduceMotion.current
+
+    val sessionTitle = localizedChatTopBarTitle(session)
+    val sessionDocMentions = remember(session.id, sessionTitle, session.projectId, state.mapData.turns) {
+        collectSessionDocumentMentions(
+            sessionId = session.id,
+            sessionTitle = sessionTitle,
+            projectKey = session.projectId,
+            turns = state.mapData.turns,
+        )
+    }
+    val starredDocHost = LocalStarredDocumentHost.current
+    LaunchedEffect(starredDocHost, sessionDocMentions) {
+        if (sessionDocMentions.isNotEmpty()) {
+            starredDocHost?.store?.observeMentions(sessionDocMentions)
+        }
+    }
+
+    val streamScrollingState = remember(session.id) { mutableStateOf(false) }
+    val onStreamScrollInProgressChanged: (Boolean) -> Unit = remember(streamScrollingState) {
+        { scrolling -> streamScrollingState.value = scrolling }
+    }
 
     // Track scroll-edge shadows strictly for docked (non-floating) chrome skins (zero overhead in floating mode).
     val edgesState = if (!tokens.capabilities.floatingChrome) {
@@ -284,59 +307,60 @@ internal fun UnifiedChatScreen(
                 val topInsetConsumed = LocalUiTopStatusInsetConsumed.current
                 AnimatedVisibility(
                     visible = pureReadingMode,
-                    enter = if (tokens.capabilities.floatingChrome) fadeIn() else paperBookmarkEnter(fromTop = true),
-                    exit = if (tokens.capabilities.floatingChrome) fadeOut() else paperBookmarkExit(toTop = true),
+                    enter = fadeIn(tween(if (reduceMotion) 80 else 150)),
+                    exit = fadeOut(tween(if (reduceMotion) 80 else 120)),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .then(if (topInsetConsumed) Modifier else Modifier.statusBarsPadding())
-                        .padding(top = 8.dp, end = 12.dp),
+                        .padding(top = 4.dp, end = 8.dp),
                 ) {
                     val exitPureDesc = stringResource(R.string.chat_exit_pure_reading_desc)
-                    val exitTint = tokens.colors.sealAccent
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
                             .semantics { contentDescription = exitPureDesc }
-                            .then(
-                                with(provider) {
-                                    Modifier.floatingOverlaySurface(
-                                        tokens = tokens,
-                                        tint = exitTint,
-                                    )
-                                },
-                            )
-                            .then(
-                                if (tokens.capabilities.floatingChrome) {
-                                    Modifier.clickable { orchestrator.setPureReadingMode(false) }
-                                } else {
-                                    Modifier.paperStampClick(exitTint, bookmark = true) {
-                                        orchestrator.setPureReadingMode(false)
-                                        true
-                                    }
-                                },
-                            )
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                            .clickable {
+                                continuity.pendingAutoFocusComposer.value = false
+                                orchestrator.setPureReadingMode(false)
+                            },
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .then(
+                                    with(provider) {
+                                        Modifier.floatingOverlaySurface(
+                                            tokens = tokens,
+                                            tint = tokens.colors.inkSecondary,
+                                            shape = CircleShape,
+                                        )
+                                    },
+                                ),
                         ) {
-                            if (tokens.capabilities.floatingChrome) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(tokens.colors.accent),
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.chat_exit_pure_reading),
-                                fontSize = 11.5.sp,
-                                fontWeight = if (tokens.capabilities.floatingChrome) FontWeight.SemiBold else FontWeight.Bold,
-                                color = tokens.colors.inkPrimary.copy(alpha = if (tokens.capabilities.floatingChrome) 0.88f else 1f),
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = tokens.colors.inkPrimary.copy(alpha = 0.88f),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                 }
+
+                PureReadingQuickReplyOrb(
+                    visible = pureReadingMode && !state.useMapMode,
+                    streamScrollingState = streamScrollingState,
+                    tokens = tokens,
+                    provider = provider,
+                    reduceMotion = reduceMotion,
+                    onQuickReply = {
+                        continuity.pendingAutoFocusComposer.value = true
+                        orchestrator.setPureReadingMode(false)
+                    },
+                )
 
                 if (!state.useMapMode) {
                     provider.BottomScrollEdge(
@@ -392,6 +416,7 @@ internal fun UnifiedChatScreen(
                     updateDraft = composer::updateDraft,
                     topTuckedSide = chromeState.topSide,
                     suppressedByReadingMode = pureReadingMode || state.useMapMode,
+                    sessionDocuments = sessionDocMentions,
                 )
 
                 if (continuity.showOutlineSheet.value) {
@@ -548,6 +573,77 @@ internal fun UnifiedChatScreen(
                 liveProgressDetail = snapshot.subagentLiveDetail,
                 edgeHandleLeft = state.edgeHandleLeft,
                 onOpenSubagents = openSubagentDashboard,
+                onScrollInProgressChanged = onStreamScrollInProgressChanged,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PureReadingQuickReplyOrb(
+    visible: Boolean,
+    streamScrollingState: State<Boolean>,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
+    reduceMotion: Boolean,
+    onQuickReply: () -> Unit,
+) {
+    val quickReplyDesc = stringResource(R.string.chat_pure_quick_reply_desc)
+    val haptics = LocalHapticFeedback.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reduceMotion) {
+            fadeIn(tween(80))
+        } else {
+            fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.86f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        },
+        exit = if (reduceMotion) {
+            fadeOut(tween(80))
+        } else {
+            fadeOut(tween(140)) + scaleOut(targetScale = 0.86f)
+        },
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 16.dp, bottom = 22.dp),
+    ) {
+        val orbAlphaState = animateFloatAsState(
+            targetValue = if (streamScrollingState.value) 0.42f else 0.95f,
+            animationSpec = tween(durationMillis = if (reduceMotion) 60 else 180),
+            label = "pureReadingQuickReplyOrbAlpha",
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(50.dp)
+                .graphicsLayer { alpha = orbAlphaState.value }
+                .semantics { contentDescription = quickReplyDesc }
+                .then(
+                    with(provider) {
+                        Modifier.floatingOverlaySurface(
+                            tokens = tokens,
+                            tint = tokens.colors.accent,
+                            shape = CircleShape,
+                        )
+                    },
+                )
+                .clip(CircleShape)
+                .clickable {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onQuickReply()
+                },
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                tint = tokens.colors.accent,
+                modifier = Modifier.size(21.dp),
             )
         }
     }
@@ -564,6 +660,7 @@ private fun UnifiedProjectIdeasEdgeHost(
     updateDraft: (String) -> Unit,
     topTuckedSide: ChromeTuckSide,
     suppressedByReadingMode: Boolean,
+    sessionDocuments: List<SessionDocumentMention> = emptyList(),
 ) {
     val top = animatedTopPaddingState.value
     val bottom = androidx.compose.ui.unit.lerp(
@@ -579,6 +676,7 @@ private fun UnifiedProjectIdeasEdgeHost(
         updateDraft = updateDraft,
         topTuckedSide = topTuckedSide,
         suppressedByReadingMode = suppressedByReadingMode,
+        sessionDocuments = sessionDocuments,
     )
 }
 
@@ -628,6 +726,7 @@ private fun UnifiedMessageStreamPaddingHost(
     liveProgressDetail: String,
     edgeHandleLeft: Boolean,
     onOpenSubagents: () -> Unit,
+    onScrollInProgressChanged: ((Boolean) -> Unit)? = null,
 ) {
     val topContentPadding = animatedTopPaddingState.value
     val bottomContentPadding = androidx.compose.ui.unit.lerp(
@@ -667,7 +766,7 @@ private fun UnifiedMessageStreamPaddingHost(
         onReEditTurn = onReEditTurn,
         onQuoteTurn = onQuoteTurn,
         onImageTap = onImageTap,
-        onScrollInProgressChanged = null,
+        onScrollInProgressChanged = onScrollInProgressChanged,
         onRichMediaTap = onRichMediaTap,
         onOpenExternalLink = onOpenExternalLink,
         onOpenMarkdownDoc = onOpenMarkdownDoc,

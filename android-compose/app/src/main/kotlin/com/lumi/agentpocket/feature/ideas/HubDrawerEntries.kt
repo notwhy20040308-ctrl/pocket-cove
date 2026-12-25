@@ -5,7 +5,8 @@ import com.lumi.agentpocket.R
 
 internal enum class HubDrawerTab(val storeValue: String, @StringRes val labelRes: Int) {
     Issues(BacklogModels.SECTION_ISSUES, R.string.hub_page_issues),
-    Ideas(BacklogModels.SECTION_IDEAS, R.string.hub_page_ideas);
+    Ideas(BacklogModels.SECTION_IDEAS, R.string.hub_page_ideas),
+    Docs("docs", R.string.hub_page_docs);
 
     companion object {
         fun fromStored(value: String): HubDrawerTab? = when (value) {
@@ -107,6 +108,7 @@ internal fun BacklogModels.ProjectHubState.drawerGroups(tab: HubDrawerTab, query
                 HubDrawerGroup(stage.label, groups[stage].orEmpty().map { it.toHubDrawerEntry(stage) }.chronological(), stage.labelRes)
             }
         }
+        HubDrawerTab.Docs -> emptyList()
     }.filter { it.entries.isNotEmpty() }
 }
 

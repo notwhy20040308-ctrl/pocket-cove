@@ -13,16 +13,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -42,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -59,6 +57,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +75,7 @@ import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+import kotlinx.coroutines.delay
 
 private const val UNIFIED_COMPOSER_MIN_HIT_DP = 44
 
@@ -232,6 +232,10 @@ internal fun BoxScope.UnifiedChatComposer(
         DisposableEffect(typingProbe, session.id) {
             onDispose { typingProbe.cancel() }
         }
+        UnifiedComposerAutoFocusEffect(
+            continuity = continuity,
+            pureReadingMode = pureReadingMode,
+        )
         val accessoriesAndEditor: @Composable ColumnScope.() -> Unit = {
             UnifiedComposerAccessories(
                 sessionId = session.id,
@@ -394,6 +398,33 @@ internal fun BoxScope.UnifiedChatComposer(
             ImmersiveTuckableChromeBar(binding = chromeTuck, content = composerContainer)
         } else {
             composerContainer()
+        }
+    }
+}
+
+@Composable
+private fun UnifiedComposerAutoFocusEffect(
+    continuity: ChatContinuity,
+    pureReadingMode: Boolean,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val pendingAutoFocus = continuity.pendingAutoFocusComposer.value
+    LaunchedEffect(pureReadingMode, pendingAutoFocus) {
+        if (!pureReadingMode && pendingAutoFocus) {
+            try {
+                delay(60L)
+                val focused = runCatching {
+                    continuity.composerFocus.requestFocus()
+                    true
+                }.getOrDefault(false)
+                if (!focused) {
+                    delay(60L)
+                    runCatching { continuity.composerFocus.requestFocus() }
+                }
+                keyboardController?.show()
+            } finally {
+                continuity.pendingAutoFocusComposer.value = false
+            }
         }
     }
 }

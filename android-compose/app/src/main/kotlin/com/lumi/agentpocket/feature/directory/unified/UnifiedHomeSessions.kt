@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,10 +84,22 @@ internal fun UnifiedHomeSessionsSection(
     groupsCount: Int = 0,
     onSwitchToGroups: (() -> Unit)? = null,
     onOpenArchived: (() -> Unit)? = null,
+    starredDocsCount: Int = 0,
+    onOpenStarredDocs: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
     provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
+    val isFloatingChrome = tokens.capabilities.floatingChrome
+    val starredHost = LocalStarredDocumentHost.current
+    val effectiveStarredCount = if (starredDocsCount > 0) {
+        starredDocsCount
+    } else {
+        starredHost?.store?.records?.value?.size ?: 0
+    }
+    val openStarredAction: (() -> Unit)? = onOpenStarredDocs ?: starredHost?.let { host ->
+        { host.onOpenStarredSheet() }
+    }
     val projection = remember(sessions, offline, loading, visibleRowLimit) {
         buildHomeSessionsTabsProjection(
             sessions = sessions,
@@ -93,10 +108,10 @@ internal fun UnifiedHomeSessionsSection(
             pageLimit = visibleRowLimit,
         )
     }
-    val colors = remember(tokens.night, tokens.capabilities.floatingChrome, tokens.palette) {
+    val colors = remember(tokens.night, isFloatingChrome, tokens.palette) {
         resolveHomeSessionsTabBarColors(
             night = tokens.night,
-            paper = !tokens.capabilities.floatingChrome,
+            paper = !isFloatingChrome,
             palette = tokens.palette,
         )
     }
@@ -119,7 +134,7 @@ internal fun UnifiedHomeSessionsSection(
             .fillMaxWidth()
             .cardSurface(tokens = tokens)
             .let { mod ->
-                if (tokens.capabilities.floatingChrome) {
+                if (isFloatingChrome) {
                     mod.glassTouchLumen(
                         shape = tokens.shapes.card,
                         night = tokens.night,
@@ -147,10 +162,10 @@ internal fun UnifiedHomeSessionsSection(
             }
         }
         val activeItemCount = projection.countFor(activeTab)
-        val fixedBodyHeight = remember(fontScale, visibleRowLimit, tokens.capabilities.floatingChrome) {
+        val fixedBodyHeight = remember(fontScale, visibleRowLimit, isFloatingChrome) {
             resolveHomeSessionsFixedBodyHeightDp(
                 fontScale = fontScale,
-                paper = !tokens.capabilities.floatingChrome,
+                paper = !isFloatingChrome,
                 rowCount = visibleRowLimit,
             ).dp
         }
@@ -222,7 +237,7 @@ internal fun UnifiedHomeSessionsSection(
                     dataReady = !loading,
                     night = tokens.night,
                     palette = tokens.palette,
-                    paper = !tokens.capabilities.floatingChrome,
+                    paper = !isFloatingChrome,
                     ink = tokens.colors.inkPrimary,
                     secondary = tokens.colors.inkSecondary,
                     accent = tokens.colors.accent,
@@ -255,6 +270,7 @@ internal fun UnifiedHomeSessionsSection(
                         tokens = tokens,
                         onOpen = { onOpenSession(session) },
                         onArchive = onRequestArchiveSession,
+                        showPinIndicator = tab != HomeSessionsTab.PINNED,
                     )
                 }
             }
@@ -272,55 +288,123 @@ internal fun UnifiedHomeSessionsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (onSwitchToGroups != null && groupsCount > 0) {
-                val switchDesc = stringResource(R.string.deck_groups)
-                val groupBtnMod = with(provider) {
-                    Modifier
-                        .height(28.dp)
-                        .clip(tokens.shapes.chip)
-                        .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
-                        .clickable(onClick = onSwitchToGroups)
-                        .semantics { contentDescription = switchDesc }
-                        .padding(horizontal = 10.dp)
-                }
-                Box(contentAlignment = Alignment.Center, modifier = groupBtnMod) {
-                    Text(
-                        text = "${stringResource(R.string.deck_groups)} $groupsCount",
-                        fontSize = 11.sp,
-                        fontFamily = tokens.typography.metaFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.colors.accent,
-                        style = TabularNumStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            } else if (onOrganizeGroups != null) {
-                val organizeDesc = stringResource(R.string.groups_smart)
-                val organizeMod = with(provider) {
-                    Modifier
-                        .height(28.dp)
-                        .clip(tokens.shapes.chip)
-                        .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
-                        .clickable(onClick = onOrganizeGroups)
-                        .semantics { contentDescription = organizeDesc }
-                        .padding(horizontal = 10.dp)
-                }
+            val hasLeftGroupChip = (onSwitchToGroups != null && groupsCount > 0) || onOrganizeGroups != null
+            if (hasLeftGroupChip || openStarredAction != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = organizeMod,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    DeckSparkleIcon(tint = tokens.colors.accent, modifier = Modifier.size(13.dp))
-                    Text(
-                        text = organizeDesc,
-                        fontSize = 11.sp,
-                        fontFamily = tokens.typography.bodyFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.colors.accent,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                    if (onSwitchToGroups != null && groupsCount > 0) {
+                        val switchDesc = stringResource(R.string.deck_groups)
+                        val groupBtnMod = with(provider) {
+                            Modifier
+                                .height(28.dp)
+                                .clip(tokens.shapes.chip)
+                                .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
+                                .clickable(role = Role.Button, onClick = onSwitchToGroups)
+                                .semantics { contentDescription = switchDesc }
+                                .padding(horizontal = 10.dp)
+                        }
+                        Box(contentAlignment = Alignment.Center, modifier = groupBtnMod) {
+                            Text(
+                                text = "${stringResource(R.string.deck_groups)} $groupsCount",
+                                fontSize = 11.sp,
+                                fontFamily = tokens.typography.metaFont,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.colors.accent,
+                                style = TabularNumStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    } else if (onOrganizeGroups != null) {
+                        val organizeDesc = stringResource(R.string.groups_smart)
+                        val organizeMod = with(provider) {
+                            Modifier
+                                .height(28.dp)
+                                .clip(tokens.shapes.chip)
+                                .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
+                                .clickable(role = Role.Button, onClick = onOrganizeGroups)
+                                .semantics { contentDescription = organizeDesc }
+                                .padding(horizontal = 10.dp)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = organizeMod,
+                        ) {
+                            DeckSparkleIcon(tint = tokens.colors.accent, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = organizeDesc,
+                                fontSize = 11.sp,
+                                fontFamily = tokens.typography.bodyFont,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.colors.accent,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    if (openStarredAction != null) {
+                        val hasStarred = effectiveStarredCount > 0
+                        val starredLabel = if (hasStarred) {
+                            stringResource(R.string.home_footer_starred_docs_count, effectiveStarredCount)
+                        } else {
+                            stringResource(R.string.home_footer_starred_docs)
+                        }
+                        val starredDesc = stringResource(R.string.home_footer_starred_docs_cd)
+                        val starredMod = with(provider) {
+                            Modifier
+                                .height(28.dp)
+                                .clip(tokens.shapes.chip)
+                                .let { mod ->
+                                    if (hasStarred) {
+                                        mod.tintedBadgeSurface(
+                                            tokens = tokens,
+                                            tone = tokens.colors.warn,
+                                            selected = false,
+                                            shape = tokens.shapes.chip,
+                                        )
+                                    } else {
+                                        mod.chipSurface(
+                                            tokens = tokens,
+                                            tint = tokens.colors.warn,
+                                            selected = false,
+                                        )
+                                    }
+                                }
+                                .clickable(role = Role.Button, onClick = openStarredAction)
+                                .semantics { contentDescription = starredDesc }
+                                .padding(horizontal = 9.dp)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = starredMod,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = if (hasStarred) {
+                                    tokens.colors.warn
+                                } else {
+                                    tokens.colors.warn.copy(alpha = 0.72f)
+                                },
+                                modifier = Modifier.size(12.5.dp),
+                            )
+                            Text(
+                                text = starredLabel,
+                                fontSize = 11.sp,
+                                fontFamily = tokens.typography.metaFont,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (hasStarred) tokens.colors.warn else tokens.colors.inkSecondary,
+                                style = TabularNumStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
             } else {
                 Spacer(Modifier.width(1.dp))
@@ -331,36 +415,25 @@ internal fun UnifiedHomeSessionsSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (onOpenArchived != null) {
-                    val archivedLabel = stringResource(R.string.home_group_archived)
+                    val archivedDesc = stringResource(R.string.home_footer_archived_cd)
                     val archivedMod = with(provider) {
                         Modifier
-                            .height(28.dp)
+                            .size(28.dp)
                             .clip(tokens.shapes.chip)
                             .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
-                            .clickable(onClick = onOpenArchived)
-                            .semantics { contentDescription = archivedLabel }
-                            .padding(horizontal = 9.dp)
+                            .clickable(role = Role.Button, onClick = onOpenArchived)
+                            .semantics { contentDescription = archivedDesc }
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = archivedMod,
                     ) {
-                        ArchivedBoxGlyph(tint = tokens.colors.inkSecondary, size = 12.5.dp)
-                        Text(
-                            text = archivedLabel,
-                            fontSize = 11.sp,
-                            fontFamily = tokens.typography.metaFont,
-                            fontWeight = FontWeight.Medium,
-                            color = tokens.colors.inkSecondary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        ArchivedBoxGlyph(tint = tokens.colors.inkSecondary, size = 13.5.dp)
                     }
                 }
                 val viewAllDesc = stringResource(R.string.home_cd_view_all_sessions)
                 val allBtnLabel = if (projection.totalCount > 0) {
-                    stringResource(R.string.home_sessions_all_count, projection.totalCount)
+                    "${projection.totalCount} ›"
                 } else {
                     stringResource(R.string.home_sessions_all)
                 }
@@ -369,7 +442,7 @@ internal fun UnifiedHomeSessionsSection(
                         .height(28.dp)
                         .clip(tokens.shapes.chip)
                         .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
-                        .clickable(onClick = onShowMore)
+                        .clickable(role = Role.Button, onClick = onShowMore)
                         .semantics { contentDescription = viewAllDesc }
                         .padding(horizontal = 10.dp)
                 }
@@ -674,6 +747,7 @@ internal fun UnifiedHomeSessionRow(
     tokens: UiSkinTokens,
     onOpen: () -> Unit,
     onArchive: (SessionProjection) -> Unit,
+    showPinIndicator: Boolean = tab != HomeSessionsTab.PINNED,
 ) {
     val displayStatus = SessionDisplayStatusResolver.resolve(
         status = session.status,
@@ -778,26 +852,62 @@ internal fun UnifiedHomeSessionRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (displayStatus.isBackgroundDerived || displayStatus.kind == SessionDisplayKind.WAITING) {
+                if (isRunning && rightTimeText.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(colors.liveCountInk),
+                        )
+                        Text(
+                            text = rightTimeText,
+                            fontSize = 10.5.sp,
+                            fontFamily = tokens.typography.metaFont,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.liveCountInk,
+                            style = TabularNumStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                } else if (displayStatus.isBackgroundDerived || displayStatus.kind == SessionDisplayKind.WAITING) {
+                    val compactBadgeText = when (displayStatus.kind) {
+                        SessionDisplayKind.BACKGROUND_ACTIVE -> {
+                            val count = displayStatus.backgroundTaskCount
+                            if (count > 0) "✦ $count" else "✦"
+                        }
+                        SessionDisplayKind.SUBAGENT_ACTIVE -> {
+                            val count = displayStatus.activeSubagentCount
+                            if (count > 0) "✦ $count" else "✦"
+                        }
+                        else -> displayStatusLabel
+                    }
                     Box(
                         modifier = Modifier
                             .clip(tokens.shapes.badge)
-                            .background(statusAccent.copy(alpha = if (tokens.night) 0.21f else 0.12f))
+                            .background(statusAccent.copy(alpha = if (tokens.night) 0.22f else 0.13f))
+                            .border(0.6.dp, statusAccent.copy(alpha = 0.28f), tokens.shapes.badge)
+                            .semantics(mergeDescendants = true) { contentDescription = displayStatusLabel }
                             .padding(horizontal = 6.dp, vertical = 1.5.dp),
                     ) {
                         Text(
-                            text = displayStatusLabel,
-                            fontSize = 9.5.sp,
+                            text = compactBadgeText,
+                            fontSize = 10.sp,
                             fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = statusAccent,
+                            style = TabularNumStyle,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                if (session.pinned) {
+                if (showPinIndicator && session.pinned) {
                     SessionPinIcon(tokens.colors.inkSecondary.copy(alpha = 0.80f), size = 12.dp)
                 }
             }
@@ -816,14 +926,14 @@ internal fun UnifiedHomeSessionRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (rightTimeText.isNotEmpty()) {
+                if (!isRunning && rightTimeText.isNotEmpty()) {
                     Text(
                         text = rightTimeText,
-                        fontSize = if (isRunning && elapsed.isNotEmpty()) 10.5.sp else 10.sp,
+                        fontSize = 10.sp,
                         lineHeight = previewLineHeight,
                         fontFamily = tokens.typography.metaFont,
-                        fontWeight = if (isRunning) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isRunning) colors.liveCountInk else tokens.colors.inkSecondary.copy(alpha = 0.78f),
+                        fontWeight = FontWeight.Normal,
+                        color = tokens.colors.inkSecondary.copy(alpha = 0.78f),
                         style = TabularNumStyle,
                         maxLines = 1,
                         softWrap = false,

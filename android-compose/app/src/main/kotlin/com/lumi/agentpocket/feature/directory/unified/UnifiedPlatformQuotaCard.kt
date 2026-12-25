@@ -1,6 +1,8 @@
 package com.lumi.agentpocket
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,8 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -22,13 +26,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.components.controls.PocketSectionCard
@@ -112,11 +120,22 @@ internal fun UnifiedPlatformQuotaCard(
 ) {
     val uiTokens = LocalUiSkinTokens.current
     val layoutMode = uiTokens.capabilities.quotaLayout
+    val partition = remember(visiblePlatforms, sessionsByPlatform, accountsByPlatform, platformCounts) {
+        partitionHomePlatforms(
+            visiblePlatforms = visiblePlatforms,
+            sessionsByPlatform = sessionsByPlatform,
+            accountsByPlatform = accountsByPlatform,
+            platformCounts = platformCounts,
+        )
+    }
 
     if (layoutMode == QuotaLayoutMode.EDITORIAL_LEDGER) {
-        Box(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             JournalPlatformLedgerSection(
-                platforms = visiblePlatforms,
+                platforms = partition.heroPlatforms,
                 byPlatform = sessionsByPlatform,
                 accountsByPlatform = accountsByPlatform,
                 night = uiTokens.night,
@@ -136,15 +155,17 @@ internal fun UnifiedPlatformQuotaCard(
                 tokens = uiTokens,
                 provider = LocalUiSurfaceProvider.current,
             )
+            if (partition.idlePlatforms.isNotEmpty()) {
+                UnifiedIdlePlatformsStrip(
+                    idlePlatforms = partition.idlePlatforms,
+                    sessionsByPlatform = sessionsByPlatform,
+                    platformCounts = platformCounts,
+                    onOpenPlatform = onOpenPlatform,
+                    uiTokens = uiTokens,
+                )
+            }
         }
         return
-    }
-
-    val model = remember(visiblePlatforms, accountsByPlatform) {
-        resolveUnifiedPlatformQuotaModel(
-            visiblePlatforms = visiblePlatforms,
-            accountsByPlatform = accountsByPlatform,
-        )
     }
 
     when (presentation) {
@@ -165,8 +186,8 @@ internal fun UnifiedPlatformQuotaCard(
                         heatmapLabel = heatmapLabel,
                         onOpenHeatmap = onOpenHeatmap,
                     )
-                    UnifiedPlatformBentoGrid(
-                        rows = model.rows,
+                    UnifiedHeroPlatformBentoGrid(
+                        heroPlatforms = partition.heroPlatforms,
                         sessionsByPlatform = sessionsByPlatform,
                         accountsByPlatform = accountsByPlatform,
                         night = uiTokens.night,
@@ -181,6 +202,15 @@ internal fun UnifiedPlatformQuotaCard(
                         onReleaseQuick = onReleaseQuick,
                         onCancelQuick = onCancelQuick,
                     )
+                    if (partition.idlePlatforms.isNotEmpty()) {
+                        UnifiedIdlePlatformsStrip(
+                            idlePlatforms = partition.idlePlatforms,
+                            sessionsByPlatform = sessionsByPlatform,
+                            platformCounts = platformCounts,
+                            onOpenPlatform = onOpenPlatform,
+                            uiTokens = uiTokens,
+                        )
+                    }
                 }
             }
         }
@@ -197,8 +227,8 @@ internal fun UnifiedPlatformQuotaCard(
                     heatmapLabel = heatmapLabel,
                     onOpenHeatmap = onOpenHeatmap,
                 )
-                UnifiedPlatformBentoGrid(
-                    rows = model.rows,
+                UnifiedHeroPlatformBentoGrid(
+                    heroPlatforms = partition.heroPlatforms,
                     sessionsByPlatform = sessionsByPlatform,
                     accountsByPlatform = accountsByPlatform,
                     night = uiTokens.night,
@@ -213,6 +243,15 @@ internal fun UnifiedPlatformQuotaCard(
                     onReleaseQuick = onReleaseQuick,
                     onCancelQuick = onCancelQuick,
                 )
+                if (partition.idlePlatforms.isNotEmpty()) {
+                    UnifiedIdlePlatformsStrip(
+                        idlePlatforms = partition.idlePlatforms,
+                        sessionsByPlatform = sessionsByPlatform,
+                        platformCounts = platformCounts,
+                        onOpenPlatform = onOpenPlatform,
+                        uiTokens = uiTokens,
+                    )
+                }
             }
         }
     }
@@ -234,6 +273,7 @@ private fun UnifiedQuotaCardHeader(
             selected = false,
         )
     }
+    val heatmapIconDesc = stringResource(R.string.home_heatmap_icon_cd)
 
     when (presentation) {
         UnifiedQuotaCardPresentation.BENTO_SECTION_CARD -> {
@@ -253,30 +293,36 @@ private fun UnifiedQuotaCardHeader(
                     modifier = Modifier
                         .clip(uiTokens.shapes.chip)
                         .then(chipSurfaceMod)
+                        .semantics { contentDescription = heatmapIconDesc }
                         .clickable(role = Role.Button, onClick = onOpenHeatmap)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = heatmapLabel ?: stringResource(R.string.pad_shell_home_quota_heatmap),
-                        color = uiTokens.colors.accent,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = uiTokens.typography.metaFont,
-                    )
+                    MiniHeatmapMatrixIcon(tint = uiTokens.colors.accent, size = 14.dp)
+                    if (!heatmapLabel.isNullOrBlank()) {
+                        Text(
+                            text = heatmapLabel,
+                            color = uiTokens.colors.accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = uiTokens.typography.metaFont,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = uiTokens.colors.accent,
-                        modifier = Modifier.size(14.dp),
+                        tint = uiTokens.colors.inkSecondary,
+                        modifier = Modifier.size(13.dp),
                     )
                 }
             }
         }
 
         UnifiedQuotaCardPresentation.BENTO_UNFRAMED -> {
-            val heatmapFullDesc = stringResource(R.string.home_cd_usage_heatmap_full)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -295,23 +341,31 @@ private fun UnifiedQuotaCardHeader(
                     modifier = Modifier
                         .clip(uiTokens.shapes.chip)
                         .then(chipSurfaceMod)
-                        .semantics { contentDescription = heatmapFullDesc }
-                        .clickable(onClick = onOpenHeatmap)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        .semantics { contentDescription = heatmapIconDesc }
+                        .clickable(role = Role.Button, onClick = onOpenHeatmap)
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        UsageHeatmapGridIcon(uiTokens.colors.accent, 12.5.dp)
-                        Text(
-                            text = heatmapLabel ?: stringResource(R.string.home_heatmap_recap),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = uiTokens.colors.inkPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
+                        MiniHeatmapMatrixIcon(tint = uiTokens.colors.accent, size = 14.dp)
+                        if (!heatmapLabel.isNullOrBlank()) {
+                            Text(
+                                text = heatmapLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = uiTokens.colors.inkPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = uiTokens.colors.inkSecondary,
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }
@@ -321,8 +375,38 @@ private fun UnifiedQuotaCardHeader(
 }
 
 @Composable
-private fun UnifiedPlatformBentoGrid(
-    rows: List<PlatformBentoRow>,
+private fun MiniHeatmapMatrixIcon(
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val cols = 3
+        val rows = 3
+        val gap = this.size.width * 0.11f
+        val cell = (this.size.width - gap * (cols - 1)) / cols
+        val radius = CornerRadius(cell * 0.30f, cell * 0.30f)
+        val alphas = floatArrayOf(
+            0.28f, 0.72f, 0.44f,
+            0.86f, 1.00f, 0.62f,
+            0.36f, 0.90f, 0.52f,
+        )
+        var index = 0
+        for (row in 0 until rows) {
+            for (col in 0 until cols) {
+                drawRoundRect(
+                    color = tint.copy(alpha = alphas[index++]),
+                    topLeft = Offset(col * (cell + gap), row * (cell + gap)),
+                    size = Size(cell, cell),
+                    cornerRadius = radius,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnifiedHeroPlatformBentoGrid(
+    heroPlatforms: List<String>,
     sessionsByPlatform: Map<String, List<SessionProjection>>,
     accountsByPlatform: Map<String, List<WorkbenchModels.AccountQuotaOverview>>,
     night: Boolean,
@@ -337,65 +421,144 @@ private fun UnifiedPlatformBentoGrid(
     onReleaseQuick: () -> Unit,
     onCancelQuick: () -> Unit,
 ) {
+    if (heroPlatforms.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEach { row ->
-            when (row) {
-                is PlatformBentoRow.Wide -> {
-                    val platform = row.platform
-                    PlatformQuotaGridTile(
-                        platform = platform,
-                        sessions = sessionsByPlatform[platform].orEmpty(),
-                        accounts = accountsByPlatform[platform].orEmpty(),
-                        night = night,
-                        palette = palette,
-                        wideMode = true,
-                        online = online,
-                        loading = loading,
-                        sessionCountOverride = platformCounts[platform],
-                        onOpen = { onOpenPlatform(platform) },
-                        onQuick = { onQuickPlatform(platform) },
-                        onHold = { onHoldPlatform(platform) },
-                        onMove = onMoveQuick,
-                        onRelease = onReleaseQuick,
-                        onCancel = onCancelQuick,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                is PlatformBentoRow.PairRow -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        listOfNotNull(row.left, row.right).forEach { platform ->
-                            PlatformQuotaGridTile(
-                                platform = platform,
-                                sessions = sessionsByPlatform[platform].orEmpty(),
-                                accounts = accountsByPlatform[platform].orEmpty(),
-                                night = night,
-                                palette = palette,
-                                wideMode = false,
-                                online = online,
-                                loading = loading,
-                                sessionCountOverride = platformCounts[platform],
-                                onOpen = { onOpenPlatform(platform) },
-                                onQuick = { onQuickPlatform(platform) },
-                                onHold = { onHoldPlatform(platform) },
-                                onMove = onMoveQuick,
-                                onRelease = onReleaseQuick,
-                                onCancel = onCancelQuick,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                        }
-                        if (row.right == null) {
-                            Spacer(Modifier.weight(1f))
-                        }
+        if (heroPlatforms.size == 1) {
+            val platform = heroPlatforms[0]
+            PlatformQuotaGridTile(
+                platform = platform,
+                sessions = sessionsByPlatform[platform].orEmpty(),
+                accounts = accountsByPlatform[platform].orEmpty(),
+                night = night,
+                palette = palette,
+                wideMode = false,
+                online = online,
+                loading = loading,
+                sessionCountOverride = platformCounts[platform],
+                onOpen = { onOpenPlatform(platform) },
+                onQuick = { onQuickPlatform(platform) },
+                onHold = { onHoldPlatform(platform) },
+                onMove = onMoveQuick,
+                onRelease = onReleaseQuick,
+                onCancel = onCancelQuick,
+                modifier = Modifier.fillMaxWidth(),
+                compactHeroMode = true,
+            )
+        } else {
+            heroPlatforms.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { platform ->
+                        PlatformQuotaGridTile(
+                            platform = platform,
+                            sessions = sessionsByPlatform[platform].orEmpty(),
+                            accounts = accountsByPlatform[platform].orEmpty(),
+                            night = night,
+                            palette = palette,
+                            wideMode = false,
+                            online = online,
+                            loading = loading,
+                            sessionCountOverride = platformCounts[platform],
+                            onOpen = { onOpenPlatform(platform) },
+                            onQuick = { onQuickPlatform(platform) },
+                            onHold = { onHoldPlatform(platform) },
+                            onMove = onMoveQuick,
+                            onRelease = onReleaseQuick,
+                            onCancel = onCancelQuick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            compactHeroMode = true,
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnifiedIdlePlatformsStrip(
+    idlePlatforms: List<String>,
+    sessionsByPlatform: Map<String, List<SessionProjection>>,
+    platformCounts: Map<String, Int>,
+    onOpenPlatform: (String) -> Unit,
+    uiTokens: UiSkinTokens,
+) {
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val stripMod = with(surfaceProvider) {
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp)
+            .cardSurface(
+                tokens = uiTokens,
+                elevated = false,
+                accentEdge = null,
+                shape = uiTokens.shapes.input,
+            )
+    }
+    Row(
+        modifier = stripMod
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.home_platform_idle_label),
+            fontSize = 11.sp,
+            fontFamily = uiTokens.typography.metaFont,
+            fontWeight = FontWeight.Medium,
+            color = uiTokens.colors.inkSecondary.copy(alpha = 0.80f),
+            maxLines = 1,
+            softWrap = false,
+        )
+        idlePlatforms.forEach { platform ->
+            val count = maxOf(sessionsByPlatform[platform].orEmpty().size, platformCounts[platform] ?: 0)
+            val pillMod = with(surfaceProvider) {
+                Modifier
+                    .height(26.dp)
+                    .clip(uiTokens.shapes.chip)
+                    .chipSurface(
+                        tokens = uiTokens,
+                        tint = uiTokens.colors.inkSecondary,
+                        selected = false,
+                    )
+                    .clickable(role = Role.Button) { onOpenPlatform(platform) }
+                    .padding(horizontal = 8.dp)
+            }
+            Row(
+                modifier = pillMod,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                PocketRoleTile(roleKey = platform, size = 16.dp, nightMode = uiTokens.night)
+                Text(
+                    text = localizedPlatformName(platform),
+                    fontSize = 11.5.sp,
+                    fontFamily = uiTokens.typography.bodyFont,
+                    fontWeight = FontWeight.Medium,
+                    color = uiTokens.colors.inkPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = "$count",
+                    fontSize = 11.sp,
+                    fontFamily = uiTokens.typography.metaFont,
+                    fontWeight = FontWeight.Medium,
+                    color = uiTokens.colors.inkSecondary,
+                    style = TabularNumStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

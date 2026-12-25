@@ -21,19 +21,31 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+private val sessionTopBarDensityCache = ConcurrentHashMap<String, ChatTopBarDensityTier>()
 
 /**
  * Single-copy chat top chrome driven purely by [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
@@ -82,6 +94,51 @@ internal fun BoxScope.UnifiedChatTopBar(
     val padBridge = LocalPadWorkbenchBridge.current
     val isLandscapePad = padBridge?.isLandscapePad == true
     val isPadSplitPane = isLandscapePad && padBridge?.isSplitActive == true
+    val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
+    val haptics = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val densityCacheKey = remember(appContext, session.id) {
+        val sid = session.id.trim()
+        if (sid.isEmpty()) "" else "${PairedHostRegistry.activeId(appContext)}:$sid"
+    }
+    var densityTier by remember(densityCacheKey) {
+        mutableStateOf(
+            if (densityCacheKey.isEmpty()) {
+                ChatTopBarDensityTier.DEFAULT
+            } else {
+                sessionTopBarDensityCache[densityCacheKey] ?: runCatching {
+                    PocketStore(appContext).use { store ->
+                        ChatTopBarDensityTier.readForSession(store, session.id)
+                    }
+                }.getOrDefault(ChatTopBarDensityTier.DEFAULT).also { loaded ->
+                    sessionTopBarDensityCache[densityCacheKey] = loaded
+                }
+            },
+        )
+    }
+    val onSelectDensityTier: (ChatTopBarDensityTier) -> Unit = remember(densityCacheKey, session.id, appContext, haptics, coroutineScope) {
+        { next ->
+            if (densityTier != next) {
+                densityTier = next
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val sid = session.id.trim()
+                if (densityCacheKey.isNotEmpty() && sid.isNotEmpty()) {
+                    sessionTopBarDensityCache[densityCacheKey] = next
+                    coroutineScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            PocketStore(appContext).use { store ->
+                                ChatTopBarDensityTier.writeForSession(store, sid, next)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val densityControl = remember(isLandscapePad, densityTier, onSelectDensityTier) {
+        if (isLandscapePad) null else ChatTopBarDensityControl(tier = densityTier, onSelect = onSelectDensityTier)
+    }
 
     var showRenameDialog by continuity.showRenameDialog
     var showOutlineSheet by continuity.showOutlineSheet
@@ -152,38 +209,40 @@ internal fun BoxScope.UnifiedChatTopBar(
         }
 
         val trailingActions: @Composable () -> Unit = {
-            UnifiedTopBarTrailingActions(
-                state = state,
-                session = session,
-                tokens = tokens,
-                provider = provider,
-                showHeaderMenu = showHeaderMenu,
-                showOutlineSheet = showOutlineSheet,
-                subagents = subagents,
-                secondarySessionRunning = secondarySessionRunning,
-                isLandscapePad = isLandscapePad,
-                padBridge = padBridge,
-                onReadingModeChange = onReadingModeChange,
-                onToggleLandscape = onToggleLandscape,
-                onSessionMenu = onSessionMenu,
-                onOpenAppUpdate = onOpenAppUpdate,
-                onOpenSearch = onOpenSearch,
-                onFetchOutline = onFetchOutline,
-                onShowOutlineSheet = { showOutlineSheet = true },
-                onOpenRemoteModelControls = onOpenRemoteModelControls,
-                onOpenCodexPermissions = onOpenCodexPermissions,
-                onOpenAntigravityPermissions = onOpenAntigravityPermissions,
-                onOpenXmlTagRules = onOpenXmlTagRules,
-                onOpenSubagentDashboard = openSubagentDashboard,
-                onToggleMapMode = onToggleMapMode,
-                onToggleNight = onToggleNight,
-                onCyclePalette = onCyclePalette,
-                onCycleStreamPace = onCycleStreamPace,
-                onSelectEdgeHandleSide = onSelectEdgeHandleSide,
-                onRenameRequest = { showRenameDialog = true },
-                onOpenSettings = onOpenSettings,
-                onStop = onStop,
-            )
+            CompositionLocalProvider(LocalChatTopBarDensityControl provides densityControl) {
+                UnifiedTopBarTrailingActions(
+                    state = state,
+                    session = session,
+                    tokens = tokens,
+                    provider = provider,
+                    showHeaderMenu = showHeaderMenu,
+                    showOutlineSheet = showOutlineSheet,
+                    subagents = subagents,
+                    secondarySessionRunning = secondarySessionRunning,
+                    isLandscapePad = isLandscapePad,
+                    padBridge = padBridge,
+                    onReadingModeChange = onReadingModeChange,
+                    onToggleLandscape = onToggleLandscape,
+                    onSessionMenu = onSessionMenu,
+                    onOpenAppUpdate = onOpenAppUpdate,
+                    onOpenSearch = onOpenSearch,
+                    onFetchOutline = onFetchOutline,
+                    onShowOutlineSheet = { showOutlineSheet = true },
+                    onOpenRemoteModelControls = onOpenRemoteModelControls,
+                    onOpenCodexPermissions = onOpenCodexPermissions,
+                    onOpenAntigravityPermissions = onOpenAntigravityPermissions,
+                    onOpenXmlTagRules = onOpenXmlTagRules,
+                    onOpenSubagentDashboard = openSubagentDashboard,
+                    onToggleMapMode = onToggleMapMode,
+                    onToggleNight = onToggleNight,
+                    onCyclePalette = onCyclePalette,
+                    onCycleStreamPace = onCycleStreamPace,
+                    onSelectEdgeHandleSide = onSelectEdgeHandleSide,
+                    onRenameRequest = { showRenameDialog = true },
+                    onOpenSettings = onOpenSettings,
+                    onStop = onStop,
+                )
+            }
         }
 
         val headerBody: @Composable ColumnScope.() -> Unit = {
@@ -196,6 +255,8 @@ internal fun BoxScope.UnifiedChatTopBar(
                     hasModelSettings = hasModelSettings,
                     subagents = subagents,
                     openPermissions = openPermissions,
+                    densityTier = densityTier,
+                    onDensityTierChange = onSelectDensityTier,
                     onBack = onBack,
                     onOpenSessionInfo = onOpenSessionInfo,
                     onOpenSubagentDashboard = openSubagentDashboard,
@@ -229,6 +290,7 @@ internal fun BoxScope.UnifiedChatTopBar(
                 provider = provider,
                 isLandscapePad = isLandscapePad,
                 isPadSplitPane = isPadSplitPane,
+                densityTier = densityTier,
                 padBridge = padBridge,
                 widthCapModifier = widthCapModifier,
                 edgeLevel = edgeLevel,
@@ -287,6 +349,7 @@ private fun UnifiedTopBarSurfaceHost(
     provider: UiSurfaceProvider,
     isLandscapePad: Boolean,
     isPadSplitPane: Boolean,
+    densityTier: ChatTopBarDensityTier,
     padBridge: PadWorkbenchBridgeActions?,
     widthCapModifier: Modifier,
     edgeLevel: () -> Int,
@@ -296,6 +359,17 @@ private fun UnifiedTopBarSurfaceHost(
 ) {
     if (tokens.capabilities.floatingChrome) {
         val compactPadTrio = isLandscapePad && !isPadSplitPane && padBridge != null
+        val glassTopPad = when {
+            isLandscapePad -> 4.dp
+            densityTier == ChatTopBarDensityTier.MINIMAL_NUMERIC -> 3.dp
+            densityTier == ChatTopBarDensityTier.COMPACT_SINGLE -> 4.dp
+            else -> 8.dp
+        }
+        val glassBottomPad = when {
+            isLandscapePad -> 4.dp
+            densityTier == ChatTopBarDensityTier.FULL_EXPANDED -> 3.dp
+            else -> 2.dp
+        }
         Box(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
@@ -325,14 +399,25 @@ private fun UnifiedTopBarSurfaceHost(
                         .padding(
                             start = ChatTopBarMetrics.GLASS_INNER_HORIZONTAL_PADDING_DP.dp,
                             end = ChatTopBarMetrics.GLASS_INNER_HORIZONTAL_PADDING_DP.dp,
-                            top = if (isLandscapePad) 4.dp else 8.dp,
-                            bottom = if (isLandscapePad) 4.dp else 6.dp,
+                            top = glassTopPad,
+                            bottom = glassBottomPad,
                         ),
                     content = headerBody,
                 )
             }
         }
     } else {
+        val dockedTopPad = when {
+            isLandscapePad -> 2.dp
+            densityTier == ChatTopBarDensityTier.MINIMAL_NUMERIC -> 2.dp
+            densityTier == ChatTopBarDensityTier.COMPACT_SINGLE -> 4.dp
+            else -> 6.dp
+        }
+        val dockedBottomPad = when {
+            isLandscapePad -> 2.dp
+            densityTier == ChatTopBarDensityTier.FULL_EXPANDED -> 3.dp
+            else -> 2.dp
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -348,8 +433,8 @@ private fun UnifiedTopBarSurfaceHost(
                     .padding(
                         start = ChatTopBarMetrics.PAPER_HORIZONTAL_PADDING_DP.dp,
                         end = ChatTopBarMetrics.PAPER_HORIZONTAL_PADDING_DP.dp,
-                        top = if (isLandscapePad) 2.dp else 6.dp,
-                        bottom = if (isLandscapePad) 2.dp else 4.dp,
+                        top = dockedTopPad,
+                        bottom = dockedBottomPad,
                     ),
                 content = headerBody,
             )

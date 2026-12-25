@@ -3,7 +3,18 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -16,23 +27,32 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lumi.agentpocket.R
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
@@ -44,11 +64,11 @@ internal fun HubDrawerHeader(
     hasDetail: Boolean,
     onBack: () -> Unit,
     onClose: () -> Unit,
-    onProject: (String) -> Unit
+    onProject: (String) -> Unit,
 ) {
     val skinTokens = LocalUiSkinTokens.current
     val style = material.style
-    val shape = if (skinTokens.capabilities.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.shapes.badge
+    val shape = skinTokens.shapes.input
     val inlay = style.ink.copy(alpha = .07f)
     val inlayInk = sidebarReadableColor(style.ink, inlay.compositeOver(material.readableSurface))
     var choosing by remember { mutableStateOf(false) }
@@ -65,11 +85,17 @@ internal fun HubDrawerHeader(
                 Modifier.heightIn(min = 32.dp).clip(shape).background(inlay)
                     .clickable(role = Role.Button, onClickLabel = switchProjectLabel) { choosing = true }
                     .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(projects[project] ?: drawerProjectDisplayName(project, project), Modifier.weight(1f, fill = false), color = inlayInk,
+                Text(
+                    projects[project] ?: drawerProjectDisplayName(project, project),
+                    Modifier.weight(1f, fill = false),
+                    color = inlayInk,
                     style = material.title.copy(fontSize = 16.sp, lineHeight = 20.sp),
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp), tint = style.ink)
             }
             AdaptiveDropdownMenu(
@@ -79,10 +105,13 @@ internal fun HubDrawerHeader(
                 palette = material.palette,
             ) {
                 projects.forEach { (key, label) ->
-                    AdaptiveDropdownMenuItem(if (key == project) "✓ $label" else label, {
-                        choosing = false
-                        onProject(key)
-                    })
+                    AdaptiveDropdownMenuItem(
+                        if (key == project) "✓ $label" else label,
+                        {
+                            choosing = false
+                            onProject(key)
+                        },
+                    )
                 }
             }
         }
@@ -94,70 +123,175 @@ internal fun HubDrawerHeader(
 
 @Composable
 internal fun HubDrawerRail(
-    material: SidebarMaterial, tab: HubDrawerTab, searching: Boolean,
-    onTab: (HubDrawerTab) -> Unit, onSearch: () -> Unit
+    material: SidebarMaterial,
+    tab: HubDrawerTab,
+    searching: Boolean,
+    onTab: (HubDrawerTab) -> Unit,
+    onSearch: () -> Unit,
 ) {
     val skinTokens = LocalUiSkinTokens.current
     val style = material.style
-    val shape = if (skinTokens.capabilities.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.shapes.chip
+    val shape = skinTokens.shapes.input
     val selectedFill = style.accent.copy(alpha = .16f)
-    val selectedInk = sidebarReadableColor(style.ink, selectedFill.compositeOver(material.readableSurface))
+    val selectedInk = sidebarReadableColor(style.accent, selectedFill.compositeOver(material.readableSurface))
+    val idleInk = style.ink.copy(alpha = 0.78f)
     BoxWithConstraints(Modifier.width(44.dp).fillMaxHeight()) {
-        val gap = if (maxHeight >= 146.dp) 5.dp else 2.dp
-        val cellHeight = ((maxHeight - gap * 2 - 4.dp) / 3).coerceIn(0.dp, 46.dp)
-        val stackLabel = cellHeight >= 38.dp
+        val itemCount = HubDrawerTab.entries.size + 1
+        val gap = if (maxHeight >= 196.dp) 6.dp else 3.dp
+        val cellHeight = ((maxHeight - gap * (itemCount - 1) - 8.dp) / itemCount).coerceIn(0.dp, 40.dp)
         Column(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(gap),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier
+                .fillMaxHeight()
+                .align(Alignment.Center)
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(
+                modifier = Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(gap),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 HubDrawerTab.entries.forEach { option ->
                     val selected = option == tab
                     val label = stringResource(option.labelRes)
+                    val isDocs = option == HubDrawerTab.Docs
+                    val cellBg = when {
+                        selected && isDocs -> skinTokens.colors.softTint(skinTokens.colors.warn, strong = true)
+                        selected -> selectedFill
+                        else -> Color.Transparent
+                    }
+                    val iconTint = when {
+                        selected && isDocs -> skinTokens.colors.warn
+                        selected -> selectedInk
+                        else -> idleInk
+                    }
                     Box(
-                        Modifier.width(40.dp).height(cellHeight).clip(shape)
-                            .background(if (selected) selectedFill else Color.Transparent)
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(cellHeight)
+                            .clip(shape)
+                            .background(cellBg)
                             .semantics { contentDescription = label }
                             .selectable(selected, role = Role.Tab, onClick = { onTab(option) }),
-                        contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = if (stackLabel && label.length <= 2) label.toList().joinToString("\n") else label,
-                            color = if (selected) selectedInk else style.ink,
-                            style = material.action.copy(
-                                fontSize = if (label.length > 3) 10.sp else 12.sp,
-                                lineHeight = if (label.length > 3) 13.sp else 15.sp
-                            ),
-                            maxLines = if (stackLabel && label.length <= 2) 2 else 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        )
+                        when (option) {
+                            HubDrawerTab.Issues -> HubIssuesVectorIcon(
+                                tint = iconTint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            HubDrawerTab.Ideas -> HubIdeasVectorIcon(
+                                tint = iconTint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            HubDrawerTab.Docs -> StarBookmarkVectorIcon(
+                                filled = selected,
+                                tint = iconTint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
             val searchDesc = stringResource(if (searching) R.string.hub_drawer_cd_close_search else R.string.hub_drawer_cd_search)
             Box(
-                Modifier.width(40.dp).height(cellHeight.coerceAtMost(40.dp)).clip(shape)
+                modifier = Modifier
+                    .width(38.dp)
+                    .height(cellHeight.coerceAtMost(38.dp))
+                    .clip(shape)
                     .background(if (searching) selectedFill else Color.Transparent)
                     .semantics { contentDescription = searchDesc }
                     .toggleable(value = searching, role = Role.Button, onValueChange = { onSearch() }),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Search, null, Modifier.size(19.dp), tint = if (searching) selectedInk else style.ink)
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.5.dp),
+                    tint = if (searching) selectedInk else idleInk,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun HubDrawerIconButton(label: String, onClick: () -> Unit, size: androidx.compose.ui.unit.Dp = 36.dp,
-                                content: @Composable () -> Unit) {
+private fun HubIssuesVectorIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val sw = 1.5.dp.toPx()
+        val inset = size.width * 0.14f
+        val boxSide = size.width - inset * 2f
+        val radius = 3.2.dp.toPx()
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(inset, inset),
+            size = Size(boxSide, boxSide),
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        val check = Path().apply {
+            moveTo(size.width * 0.30f, size.height * 0.51f)
+            lineTo(size.width * 0.44f, size.height * 0.65f)
+            lineTo(size.width * 0.71f, size.height * 0.36f)
+        }
+        drawPath(
+            path = check,
+            color = tint,
+            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+private fun HubIdeasVectorIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val sw = 1.45.dp.toPx()
+        val cx = size.width * 0.5f
+        val bulbR = size.width * 0.27f
+        val bulbCy = size.height * 0.39f
+        drawCircle(
+            color = tint,
+            radius = bulbR,
+            center = Offset(cx, bulbCy),
+            style = Stroke(width = sw),
+        )
+        val baseY1 = size.height * 0.73f
+        val baseY2 = size.height * 0.85f
+        drawLine(
+            color = tint,
+            start = Offset(cx - bulbR * 0.56f, baseY1),
+            end = Offset(cx + bulbR * 0.56f, baseY1),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(cx - bulbR * 0.36f, baseY2),
+            end = Offset(cx + bulbR * 0.36f, baseY2),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun HubDrawerIconButton(
+    label: String,
+    onClick: () -> Unit,
+    size: Dp = 36.dp,
+    content: @Composable () -> Unit,
+) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(9.dp))
             .semantics { contentDescription = label }.clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) { content() }
 }
 
@@ -168,34 +302,49 @@ internal fun HubDrawerRecordRow(
     copied: Boolean,
     onSelect: () -> Unit,
     onCopy: () -> Unit,
-    onInsert: (() -> Unit)?
+    onInsert: (() -> Unit)?,
 ) {
     val style = material.style
     val statusText = if (entry.statusRes != 0) stringResource(entry.statusRes) else entry.status
     val itemRef = entry.id.ifBlank { entry.title }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onSelect).padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onSelect).padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(entry.title, color = style.ink, style = material.body.copy(fontSize = 13.5.sp, lineHeight = 17.sp),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                entry.title,
+                color = style.ink,
+                style = material.body.copy(fontSize = 13.5.sp, lineHeight = 17.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             val emphasized = entry.statusRes == R.string.hub_status_pending_acceptance || entry.status == BacklogModels.PENDING_ACCEPTANCE_LABEL
             val fill = (if (emphasized) style.accent else style.ink).copy(alpha = .1f)
             val ink = sidebarReadableColor(
-                if (emphasized) style.accent else style.muted, fill.compositeOver(material.readableSurface)
+                if (emphasized) style.accent else style.muted,
+                fill.compositeOver(material.readableSurface),
             )
-            Text(statusText, Modifier.background(fill, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
-                color = ink, style = material.caption.copy(fontSize = 10.sp, lineHeight = 13.sp), maxLines = 1)
+            Text(
+                statusText,
+                Modifier.background(fill, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+                color = ink,
+                style = material.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                maxLines = 1,
+            )
         }
         HubDrawerIconButton(
             label = stringResource(if (copied) R.string.hub_drawer_cd_copied_item else R.string.hub_drawer_cd_copy_item, itemRef),
             onClick = onCopy,
-            size = 32.dp
+            size = 32.dp,
         ) {
             if (copied) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = style.accent)
             else IdeaCopyIcon(style.ink, 16.dp)
         }
-        if (onInsert != null) HubDrawerIconButton(stringResource(R.string.hub_drawer_cd_insert_item, itemRef), onInsert, 32.dp) {
-            DraftInsertIcon(style.ink)
+        if (onInsert != null) {
+            HubDrawerIconButton(stringResource(R.string.hub_drawer_cd_insert_item, itemRef), onInsert, 32.dp) {
+                DraftInsertIcon(style.ink)
+            }
         }
     }
 }
