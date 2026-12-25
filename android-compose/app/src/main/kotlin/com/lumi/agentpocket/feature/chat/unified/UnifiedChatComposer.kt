@@ -46,6 +46,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,7 +56,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -74,7 +78,10 @@ import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val UNIFIED_COMPOSER_MIN_HIT_DP = 44
 
@@ -235,6 +242,132 @@ internal fun BoxScope.UnifiedChatComposer(
             continuity = continuity,
             pureReadingMode = pureReadingMode,
         )
+        val appContext = LocalContext.current.applicationContext
+        val haptics = LocalHapticFeedback.current
+        val tierScope = rememberCoroutineScope()
+        var runProgressTier by remember(session.id) { mutableStateOf(RunProgressDensityTier.DEFAULT) }
+        LaunchedEffect(session.id) {
+            if (session.id.isNotBlank()) {
+                runProgressTier = withContext(Dispatchers.IO) {
+                    PocketStore(appContext).use { store ->
+                        RunProgressDensityTier.readForSession(store, session.id)
+                    }
+                }
+            }
+        }
+        val updateRunProgressTier: (RunProgressDensityTier) -> Unit = remember(session.id, appContext, tierScope) {
+            { next ->
+                if (runProgressTier != next) {
+                    runProgressTier = next
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (session.id.isNotBlank()) {
+                        tierScope.launch(Dispatchers.IO) {
+                            PocketStore(appContext).use { store ->
+                                RunProgressDensityTier.writeForSession(store, session.id, next)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val slashReceipts = LocalSlashController.current?.receipts?.values.orEmpty()
+        val goalCardState = resolveGoalTaskCardState(
+            sessionId = session.id,
+            chatStatus = state.chatStatus,
+            sessionStatus = state.activeSession?.status,
+            streamCursorNotice = state.streamCursorNotice,
+            runProgress = state.runProgress,
+            planSteps = state.planSteps,
+            receiptGroups = slashReceipts,
+            sessionSubagentCounts = subagents,
+            sessionGoal = state.sessionGoal,
+            liveTools = state.liveTools,
+            queuedCount = state.queuedOperations.size,
+        )
+        val fusedRuntimeLip: FusedRuntimeLipSpec? = if (isLandscapePad) {
+            null
+        } else {
+            val microRunningLabel = stringResource(R.string.chat_progress_micro_running)
+            val microBackgroundLabel = stringResource(R.string.chat_progress_micro_background)
+            val microGoalLabel = stringResource(R.string.chat_progress_micro_goal)
+            val streamActive = state.chatStatus in setOf("running", "waiting", "streaming", "in_progress")
+            val hasBackgroundTasks = !streamActive && RunProgressModels.hasActiveBackgroundTasks(state.runProgress, state.liveTools)
+            val hasCursorNotice = state.streamCursorNotice.requiresAttention
+            val goalNeedsAttention = goalCardState.goalStatusRaw in setOf("blocked", "failed")
+            val streamNeedsAttention = hasCursorNotice || state.runProgress?.pendingApproval != null
+
+            when {
+                goalCardState.active -> {
+                    val eff = RunProgressDensityTier.resolveEffectiveTier(
+                        preferred = runProgressTier,
+                        needsAttention = goalNeedsAttention,
+                        hasExpandableContent = true,
+                    )
+                    if (eff == RunProgressDensityTier.MICRO_PILL) {
+                        val token = when {
+                            goalCardState.totalSteps > 0 -> "${goalCardState.doneSteps}/${goalCardState.totalSteps}"
+                            goalCardState.activeSubagentCount > 0 -> "✦ ${goalCardState.activeSubagentCount}"
+                            else -> microGoalLabel
+                        }
+                        FusedRuntimeLipSpec(
+                            isGoal = true,
+                            tokenText = token,
+                            turnStartedAt = state.sessionGoal?.startedAt?.ifBlank { null } ?: state.runProgress?.turnStartedAt,
+                            isRunning = goalCardState.isRunning || goalCardState.waitingOnSubagents,
+                            progressFraction = goalCardState.stepProgressFraction,
+                            canShowStop = canPauseRunningNow && goalCardState.isRunning,
+                        )
+                    } else {
+                        null
+                    }
+                }
+                !goalCardState.suppressStreamingProgressBar && (streamActive || hasBackgroundTasks || hasCursorNotice) -> {
+                    val eff = RunProgressDensityTier.resolveEffectiveTier(
+                        preferred = runProgressTier,
+                        needsAttention = streamNeedsAttention,
+                        hasExpandableContent = true,
+                    )
+                    if (eff == RunProgressDensityTier.MICRO_PILL) {
+                        val effectiveSteps = progressSteps(state.runProgress, state.planSteps)
+                        val doneSteps = effectiveSteps.count { it.isDone }
+                        val effectiveTools = progressActivities(state.runProgress, state.liveTools)
+                        val activeSubagents = state.runProgress?.subagents.orEmpty().count {
+                            it.status.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "working")
+                        }
+                        val activeToolsCount = effectiveTools.count {
+                            it.state.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "pending", "calling")
+                        }
+                        val phaseLabel = localizedRunPhaseLabel(state.runProgress?.phase)
+                        val token = when {
+                            effectiveSteps.isNotEmpty() -> "$doneSteps/${effectiveSteps.size}"
+                            activeSubagents > 0 -> "✦ $activeSubagents"
+                            hasBackgroundTasks && activeToolsCount > 0 -> "✦ $activeToolsCount"
+                            hasBackgroundTasks -> microBackgroundLabel
+                            phaseLabel.isNotBlank() && phaseLabel.length <= 5 -> phaseLabel
+                            else -> microRunningLabel
+                        }
+                        val progressFrac = if (effectiveSteps.isNotEmpty()) {
+                            (doneSteps.toFloat() / effectiveSteps.size.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            null
+                        }
+                        FusedRuntimeLipSpec(
+                            isGoal = false,
+                            tokenText = token,
+                            turnStartedAt = state.runProgress?.turnStartedAt,
+                            isRunning = streamActive || hasBackgroundTasks,
+                            progressFraction = progressFrac,
+                            canShowStop = canPauseRunningNow && streamActive,
+                        )
+                    } else {
+                        null
+                    }
+                }
+                else -> null
+            }
+        }
+
         val accessoriesAndEditor: @Composable ColumnScope.() -> Unit = {
             UnifiedComposerAccessories(
                 sessionId = session.id,
@@ -253,6 +386,9 @@ internal fun BoxScope.UnifiedChatComposer(
                 runProgress = state.runProgress,
                 planSteps = state.planSteps,
                 sessionGoal = state.sessionGoal,
+                goalCardState = goalCardState,
+                runProgressTier = runProgressTier,
+                onRunProgressTierChange = updateRunProgressTier,
                 liveTools = state.liveTools,
                 queuedOperations = state.queuedOperations,
                 busyQueuedOperations = state.busyQueuedOperations,
@@ -340,6 +476,8 @@ internal fun BoxScope.UnifiedChatComposer(
                 onDraftEditor = onDraftEditor,
                 onStop = onStop,
                 onInputFocusChange = onInputFocusChange,
+                fusedRuntimeLip = fusedRuntimeLip,
+                onExpandFusedRuntimeLip = { updateRunProgressTier(RunProgressDensityTier.SUMMARY_BAR) },
             )
         }
 
@@ -456,6 +594,9 @@ private fun UnifiedComposerAccessories(
     runProgress: RunProgressModels.RunProgressSnapshot?,
     planSteps: List<WorkbenchModels.PlanStepItem>,
     sessionGoal: RunProgressModels.RunGoal?,
+    goalCardState: GoalTaskCardState,
+    runProgressTier: RunProgressDensityTier,
+    onRunProgressTierChange: (RunProgressDensityTier) -> Unit,
     liveTools: List<LiveToolActivity>,
     queuedOperations: List<QueuedOperationItem>,
     busyQueuedOperations: Map<String, String>,
@@ -518,20 +659,6 @@ private fun UnifiedComposerAccessories(
             onToast = onToast,
         )
 
-        val slashReceipts = LocalSlashController.current?.receipts?.values.orEmpty()
-        val goalCardState = resolveGoalTaskCardState(
-            sessionId = sessionId,
-            chatStatus = chatStatus,
-            sessionStatus = sessionStatus,
-            streamCursorNotice = streamCursorNotice,
-            runProgress = runProgress,
-            planSteps = planSteps,
-            receiptGroups = slashReceipts,
-            sessionSubagentCounts = subagents,
-            sessionGoal = sessionGoal,
-            liveTools = liveTools,
-            queuedCount = queuedOperations.size,
-        )
         if (goalCardState.active) {
             GoalTaskStatusCard(
                 sessionId = sessionId,
@@ -549,6 +676,9 @@ private fun UnifiedComposerAccessories(
                 expandRequestNonce = continuity.goalCardExpandNonce.intValue,
                 compact = isLandscapePad,
                 showElapsed = !progressInShell,
+                externalTier = runProgressTier,
+                onExternalTierChange = onRunProgressTierChange,
+                renderMicroPillExternally = isLandscapePad,
             )
         }
         PocketChatDivSlot(
@@ -593,6 +723,8 @@ private fun UnifiedComposerAccessories(
                 hasDraftTextState = hasDraftTextState,
                 showCompactElapsed = !progressInShell,
                 streamCursorNotice = streamCursorNotice,
+                runProgressTier = runProgressTier,
+                onRunProgressTierChange = onRunProgressTierChange,
                 onOpenFullSheet = onOpenFullProgress,
                 onStop = onStop,
             )
@@ -722,6 +854,8 @@ private fun UnifiedComposerStreamingProgressHost(
     hasDraftTextState: State<Boolean>,
     showCompactElapsed: Boolean,
     streamCursorNotice: StreamCursorNoticeKind,
+    runProgressTier: RunProgressDensityTier,
+    onRunProgressTierChange: (RunProgressDensityTier) -> Unit,
     onOpenFullSheet: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -747,6 +881,9 @@ private fun UnifiedComposerStreamingProgressHost(
         streamCursorNotice = streamCursorNotice,
         compact = isLandscapePad,
         showCompactElapsed = showCompactElapsed,
+        externalTier = runProgressTier,
+        onExternalTierChange = onRunProgressTierChange,
+        renderMicroPillExternally = isLandscapePad,
     )
 }
 
@@ -875,6 +1012,8 @@ private fun UnifiedComposerInputBar(
     onDraftEditor: (Boolean) -> Unit,
     onStop: () -> Unit,
     onInputFocusChange: (Boolean) -> Unit,
+    fusedRuntimeLip: FusedRuntimeLipSpec? = null,
+    onExpandFusedRuntimeLip: () -> Unit = {},
 ) {
     var composerFocused by remember { mutableStateOf(false) }
     val latestOnInputFocusChange = rememberUpdatedState(onInputFocusChange)
@@ -1075,6 +1214,16 @@ private fun UnifiedComposerInputBar(
                     },
                 ),
         ) {
+            if (fusedRuntimeLip != null) {
+                ComposerFusedRuntimeLip(
+                    spec = fusedRuntimeLip,
+                    tokens = tokens,
+                    hasDraftTextState = hasDraftTextState,
+                    hasReadyAtt = hasReadyAtt,
+                    onExpandToL2 = onExpandFusedRuntimeLip,
+                    onStopTurn = onStop,
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1100,6 +1249,7 @@ private fun UnifiedComposerInputBar(
                     inkMain = inkMain,
                     inkSub = inkSub,
                     isLandscapePad = false,
+                    hasFusedTopLip = fusedRuntimeLip != null,
                     onFocusChanged = onFieldFocusChanged,
                 )
             }
@@ -1274,6 +1424,7 @@ private fun UnifiedComposerTextFieldLeaf(
     inkMain: androidx.compose.ui.graphics.Color,
     inkSub: androidx.compose.ui.graphics.Color,
     isLandscapePad: Boolean,
+    hasFusedTopLip: Boolean = false,
     onFocusChanged: (Boolean) -> Unit,
 ) {
     val editorValue = continuity.editorValue(activeDraftState.value)
@@ -1314,7 +1465,7 @@ private fun UnifiedComposerTextFieldLeaf(
             latestOnFocusChanged.value(focusState.isFocused)
         }
     }
-    val decorationPaddingModifier = remember(isLandscapePad, tokens.capabilities.floatingChrome) {
+    val decorationPaddingModifier = remember(isLandscapePad, hasFusedTopLip, tokens.capabilities.floatingChrome) {
         if (isLandscapePad) {
             Modifier
                 .fillMaxWidth()
@@ -1326,7 +1477,7 @@ private fun UnifiedComposerTextFieldLeaf(
                 .padding(
                     start = if (tokens.capabilities.floatingChrome) 16.dp else 12.dp,
                     end = if (tokens.capabilities.floatingChrome) 16.dp else 12.dp,
-                    top = if (tokens.capabilities.floatingChrome) 9.dp else 10.dp,
+                    top = if (hasFusedTopLip) 5.dp else if (tokens.capabilities.floatingChrome) 9.dp else 10.dp,
                     bottom = if (tokens.capabilities.floatingChrome) 3.dp else 10.dp,
                 )
                 .heightIn(min = if (tokens.capabilities.floatingChrome) 26.dp else 24.dp)

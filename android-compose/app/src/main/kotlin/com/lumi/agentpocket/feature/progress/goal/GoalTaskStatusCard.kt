@@ -339,6 +339,9 @@ internal fun GoalTaskStatusCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     showElapsed: Boolean = true,
+    externalTier: RunProgressDensityTier? = null,
+    onExternalTierChange: ((RunProgressDensityTier) -> Unit)? = null,
+    renderMicroPillExternally: Boolean = true,
 ) {
     if (!cardState.active) return
 
@@ -347,22 +350,26 @@ internal fun GoalTaskStatusCard(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val dragThresholdPx = with(density) { RunProgressDensityTier.DRAG_STEP_THRESHOLD_DP.dp.toPx() }
-    var preferredTier by remember(sessionId) {
+    var localPreferredTier by remember(sessionId) {
         mutableStateOf(if (compact) RunProgressDensityTier.SUMMARY_BAR else RunProgressDensityTier.DEFAULT)
     }
-    LaunchedEffect(sessionId, compact) {
-        if (!compact && sessionId.isNotBlank()) {
-            preferredTier = withContext(Dispatchers.IO) {
+    LaunchedEffect(sessionId, compact, externalTier) {
+        if (externalTier == null && !compact && sessionId.isNotBlank()) {
+            localPreferredTier = withContext(Dispatchers.IO) {
                 PocketStore(appContext).use { store ->
                     RunProgressDensityTier.readForSession(store, sessionId)
                 }
             }
         }
     }
-    val updatePreferredTier: (RunProgressDensityTier) -> Unit = remember(sessionId, appContext, scope) {
+    val preferredTier = externalTier ?: localPreferredTier
+    val latestOnExternalTierChange = rememberUpdatedState(onExternalTierChange)
+    val updatePreferredTier: (RunProgressDensityTier) -> Unit = remember(sessionId, appContext, scope, externalTier != null) {
         { next ->
-            if (preferredTier != next) {
-                preferredTier = next
+            if (externalTier != null) {
+                latestOnExternalTierChange.value?.invoke(next)
+            } else if (localPreferredTier != next) {
+                localPreferredTier = next
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (sessionId.isNotBlank()) {
                     scope.launch(Dispatchers.IO) {
@@ -376,7 +383,7 @@ internal fun GoalTaskStatusCard(
     }
     LaunchedEffect(expandRequestNonce) {
         if (expandRequestNonce > 0) {
-            preferredTier = RunProgressDensityTier.INLINE_EXPANDED
+            updatePreferredTier(RunProgressDensityTier.INLINE_EXPANDED)
         }
     }
     val goalNeedsAttention = cardState.goalStatusRaw in setOf("blocked", "failed")
@@ -510,6 +517,7 @@ internal fun GoalTaskStatusCard(
     val pillShape = skinTokens.shapes.chip
 
     if (effectiveTier == RunProgressDensityTier.MICRO_PILL) {
+        if (!renderMicroPillExternally) return
         val microGoalLabel = stringResource(R.string.chat_progress_micro_goal)
         val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
         val microMetric = when {

@@ -249,3 +249,79 @@ test("ISS-380: caches fresh readings, coalesces concurrent reads, degrades to la
   assert.equal(unavailable.status, "unavailable");
   assert.equal(unavailable.source, "antigravity-ls");
 });
+
+test("P-67S: forceRefresh timeout falls back to cached LS summary first and preserves 7d weekly across GetUserStatus fallback", async () => {
+  let nowMs = Date.parse("2026-12-25T15:00:00Z");
+  let mode = "live";
+  const summaryCalls = [];
+
+  const quotaClient = {
+    async endpoints() {
+      return [{ httpPort: 61049, csrfToken: "tok", registeredAt: nowMs }];
+    },
+    async nativeRequest(_conn, method, body) {
+      if (method === "RetrieveUserQuotaSummary") {
+        summaryCalls.push(body?.forceRefresh);
+        if (mode === "cached_only" && body?.forceRefresh === true) {
+          throw new Error("timeout");
+        }
+        if (mode === "summary_down") {
+          throw new Error("timeout");
+        }
+        return {
+          response: {
+            groups: [
+              {
+                displayName: "Gemini Models",
+                buckets: [
+                  { bucketId: "gemini-5h", window: "5h", remainingFraction: 0.88, resetTime: "2026-12-25T16:20:00Z" },
+                  { bucketId: "gemini-weekly", window: "weekly", remainingFraction: 0.692, resetTime: "2026-12-27T04:00:00Z" },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (method === "GetUserStatus") {
+        return {
+          userStatus: {
+            userTier: { name: "Google AI Ultra" },
+            cascadeModelConfigData: {
+              clientModelConfigs: [
+                {
+                  label: "Gemini 4 Neon",
+                  modelOrAlias: { model: "MODEL_GEMINI_4_NEON" },
+                  quotaInfo: { remainingFraction: 0.85, resetTime: "2026-12-25T16:20:00Z" },
+                },
+              ],
+            },
+          },
+        };
+      }
+      return {};
+    },
+  };
+
+  const reader = antigravityAccount({ quotaClient, clock: () => nowMs, freshTtlMs: 30_000, degradedTtlMs: 8_000 });
+
+  // 1) Healthy live summary captures 5h + 7d
+  const first = await reader.read();
+  assert.deepEqual(first.quotaPools[0].windows.map((w) => w.durationSeconds), [18000, 604800]);
+
+  // 2) forceRefresh=true times out -> tries forceRefresh=false cached summary and keeps both 5h + 7d
+  nowMs += 31_000;
+  mode = "cached_only";
+  const second = await reader.read();
+  assert.deepEqual(second.quotaPools[0].windows.map((w) => w.durationSeconds), [18000, 604800]);
+  assert.equal(summaryCalls[summaryCalls.length - 2], true);
+  assert.equal(summaryCalls[summaryCalls.length - 1], false);
+
+  // 3) Both summary calls fail -> GetUserStatus provides fresh 5h while preserving non-expired 7d from lastLive
+  nowMs += 31_000;
+  mode = "summary_down";
+  const third = await reader.read();
+  assert.deepEqual(
+    third.quotaPools[0].windows.map((w) => [w.durationSeconds, w.usedPercent]),
+    [[18000, 15], [604800, 30.8]]
+  );
+});

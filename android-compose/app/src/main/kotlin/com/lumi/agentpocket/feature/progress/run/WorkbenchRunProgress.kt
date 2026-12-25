@@ -31,7 +31,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -158,6 +163,9 @@ fun StreamingProgressBar(
     compact: Boolean = false,
     showCompactElapsed: Boolean = true,
     sessionId: String = "",
+    externalTier: RunProgressDensityTier? = null,
+    onExternalTierChange: ((RunProgressDensityTier) -> Unit)? = null,
+    renderMicroPillExternally: Boolean = true,
 ) {
     val active = chatStatus in setOf("running", "waiting", "streaming", "in_progress")
     val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(runProgress, liveTools)
@@ -171,20 +179,24 @@ fun StreamingProgressBar(
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val dragThresholdPx = with(density) { RunProgressDensityTier.DRAG_STEP_THRESHOLD_DP.dp.toPx() }
-    var preferredTier by remember(sessionId) { mutableStateOf(RunProgressDensityTier.DEFAULT) }
-    LaunchedEffect(sessionId) {
-        if (sessionId.isNotBlank()) {
-            preferredTier = withContext(Dispatchers.IO) {
+    var localPreferredTier by remember(sessionId) { mutableStateOf(RunProgressDensityTier.DEFAULT) }
+    LaunchedEffect(sessionId, externalTier) {
+        if (externalTier == null && sessionId.isNotBlank()) {
+            localPreferredTier = withContext(Dispatchers.IO) {
                 PocketStore(appContext).use { store ->
                     RunProgressDensityTier.readForSession(store, sessionId)
                 }
             }
         }
     }
-    val updatePreferredTier: (RunProgressDensityTier) -> Unit = remember(sessionId, appContext, scope) {
+    val preferredTier = externalTier ?: localPreferredTier
+    val latestOnExternalTierChange = rememberUpdatedState(onExternalTierChange)
+    val updatePreferredTier: (RunProgressDensityTier) -> Unit = remember(sessionId, appContext, scope, externalTier != null) {
         { next ->
-            if (preferredTier != next) {
-                preferredTier = next
+            if (externalTier != null) {
+                latestOnExternalTierChange.value?.invoke(next)
+            } else if (localPreferredTier != next) {
+                localPreferredTier = next
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (sessionId.isNotBlank()) {
                     scope.launch(Dispatchers.IO) {
@@ -335,9 +347,11 @@ fun StreamingProgressBar(
         needsAttention = needsAttention,
         tokens = skinTokens
     )
+    val elevateToSummary = hasCursorNotice || approval != null || onPauseAndEdit != null ||
+        (renderMicroPillExternally && staleWait)
     val effectiveTier = RunProgressDensityTier.resolveEffectiveTier(
         preferred = preferredTier,
-        needsAttention = needsAttention || onPauseAndEdit != null,
+        needsAttention = elevateToSummary,
         hasExpandableContent = hasExpandableContent,
     )
     val expanded = effectiveTier == RunProgressDensityTier.INLINE_EXPANDED
@@ -384,6 +398,8 @@ fun StreamingProgressBar(
 
     val capsuleTint = if (approval != null) warnColor else accent
     if (effectiveTier == RunProgressDensityTier.MICRO_PILL) {
+        if (!renderMicroPillExternally) return
+        val compactElapsedText = RunProgressDensityTier.formatCompactRunElapsed(runProgress?.turnStartedAt, nowMs)
         val microRunningLabel = stringResource(R.string.chat_progress_micro_running)
         val microBackgroundLabel = stringResource(R.string.chat_progress_micro_background)
         val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
@@ -466,9 +482,9 @@ fun StreamingProgressBar(
                         softWrap = false,
                         style = TextStyle(fontFeatureSettings = "tnum"),
                     )
-                    if (elapsedText.isNotEmpty()) {
+                    if (compactElapsedText.isNotEmpty()) {
                         Text(
-                            text = elapsedText,
+                            text = compactElapsedText,
                             fontSize = 10.5.sp,
                             lineHeight = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -914,6 +930,240 @@ fun StreamingProgressBar(
                 }
             }
         }
+    }
+}
+
+@Immutable
+internal data class FusedRuntimeLipSpec(
+    val isGoal: Boolean,
+    val tokenText: String,
+    val turnStartedAt: String?,
+    val isRunning: Boolean,
+    val progressFraction: Float?,
+    val canShowStop: Boolean,
+)
+
+/**
+ * Form 1B Fused Top-Lip L1 Runtime Hairline (P-67Q / P-67R / P-67S):
+ * Integrates directly inside the top edge of the Composer surface (zero external floating pill
+ * competing with chat text or the right-side scroll bar):
+ * - Left-aligned micro telemetry (`● ✦ 3 · 2d 10h` / `● 运行中 · 00:33` / goal pennant)
+ * - Rightward 1.75dp narrow luminous progress hairline
+ * - Compact red stop chip at the far right only when running + user has draft/attachments
+ * - Tap or swipe UP expands smoothly into L2 summary bar / L3 inline timeline.
+ */
+@Composable
+internal fun ComposerFusedRuntimeLip(
+    spec: FusedRuntimeLipSpec,
+    tokens: UiSkinTokens,
+    hasDraftTextState: State<Boolean>,
+    hasReadyAtt: Boolean,
+    onExpandToL2: () -> Unit,
+    onStopTurn: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val dragThresholdPx = with(density) { RunProgressDensityTier.DRAG_STEP_THRESHOLD_DP.dp.toPx() }
+    val latestOnExpand = rememberUpdatedState(onExpandToL2)
+    val lipTint = if (spec.isGoal) tokens.colors.warn else tokens.colors.accent
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val expandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
+
+    val pulseMotion = rememberVisibleDecorativeMotion(active = spec.isRunning)
+    val dotAlpha = rememberDecorativePhase(
+        enabled = pulseMotion.enabled,
+        durationMillis = 1300,
+        initialValue = 0.42f,
+    )
+
+    val swipeUpModifier = Modifier.pointerInput(dragThresholdPx) {
+        var accumulated = 0f
+        var triggered = false
+        detectVerticalDragGestures(
+            onDragStart = {
+                accumulated = 0f
+                triggered = false
+            },
+            onDragEnd = {
+                accumulated = 0f
+                triggered = false
+            },
+            onDragCancel = {
+                accumulated = 0f
+                triggered = false
+            },
+            onVerticalDrag = { _, dragAmount ->
+                if (triggered) return@detectVerticalDragGestures
+                accumulated += dragAmount
+                if (accumulated <= -dragThresholdPx) {
+                    triggered = true
+                    latestOnExpand.value()
+                }
+            },
+        )
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(swipeUpModifier)
+            .semantics { contentDescription = expandDesc }
+            .clickable(role = Role.Button, onClick = onExpandToL2)
+            .padding(start = 15.dp, end = 14.dp, top = 7.dp, bottom = 2.dp),
+    ) {
+        if (spec.isGoal) {
+            RunProgressGoalIcon(
+                tint = lipTint,
+                modifier = Modifier
+                    .then(pulseMotion.modifier)
+                    .graphicsLayer { alpha = dotAlpha?.value ?: 1f },
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .then(pulseMotion.modifier)
+                    .graphicsLayer { alpha = dotAlpha?.value ?: 1f }
+                    .clip(CircleShape)
+                    .background(lipTint),
+            )
+        }
+
+        Text(
+            text = spec.tokenText,
+            fontSize = 10.5.sp,
+            lineHeight = 13.sp,
+            fontFamily = tokens.typography.metaFont,
+            fontWeight = FontWeight.SemiBold,
+            color = inkMain.copy(alpha = 0.88f),
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+
+        if (!spec.turnStartedAt.isNullOrBlank()) {
+            FusedLipElapsedText(
+                turnStartedAt = spec.turnStartedAt,
+                isRunning = spec.isRunning,
+                color = inkSub.copy(alpha = 0.82f),
+            )
+        }
+
+        val trackColor = inkSub.copy(alpha = 0.16f)
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(2.dp),
+        ) {
+            val h = size.height
+            val r = CornerRadius(h * 0.5f, h * 0.5f)
+            drawRoundRect(
+                color = trackColor,
+                topLeft = Offset.Zero,
+                size = Size(size.width, h),
+                cornerRadius = r,
+            )
+            val fraction = spec.progressFraction?.coerceIn(0.06f, 1f)
+            if (fraction != null) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(lipTint.copy(alpha = 0.88f), lipTint.copy(alpha = 0.45f)),
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width * fraction, h),
+                    cornerRadius = r,
+                )
+            } else {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            lipTint.copy(alpha = 0.72f),
+                            lipTint.copy(alpha = 0.24f),
+                            Color.Transparent,
+                        ),
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, h),
+                    cornerRadius = r,
+                )
+            }
+        }
+
+        FusedLipTrailingControl(
+            canShowStop = spec.canShowStop,
+            hasDraftTextState = hasDraftTextState,
+            hasReadyAtt = hasReadyAtt,
+            tokens = tokens,
+            onStopTurn = onStopTurn,
+        )
+    }
+}
+
+@Composable
+private fun FusedLipElapsedText(
+    turnStartedAt: String,
+    isRunning: Boolean,
+    color: Color,
+) {
+    var nowMs by remember(turnStartedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(turnStartedAt, isRunning) {
+        nowMs = System.currentTimeMillis()
+        if (!isRunning) return@LaunchedEffect
+        while (true) {
+            delay(1000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val text = RunProgressDensityTier.formatCompactRunElapsed(turnStartedAt, nowMs)
+    if (text.isNotEmpty()) {
+        Text(
+            text = text,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+    }
+}
+
+@Composable
+private fun FusedLipTrailingControl(
+    canShowStop: Boolean,
+    hasDraftTextState: State<Boolean>,
+    hasReadyAtt: Boolean,
+    tokens: UiSkinTokens,
+    onStopTurn: () -> Unit,
+) {
+    val showStop = canShowStop && (hasDraftTextState.value || hasReadyAtt)
+    if (showStop) {
+        val stopTurnDesc = stringResource(R.string.chat_recall_stop_turn_desc)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(19.dp)
+                .clip(CircleShape)
+                .background(tokens.colors.danger)
+                .semantics { contentDescription = stopTurnDesc }
+                .clickable(role = Role.Button, onClick = onStopTurn),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.5.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(tokens.colors.onAccent),
+            )
+        }
+    } else {
+        RunProgressChevronIcon(
+            expanded = true,
+            tint = tokens.colors.inkSecondary.copy(alpha = 0.56f),
+        )
     }
 }
 

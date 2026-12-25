@@ -15,7 +15,7 @@ import java.util.Locale
  * Persisted locally per session; attention-needed states auto-elevate to at least [SUMMARY_BAR]
  * without overwriting the user's preferred rest tier.
  */
-internal enum class RunProgressDensityTier(val storedValue: String) {
+enum class RunProgressDensityTier(val storedValue: String) {
     MICRO_PILL("l1"),
     SUMMARY_BAR("l2"),
     INLINE_EXPANDED("l3");
@@ -85,6 +85,32 @@ internal enum class RunProgressDensityTier(val storedValue: String) {
         fun writeForSession(store: PocketStore, sessionId: String, tier: RunProgressDensityTier) {
             if (sessionId.isBlank()) return
             store.put(storageKey(sessionId), tier.storedValue)
+        }
+
+        /**
+         * Formats elapsed duration concisely for the fused L1 top-lip hairline:
+         * - `< 1h`: `MM:SS` (e.g. `00:33`, `14:08`)
+         * - `1h .. < 24h`: `XhYYm` (e.g. `2h15m`)
+         * - `>= 24h`: `Xd Yh` (e.g. `2d 10h`, replacing noisy `58:31:15`)
+         */
+        fun formatCompactRunElapsed(startIso: String?, nowMs: Long): String {
+            val startMs = PocketModels.parseIsoMs(startIso)
+            if (startMs <= 0L || nowMs < startMs) return ""
+            return formatCompactRunElapsedSeconds(((nowMs - startMs) / 1000L).coerceAtLeast(0L))
+        }
+
+        fun formatCompactRunElapsedSeconds(totalSec: Long): String {
+            if (totalSec < 0L) return ""
+            val days = totalSec / 86_400L
+            val hours = (totalSec % 86_400L) / 3600L
+            val mins = (totalSec % 3600L) / 60L
+            val secs = totalSec % 60L
+            return when {
+                days > 0L && hours > 0L -> "${days}d ${hours}h"
+                days > 0L -> "${days}d"
+                totalSec >= 3600L -> String.format(Locale.US, "%dh%02dm", totalSec / 3600L, mins)
+                else -> String.format(Locale.US, "%02d:%02d", mins, secs)
+            }
         }
     }
 }

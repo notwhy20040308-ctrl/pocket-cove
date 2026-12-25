@@ -115,4 +115,14 @@ class RunProgressDensityPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun formatsCompactElapsedForSecondsHoursAndMultiDayDaemons() {
+        assertEquals("00:33", RunProgressDensityTier.formatCompactRunElapsedSeconds(33L))
+        assertEquals("14:08", RunProgressDensityTier.formatCompactRunElapsedSeconds(14L * 60L + 8L))
+        assertEquals("2h05m", RunProgressDensityTier.formatCompactRunElapsedSeconds(2L * 3600L + 5L * 60L + 19L))
+        assertEquals("2d 10h", RunProgressDensityTier.formatCompactRunElapsedSeconds(58L * 3600L + 31L * 60L + 15L))
+        assertEquals("3d", RunProgressDensityTier.formatCompactRunElapsedSeconds(72L * 3600L))
+        assertEquals("", RunProgressDensityTier.formatCompactRunElapsedSeconds(-5L))
+    }
 }

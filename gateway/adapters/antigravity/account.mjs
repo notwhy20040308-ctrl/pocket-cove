@@ -215,6 +215,31 @@ function buildAntigravityPools(rawPools) {
   return pools;
 }
 
+function mergePreservedLongWindows(fallbackPools, previousLive, nowMs) {
+  const prevPools = previousLive?.quotaPools;
+  if (!Array.isArray(fallbackPools) || !fallbackPools.length || !Array.isArray(prevPools) || !prevPools.length) {
+    return fallbackPools;
+  }
+  const nowSec = Math.floor(nowMs / 1000);
+  const prevObservedMs = Date.parse(previousLive.observedAt || "");
+  const prevFreshEnough = Number.isFinite(prevObservedMs) && nowMs - prevObservedMs <= 6 * 3600 * 1000;
+  const prevById = new Map(prevPools.map((pool) => [pool.id, pool]));
+
+  return fallbackPools.map((pool) => {
+    const hasLongWindow = Array.isArray(pool.windows) && pool.windows.some((w) => w.durationSeconds >= 86400);
+    if (hasLongWindow) return pool;
+    const prevPool = prevById.get(pool.id);
+    const preserved = prevPool?.windows?.filter(
+      (w) => w.durationSeconds >= 86400 && (w.resetsAt ? w.resetsAt > nowSec : prevFreshEnough)
+    );
+    if (!preserved?.length) return pool;
+    const mergedWindows = [...pool.windows, ...preserved.map((w) => ({ ...w }))].sort(
+      (a, b) => a.durationSeconds - b.durationSeconds
+    );
+    return { ...pool, windows: mergedWindows };
+  });
+}
+
 export function antigravityAccount(optionsOrSnapshotFile) {
   const options = typeof optionsOrSnapshotFile === "string"
     ? { snapshotFile: optionsOrSnapshotFile }
@@ -225,8 +250,10 @@ export function antigravityAccount(optionsOrSnapshotFile) {
     : undefined;
   const clock = typeof options.clock === "function" ? options.clock : Date.now;
   const freshTtlMs = options.freshTtlMs ?? 30_000;
+  const degradedTtlMs = options.degradedTtlMs ?? 8_000;
   const failCooldownMs = options.failCooldownMs ?? 5_000;
-  const summaryTimeoutMs = options.summaryTimeoutMs ?? 1_900;
+  const summaryTimeoutMs = options.summaryTimeoutMs ?? 1_650;
+  const cachedSummaryTimeoutMs = options.cachedSummaryTimeoutMs ?? 650;
   const statusTimeoutMs = options.statusTimeoutMs ?? 1_400;
 
   const primarySource = quotaClient ? "antigravity-ls" : "usage-monitor";
@@ -296,23 +323,38 @@ export function antigravityAccount(optionsOrSnapshotFile) {
         quotaClient.nativeRequest(connection, "GetUserStatus", {}, statusTimeoutMs),
       ]);
       const nowMs = clock();
-      const summary = summaryRes.status === "fulfilled" ? summaryRes.value : null;
+      let summary = summaryRes.status === "fulfilled" ? summaryRes.value : null;
       const userStatus = statusRes.status === "fulfilled" ? statusRes.value : null;
       let quotaPools = buildPoolsFromQuotaSummary(summary, nowMs);
-      if (!quotaPools.length) {
-        quotaPools = buildPoolsFromUserStatus(userStatus, nowMs);
+      let fromSummary = quotaPools.length > 0;
+      if (!fromSummary) {
+        // When cloud forceRefresh times out, read Antigravity LS's local cached summary (keeps 5h + 7d weekly!).
+        const cachedSummary = await quotaClient
+          .nativeRequest(connection, "RetrieveUserQuotaSummary", { forceRefresh: false }, cachedSummaryTimeoutMs)
+          .catch(() => null);
+        const cachedPools = buildPoolsFromQuotaSummary(cachedSummary, clock());
+        if (cachedPools.length) {
+          quotaPools = cachedPools;
+          fromSummary = true;
+        }
+      }
+      if (!fromSummary) {
+        quotaPools = mergePreservedLongWindows(buildPoolsFromUserStatus(userStatus, clock()), lastLive, clock());
       }
       if (!quotaPools.length) continue;
       return {
-        accountRef: "antigravity:local",
-        platform: "antigravity",
-        source: "antigravity-ls",
-        accountAlias: "Antigravity",
-        loginState: "signed_in",
-        status: "available",
-        observedAt: new Date(nowMs).toISOString(),
-        plan: { type: resolvePlanType(userStatus) },
-        quotaPools,
+        live: {
+          accountRef: "antigravity:local",
+          platform: "antigravity",
+          source: "antigravity-ls",
+          accountAlias: "Antigravity",
+          loginState: "signed_in",
+          status: "available",
+          observedAt: new Date(clock()).toISOString(),
+          plan: { type: resolvePlanType(userStatus) },
+          quotaPools,
+        },
+        degraded: !fromSummary,
       };
     }
     return null;
@@ -321,13 +363,13 @@ export function antigravityAccount(optionsOrSnapshotFile) {
   async function refreshNativeLs() {
     if (inFlight) return inFlight;
     inFlight = (async () => {
-      const live = await fetchFromNativeLs();
+      const fetched = await fetchFromNativeLs();
       const nowMs = clock();
-      if (live) {
-        lastLive = live;
-        freshUntil = nowMs + freshTtlMs;
+      if (fetched?.live) {
+        lastLive = fetched.live;
+        freshUntil = nowMs + (fetched.degraded ? degradedTtlMs : freshTtlMs);
         failUntil = 0;
-        return live;
+        return fetched.live;
       }
       failUntil = nowMs + failCooldownMs;
       return null;
