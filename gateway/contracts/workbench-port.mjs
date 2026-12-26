@@ -4,6 +4,7 @@ import { HttpError, sha } from "../shared/common.mjs";
 import { containsWorkspace, realWorkspace, workspaceKey } from "../shared/workspace-path.mjs";
 
 export const WORKBENCH_CAPABILITY_KEYS = Object.freeze(["projects", "issues", "ideas", "batches", "missions"]);
+export const WORKBENCH_OPTIONAL_CAPABILITY_KEYS = Object.freeze(["collab"]);
 export const WORKBENCH_PROVIDER_HOP = "workbench_provider";
 const DEFAULT_PROJECT_COLOR = "#31675C";
 const VALID_PROVIDER_ID = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -22,6 +23,15 @@ export function validateWorkbenchCapabilities(capabilities, providerId = "unknow
       throw new TypeError(`WorkbenchProvider(${providerId}) capabilities.${key} must be boolean`);
     }
     normalized[key] = capabilities[key];
+  }
+  for (const key of WORKBENCH_OPTIONAL_CAPABILITY_KEYS) {
+    if (capabilities[key] === undefined) {
+      normalized[key] = false;
+    } else if (typeof capabilities[key] !== "boolean") {
+      throw new TypeError(`WorkbenchProvider(${providerId}) capabilities.${key} must be boolean`);
+    } else {
+      normalized[key] = capabilities[key];
+    }
   }
   return normalized;
 }
@@ -377,6 +387,7 @@ export function createLocalWorkspaceProvider({
     ideas: false,
     batches: false,
     missions: true,
+    collab: false,
   });
   const projectContext = createLocalWorkspaceProjectContext({ config, overrides, createPathIndex });
 

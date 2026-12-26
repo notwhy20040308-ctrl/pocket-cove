@@ -104,6 +104,7 @@ internal class BacklogController(
     private val pending = BacklogPendingQueue(cache, remote)
     private val entries = BacklogEntryActions(appContext, scope, cache, remote, pending, showToast) { refreshAll() }
     private val missions = BacklogMissionCommands(appContext, scope, cache, remote, showToast) { refreshAll() }
+    private val collab = CollabControllerActions(appContext, scope, cache, remote.collab, showToast) { refreshAll() }
     private val attachments = BacklogAttachmentUploader(appContext, store, scope, state, showToast)
 
     fun refreshAll(silent: Boolean = true) {
@@ -176,7 +177,9 @@ internal class BacklogController(
         val missionsPagingError = fetched.missions.missionsPagingError
 
         val syncedNowMs = System.currentTimeMillis()
-        val anyGetSuccess = remoteIssues != null || remoteIdeas != null || remoteBatches != null || missionsSnapshot != null
+        val collabResult = fetched.collab
+        val collabSupported = collabResult is CollabTopicsFetchResult.Supported
+        val anyGetSuccess = remoteIssues != null || remoteIdeas != null || remoteBatches != null || missionsSnapshot != null || collabSupported
         val anySuccess = anyGetSuccess ||
             confirmed.issueOps.isNotEmpty() ||
             confirmed.ideaOps.isNotEmpty() ||
@@ -321,6 +324,27 @@ internal class BacklogController(
                 if (remoteIdeas != null) put(BacklogModels.SECTION_IDEAS, syncedNowMs)
                 if (remoteBatches != null) put(BacklogModels.SECTION_BATCHES, syncedNowMs)
                 if (missionsSnapshot != null) put(BacklogModels.SECTION_MISSIONS, syncedNowMs)
+                if (collabResult is CollabTopicsFetchResult.Supported) put(BacklogModels.SECTION_COLLAB, syncedNowMs)
+            }
+            val nextCollabAvailable = when (collabResult) {
+                is CollabTopicsFetchResult.Supported -> true
+                CollabTopicsFetchResult.Unsupported -> false
+                is CollabTopicsFetchResult.Offline -> prev.collabAvailable || prev.collabTopics.isNotEmpty()
+            }
+            val nextCollabOffline = when (collabResult) {
+                is CollabTopicsFetchResult.Supported -> false
+                CollabTopicsFetchResult.Unsupported -> false
+                is CollabTopicsFetchResult.Offline -> nextCollabAvailable
+            }
+            val nextCollabTopics = when (collabResult) {
+                is CollabTopicsFetchResult.Supported -> collabResult.snapshot.topics
+                CollabTopicsFetchResult.Unsupported -> emptyList()
+                is CollabTopicsFetchResult.Offline -> prev.collabTopics
+            }
+            val nextCollabCounts = when (collabResult) {
+                is CollabTopicsFetchResult.Supported -> collabResult.snapshot.counts
+                CollabTopicsFetchResult.Unsupported -> CollabCounts()
+                is CollabTopicsFetchResult.Offline -> prev.collabCounts
             }
             prev.copy(
                 issues = mergedIssues,
@@ -336,7 +360,11 @@ internal class BacklogController(
                 loading = false,
                 remoteAvailable = anySuccess,
                 statusHint = nextStatusHint,
-                lastSyncedMs = if (anySuccess) syncedNowMs else prev.lastSyncedMs
+                lastSyncedMs = if (anySuccess) syncedNowMs else prev.lastSyncedMs,
+                collabAvailable = nextCollabAvailable,
+                collabOffline = nextCollabOffline,
+                collabTopics = nextCollabTopics,
+                collabCounts = nextCollabCounts,
             )
         }
         // Persist standalone cursor mirror strictly AFTER backlog_cache (which already stores swarmAlertCursor atomically).
@@ -443,4 +471,58 @@ internal class BacklogController(
         reason: String = "手机端操作急停"
     ) =
         missions.haltMission(missionId, memberIds, mode, reason)
+
+    fun loadCollabTopicDetail(
+        topicId: String,
+        onResult: (CollabTopicDetail?, String?) -> Unit,
+    ) = collab.loadTopicDetail(topicId, onResult)
+
+    fun resolveCollabConflict(
+        topicId: String,
+        scopeKey: String,
+        expectedHeadEntryId: String,
+        expectedCandidateIds: List<String>,
+        winningEntryId: String?,
+        summary: String,
+        onDone: (Boolean) -> Unit = {},
+    ) = collab.resolveConflict(topicId, scopeKey, expectedHeadEntryId, expectedCandidateIds, winningEntryId, summary, onDone)
+
+    fun acceptCollabHandoff(
+        topicId: String,
+        handoffId: String,
+        handoffVersion: Int,
+        summary: String = "",
+        onDone: (Boolean) -> Unit = {},
+    ) = collab.acceptHandoff(topicId, handoffId, handoffVersion, summary, onDone)
+
+    fun rejectCollabHandoff(
+        topicId: String,
+        handoffId: String,
+        handoffVersion: Int,
+        reason: String,
+        nextStep: String,
+        onDone: (Boolean) -> Unit = {},
+    ) = collab.rejectHandoff(topicId, handoffId, handoffVersion, reason, nextStep, onDone)
+
+    fun setCollabDecision(
+        topicId: String,
+        scopeKey: String,
+        summary: String,
+        baseEntryId: String? = null,
+        onDone: (Boolean) -> Unit = {},
+    ) = collab.setDecision(topicId, scopeKey, summary, baseEntryId, onDone)
+
+    fun withdrawCollabDecision(
+        topicId: String,
+        scopeKey: String,
+        baseEntryId: String,
+        reason: String = "",
+        onDone: (Boolean) -> Unit = {},
+    ) = collab.withdrawDecision(topicId, scopeKey, baseEntryId, reason, onDone)
+
+    fun postCollabNote(
+        topicId: String,
+        summary: String,
+        onDone: (Boolean) -> Unit = {},
+    ) = collab.postNote(topicId, summary, onDone)
 }

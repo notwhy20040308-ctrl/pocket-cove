@@ -12,6 +12,7 @@ object BacklogModels {
     const val SECTION_IDEAS = "ideas"
     const val SECTION_BATCHES = "batches"
     const val SECTION_MISSIONS = "missions"
+    const val SECTION_COLLAB = "collab"
     const val PENDING_ACCEPTANCE = "pending_acceptance"
     const val PENDING_ACCEPTANCE_LABEL = "待验收"
 
@@ -351,7 +352,14 @@ object BacklogModels {
         val workingMembers: Int = 0,
         val standbyMembers: Int = 0,
         val attentionMembers: Int = 0,
-        val endedMissions: Int = 0
+        val endedMissions: Int = 0,
+        val collabAvailable: Boolean = false,
+        val collabActiveTopics: Int = 0,
+        val collabConflicts: Int = 0,
+        val collabWaitingDirector: Int = 0,
+        val collabWaitingHandoff: Int = 0,
+        val collabTopAttentionTitle: String = "",
+        val collabTopAttentionProject: String = ""
     )
 
     data class IssueDraftAttachment(
@@ -410,7 +418,11 @@ object BacklogModels {
         val remoteAvailable: Boolean = true,
         val statusHint: String = "",
         val lastSyncedMs: Long = 0L,
-        val coordinators: ProjectCoordinators = ProjectCoordinators.Unavailable
+        val coordinators: ProjectCoordinators = ProjectCoordinators.Unavailable,
+        val collabAvailable: Boolean = false,
+        val collabOffline: Boolean = false,
+        val collabTopics: List<CollabTopicSummary> = emptyList(),
+        val collabCounts: CollabCounts = CollabCounts()
     ) {
         fun effectiveMissions(): List<MissionItem> = missions
 

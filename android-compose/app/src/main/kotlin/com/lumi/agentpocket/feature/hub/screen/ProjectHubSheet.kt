@@ -134,6 +134,14 @@ internal fun ProjectHubKeepAliveOverlay(
     onSettleMission: (missionId: String, memberIds: List<String>?, archiveSession: Boolean) -> Unit,
     onHaltMission: (missionId: String, memberIds: List<String>) -> Unit,
     onJumpToSession: (String) -> Unit,
+    onJumpToAnchor: (CollabJumpTarget) -> Unit = { onJumpToSession(it.sessionId) },
+    onLoadCollabDetail: (String, (CollabTopicDetail?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
+    onResolveCollabConflict: (String, String, String, List<String>, String?, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, _, cb -> cb(false) },
+    onAcceptCollabHandoff: (String, String, Int, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    onRejectCollabHandoff: (String, String, Int, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false) },
+    onSetCollabDecision: (String, String, String, String?, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    onWithdrawCollabDecision: (String, String, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    onPostCollabNote: (String, String, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
     onDismiss: () -> Unit
 ) {
     val (visible, openNonce, hubKey, retainedVisits, initialTab, initialProject) = currentVisit()
@@ -154,7 +162,11 @@ internal fun ProjectHubKeepAliveOverlay(
         onAppendIdeaDraftAttachment = onAppendIdeaDraftAttachment, onCreateIdea = onCreateIdea,
         onUpdateIdeaStatus = onUpdateIdeaStatus, onUpdateIdea = onUpdateIdea, onDiscussIdea = onDiscussIdea,
         onPromoteIdeaToIssue = onPromoteIdeaToIssue, onSettleMission = onSettleMission, onHaltMission = onHaltMission,
-        onJumpToSession = onJumpToSession, onDismiss = onDismiss
+        onJumpToSession = onJumpToSession, onJumpToAnchor = onJumpToAnchor,
+        onLoadCollabDetail = onLoadCollabDetail, onResolveCollabConflict = onResolveCollabConflict,
+        onAcceptCollabHandoff = onAcceptCollabHandoff, onRejectCollabHandoff = onRejectCollabHandoff,
+        onSetCollabDecision = onSetCollabDecision, onWithdrawCollabDecision = onWithdrawCollabDecision,
+        onPostCollabNote = onPostCollabNote, onDismiss = onDismiss
     )
     ProjectHubHost(
         inWindowKeepAlive = true, visible = visible, openNonce = openNonce, hubKey = hubKey,
@@ -193,6 +205,14 @@ internal fun ProjectHubSheet(
     onSettleMission: (missionId: String, memberIds: List<String>?, archiveSession: Boolean) -> Unit,
     onHaltMission: (missionId: String, memberIds: List<String>) -> Unit,
     onJumpToSession: (String) -> Unit,
+    onJumpToAnchor: (CollabJumpTarget) -> Unit = { onJumpToSession(it.sessionId) },
+    onLoadCollabDetail: (String, (CollabTopicDetail?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
+    onResolveCollabConflict: (String, String, String, List<String>, String?, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, _, cb -> cb(false) },
+    onAcceptCollabHandoff: (String, String, Int, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    onRejectCollabHandoff: (String, String, Int, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false) },
+    onSetCollabDecision: (String, String, String, String?, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    onWithdrawCollabDecision: (String, String, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    onPostCollabNote: (String, String, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
     onDismiss: () -> Unit
 ) {
     val actions = HubSheetActions(
@@ -204,7 +224,11 @@ internal fun ProjectHubSheet(
         onAppendIdeaDraftAttachment = onAppendIdeaDraftAttachment, onCreateIdea = onCreateIdea,
         onUpdateIdeaStatus = onUpdateIdeaStatus, onUpdateIdea = onUpdateIdea, onDiscussIdea = onDiscussIdea,
         onPromoteIdeaToIssue = onPromoteIdeaToIssue, onSettleMission = onSettleMission, onHaltMission = onHaltMission,
-        onJumpToSession = onJumpToSession, onDismiss = onDismiss
+        onJumpToSession = onJumpToSession, onJumpToAnchor = onJumpToAnchor,
+        onLoadCollabDetail = onLoadCollabDetail, onResolveCollabConflict = onResolveCollabConflict,
+        onAcceptCollabHandoff = onAcceptCollabHandoff, onRejectCollabHandoff = onRejectCollabHandoff,
+        onSetCollabDecision = onSetCollabDecision, onWithdrawCollabDecision = onWithdrawCollabDecision,
+        onPostCollabNote = onPostCollabNote, onDismiss = onDismiss
     )
     ProjectHubHost(
         inWindowKeepAlive = false, visible = true, openNonce = 0, hubKey = "", retainedVisits = emptySet(),

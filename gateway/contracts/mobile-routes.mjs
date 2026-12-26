@@ -255,6 +255,12 @@ export const workbenchCollectionNames = Object.freeze(["issues", "ideas", "batch
 const workbenchCollectionSet = new Set(workbenchCollectionNames);
 const workbenchBatchActions = new Set(["issues", "l1", "freeze", "verify", "release"]);
 const workbenchMissionActions = new Set(["settle", "halt"]);
+export const workbenchCollabPostActions = new Set([
+  "link", "members", "decisions", "withdraw", "resolve",
+  "proposals", "notes", "blockers", "reviews",
+  "handoffs", "claim", "deliver", "accept", "reject",
+  "cursor", "ack",
+]);
 const workbenchId = /^[A-Za-z0-9_-]{1,128}$/;
 const workbenchDirectReads = new Set([directoryPath, projectsPath, architecturePath]);
 
@@ -274,6 +280,22 @@ export function matchWorkbenchRoute(method, target) {
   if (area === "missions") {
     if (method === "GET" && item === undefined) return { area, kind: "collection", proxy: true };
     if (method === "POST" && workbenchId.test(item ?? "") && workbenchMissionActions.has(action)) {
+      return { area, item, action, kind: "action", proxy: true };
+    }
+    return;
+  }
+  if (area === "collab") {
+    if (item === undefined && (method === "GET" || method === "POST")) {
+      return { area, kind: "collection", proxy: true };
+    }
+    if (!workbenchId.test(item ?? "")) return;
+    if (method === "GET" && action === undefined) {
+      return { area, item, kind: "item", proxy: true };
+    }
+    if (method === "GET" && action === "delta") {
+      return { area, item, action, kind: "action", proxy: true };
+    }
+    if (method === "POST" && workbenchCollabPostActions.has(action)) {
       return { area, item, action, kind: "action", proxy: true };
     }
     return;

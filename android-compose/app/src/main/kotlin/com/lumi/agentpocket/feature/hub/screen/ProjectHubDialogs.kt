@@ -43,6 +43,27 @@ internal fun ProjectHubModalOverlays(
         )
     }
 
+    val inspectingCollabTopic = remember(modals.inspectingCollabTopicId, state.rawProjectHub.collabTopics, hub.collabTopics) {
+        val targetId = modals.inspectingCollabTopicId ?: return@remember null
+        hub.collabTopics.firstOrNull { it.id == targetId }
+            ?: state.rawProjectHub.collabTopics.firstOrNull { it.id == targetId }
+    }
+    if (inspectingCollabTopic != null) {
+        CollabTopicDetailSheet(
+            summary = inspectingCollabTopic,
+            collabOffline = hub.collabOffline,
+            night = night,
+            palette = palette,
+            actions = actions,
+            onJumpToAnchor = { target ->
+                modals.inspectingCollabTopicId = null
+                actions.onDismiss()
+                actions.onJumpToAnchor(target)
+            },
+            onDismiss = { modals.inspectingCollabTopicId = null },
+        )
+    }
+
     val hubProjectChoices = remember(projectOptions, state.rawProjectHub, state.projects, state.sessions) {
         if (projectOptions.isNotEmpty()) {
             HubProjectScopeStore.toComposerProjectChoices(projectOptions)

@@ -32,7 +32,8 @@ class ProjectHubNavStackTest {
         assertFalse(swarm.canPop)
 
         assertEquals(listOf(HubPage.Overview), HubBackStack.initial(-5).entries)
-        assertEquals(listOf(HubPage.Swarm), HubBackStack.initial(99).entries)
+        assertEquals(listOf(HubPage.Collab), HubBackStack.initial(4).entries)
+        assertEquals(listOf(HubPage.Collab), HubBackStack.initial(99).entries)
     }
 
     @Test
@@ -63,7 +64,7 @@ class ProjectHubNavStackTest {
 
     @Test
     fun directHomeTileEntryExitsSymmetricallyOnImmediateBack() {
-        for ((tab, page) in listOf(1 to HubPage.Issues, 2 to HubPage.Ideas, 3 to HubPage.Swarm)) {
+        for ((tab, page) in listOf(1 to HubPage.Issues, 2 to HubPage.Ideas, 3 to HubPage.Swarm, 4 to HubPage.Collab)) {
             val direct = HubBackStack.initial(tab)
             assertEquals(listOf(page), direct.entries)
             assertFalse(direct.canPop)

@@ -7,6 +7,7 @@ import { splitSessionKey } from "../../contracts/session-key.mjs";
 import { readRoleDirectory } from "../../contracts/coordinator-roles.mjs";
 import { createWorktreeIndex } from "./project-worktrees.mjs";
 import { workbenchProxy } from "./workbench-proxy.mjs";
+import { createCollabEnricher } from "./collab-bff.mjs";
 import { mergeMissionsSnapshots, readNativeMissions } from "../native-missions.mjs";
 import { json } from "../../http/json-response.mjs";
 import {
@@ -43,11 +44,14 @@ export function createApmWorkbenchProvider({
     ideas: true,
     batches: true,
     missions: true,
+    collab: true,
   });
   const ownedContext = !existingContext;
   const projectContext = existingContext ?? createProjectContext(config, overrides);
+  const enrichCollab = createCollabEnricher({ config, coordination, projectContext });
   const proxy = workbenchProxy(config, {
     forceUpstreamIncludeNative: "0",
+    enrichCollab,
     readNative(searchParams, routeContext) {
       if (!wantsNativeMissions(searchParams) || proxyOptions?.mergeMissions) return;
       const activeCoordination = routeContext?.coordination ?? coordination;

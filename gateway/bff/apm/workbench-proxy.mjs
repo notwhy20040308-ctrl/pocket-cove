@@ -122,6 +122,11 @@ export function workbenchTarget(method, { pathname, search, searchParams }, opti
   if (match.area === "missions") {
     return match.kind === "collection" ? missionList(searchParams, options) : missions + "/" + match.item + "/" + match.action;
   }
+  if (match.area === "collab") {
+    if (match.kind === "collection") return "/api/collab/topics" + search;
+    if (match.kind === "item") return "/api/collab/topics/" + match.item + search;
+    return "/api/collab/topics/" + match.item + "/" + match.action + (method === "GET" ? search : "");
+  }
   if (match.kind === "collection") return "/api/" + match.area + search;
   if (match.kind === "item") return "/api/" + match.area + "/" + match.item;
   return "/api/" + match.area + "/" + match.item + "/" + match.action;
@@ -161,6 +166,7 @@ export function workbenchProxy(config, options = {}) {
         throw new HttpError(400, "INVALID_ROLE", "请核对项目、职责和会话");
     }
     const missionWrite = req.method === "POST" && path.startsWith(missions + "/");
+    const collabRoute = url.pathname === root + "/collab" || url.pathname.startsWith(root + "/collab/");
     const stopping = missionWrite && path.endsWith("/halt");
     if (stopping && payload.length) {
       let input;
@@ -192,7 +198,8 @@ export function workbenchProxy(config, options = {}) {
           method: req.method, body: payload, signal, redirect: "error",
           headers: { ...connection.headers, "x-workbench-client": "mobile",
             ...(payload !== undefined && { "content-type": "application/json" }),
-            ...(missionWrite && { "x-pocket-mobile": "1" }) },
+            ...((missionWrite || collabRoute) && { "x-pocket-mobile": "1" }),
+            ...(collabRoute && routeContext.gatewayId && { "x-pocket-gateway-id": routeContext.gatewayId }) },
         });
         const parsed = await readWorkbenchResponse(response);
         if (!parsed) return invalidResponse(response.status);
@@ -253,6 +260,9 @@ export function workbenchProxy(config, options = {}) {
     const result = await call(path, connection);
     if (req.method !== "GET") invalidate();
     if (result.status < 400) {
+      if (collabRoute && req.method === "GET" && typeof options.enrichCollab === "function") {
+        result.body = await options.enrichCollab(result.body, routeContext);
+      }
       if (ledgerList && Array.isArray(result.body.items)) result.body.items = result.body.items.map(projects.projectRecord);
       for (const kind of ["issue", "idea"]) {
         const collection = root + "/" + kind + "s";

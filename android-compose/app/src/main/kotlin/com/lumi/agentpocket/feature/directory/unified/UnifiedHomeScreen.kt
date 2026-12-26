@@ -360,6 +360,18 @@ internal fun UnifiedHomeScreen(
                                                     )
                                                 }
                                             }
+                                            if (
+                                                engineeringHubEnabled &&
+                                                state.projectHub.collabAvailable &&
+                                                (state.projectHub.collabConflicts > 0 || state.projectHub.collabWaitingDirector > 0)
+                                            ) {
+                                                item(key = "collab_home_conflict_banner") {
+                                                    CollabHomeConflictBanner(
+                                                        summary = state.projectHub,
+                                                        onOpenCollab = { onOpenProjectHub(HubPage.Collab.tabIndex) },
+                                                    )
+                                                }
+                                            }
                                             if (hasUpdateBanner) {
                                                 item(key = "update") {
                                                     AppUpdateBanner(

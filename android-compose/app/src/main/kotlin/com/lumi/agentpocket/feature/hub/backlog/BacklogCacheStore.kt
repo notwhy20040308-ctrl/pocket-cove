@@ -173,6 +173,16 @@ internal class BacklogCacheStore(
             val cachedCursor = root.optString("swarmAlertCursor", "").trim()
                 .ifBlank { savedCursor() }
                 .ifBlank { null }
+            val cachedCollabSnapshot = if (root.has("collab_topics")) {
+                CollabParser.parseTopicsSnapshot(
+                    JSONObject().apply {
+                        put("items", root.optJSONArray("collab_topics") ?: JSONArray())
+                        root.optJSONObject("collab_counts")?.let { put("counts", it) }
+                    }
+                )
+            } else {
+                CollabTopicsSnapshot()
+            }
             BacklogModels.ProjectHubState(
                 issues = BacklogModels.parseIssues(root),
                 ideas = cachedIdeas,
@@ -184,7 +194,10 @@ internal class BacklogCacheStore(
                 pendingIdeaStatusUpdates = pendingIdeaStatusUpdates,
                 issueDraft = savedIssueDraft,
                 ideaDraft = savedIdeaDraft,
-                lastSyncedMs = root.optLong("lastSyncedMs", 0L)
+                lastSyncedMs = root.optLong("lastSyncedMs", 0L),
+                collabAvailable = root.optBoolean("collab_available", cachedCollabSnapshot.topics.isNotEmpty()),
+                collabTopics = cachedCollabSnapshot.topics,
+                collabCounts = cachedCollabSnapshot.counts,
             )
         }.getOrElse {
             BacklogModels.ProjectHubState(
@@ -214,6 +227,11 @@ internal class BacklogCacheStore(
                 }
                 if (hub.pendingIdeaStatusUpdates.isNotEmpty()) {
                     put("pending_idea_status_updates", BacklogModels.pendingIdeaStatusUpdatesToJson(hub.pendingIdeaStatusUpdates))
+                }
+                put("collab_available", hub.collabAvailable)
+                if (hub.collabTopics.isNotEmpty()) {
+                    put("collab_topics", JSONArray().apply { hub.collabTopics.forEach { put(CollabParser.topicSummaryToJson(it)) } })
+                    put("collab_counts", CollabParser.countsToJson(hub.collabCounts))
                 }
                 put("lastSyncedMs", hub.lastSyncedMs)
             }

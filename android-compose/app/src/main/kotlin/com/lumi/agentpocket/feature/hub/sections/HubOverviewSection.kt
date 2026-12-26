@@ -40,7 +40,8 @@ internal fun HubOverviewSection(
     ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition) -> Unit,
     openIssues: (String) -> Unit,
     openIdeas: (String) -> Unit,
-    openSwarm: () -> Unit
+    openSwarm: () -> Unit,
+    openCollab: (() -> Unit)? = null,
 ) {
     var workingOpen by rememberSaveable { mutableStateOf(true) }
     var waitingOpen by rememberSaveable { mutableStateOf(true) }
@@ -204,6 +205,46 @@ internal fun HubOverviewSection(
                         .weight(1f)
                         .fillMaxHeight(),
                     onClick = openSwarm
+                )
+            }
+            if (openCollab != null && (summary.collabAvailable || summary.collabActiveTopics > 0)) {
+                Spacer(Modifier.height(8.dp))
+                val collabHighlight = summary.collabConflicts > 0 || summary.collabWaitingDirector > 0
+                val collabDotColor = when {
+                    summary.collabConflicts > 0 -> skinTokens.colors.danger
+                    summary.collabWaitingDirector > 0 -> skinTokens.colors.warn
+                    summary.collabWaitingHandoff > 0 -> skinTokens.colors.accent
+                    else -> theme.colors.inkSecondary.copy(alpha = 0.45f)
+                }
+                val collabStatus = when {
+                    summary.collabConflicts > 0 -> stringResource(R.string.hub_collab_overview_conflict_fmt, summary.collabConflicts)
+                    summary.collabWaitingDirector > 0 -> stringResource(R.string.hub_collab_overview_director_fmt, summary.collabWaitingDirector)
+                    summary.collabWaitingHandoff > 0 -> stringResource(R.string.hub_collab_overview_waiting_fmt, summary.collabWaitingHandoff)
+                    else -> stringResource(R.string.hub_collab_overview_clear)
+                }
+                val collabValueColor = when {
+                    summary.collabConflicts > 0 -> skinTokens.colors.danger
+                    summary.collabActiveTopics > 0 -> theme.colors.inkPrimary
+                    else -> mutedCountColor
+                }
+                val collabStatusColor = when {
+                    summary.collabConflicts > 0 -> skinTokens.colors.danger
+                    summary.collabWaitingDirector > 0 -> skinTokens.colors.warn
+                    summary.collabWaitingHandoff > 0 -> theme.colors.accent
+                    else -> theme.colors.inkSecondary
+                }
+                HubDomainEntryCard(
+                    title = stringResource(R.string.hub_page_collab),
+                    count = summary.collabActiveTopics,
+                    statusLabel = collabStatus,
+                    dotColor = collabDotColor,
+                    valueColor = collabValueColor,
+                    statusColor = collabStatusColor,
+                    highlight = collabHighlight,
+                    night = night,
+                    theme = theme,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = openCollab,
                 )
             }
         }

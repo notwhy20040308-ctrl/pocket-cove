@@ -47,8 +47,11 @@ internal class BacklogRemoteClient(
         val ideas: Pair<List<BacklogModels.IdeaItem>?, Throwable?>,
         val batches: Pair<List<BacklogModels.BatchTrainItem>?, Throwable?>,
         val missions: MissionsFetchResult,
-        val coordinators: ProjectCoordinators
+        val coordinators: ProjectCoordinators,
+        val collab: CollabTopicsFetchResult = CollabTopicsFetchResult.Unsupported,
     )
+
+    val collab = CollabRemoteClient(appContext, store)
 
     private fun fetchMissionsSnapshot(): MissionsFetchResult {
         val savedCursor = cache.currentHub.swarmAlertCursor?.trim().orEmpty()
@@ -141,12 +144,16 @@ internal class BacklogRemoteClient(
                 ProjectCoordinators.Unavailable
             }
         }
+        val collabDeferred = async(Dispatchers.IO) {
+            collab.fetchTopics(includeSettled = true)
+        }
         RemoteFetchBundle(
             issues = issuesDeferred.await(),
             ideas = ideasDeferred.await(),
             batches = batchesDeferred.await(),
             missions = missionsDeferred.await(),
-            coordinators = coordinators.await()
+            coordinators = coordinators.await(),
+            collab = collabDeferred.await(),
         )
     }
 

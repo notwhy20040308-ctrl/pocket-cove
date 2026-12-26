@@ -118,13 +118,16 @@ internal fun BacklogModels.ProjectHubState.forDrawerProject(
 ): BacklogModels.ProjectHubState {
     val missions = missions.filter { projectKey(it.project) == project }
     val missionIds = missions.mapTo(hashSetOf()) { it.missionId }
+    val scopedTopics = collabTopics.filter { projectKey(it.project) == project }
     return copy(
         issues = issues.filter { projectKey(it.project) == project },
         ideas = ideas.filter { projectKey(it.project) == project },
         batches = batches.filter { projectKey(it.project) == project },
         missions = missions,
         missionSummary = null,
-        lastMissionReceipts = lastMissionReceipts.filterKeys { it in missionIds }
+        lastMissionReceipts = lastMissionReceipts.filterKeys { it in missionIds },
+        collabTopics = scopedTopics,
+        collabCounts = CollabParser.computeCounts(scopedTopics),
     )
 }
 

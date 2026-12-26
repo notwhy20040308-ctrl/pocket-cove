@@ -153,6 +153,7 @@ internal fun HubTopBar(
                     HubPage.Issues -> summary.openIssues
                     HubPage.Ideas -> summary.activeIdeas
                     HubPage.Swarm -> activeMissionMembers
+                    HubPage.Collab -> summary.collabActiveTopics
                     HubPage.Overview -> 0
                 }
                 val subTitle = when {
@@ -242,7 +243,7 @@ internal fun HubTopBar(
                 )
                 Spacer(Modifier.width(7.dp))
             }
-            HubPage.Swarm -> Unit
+            HubPage.Swarm, HubPage.Collab -> Unit
         }
 
         PocketSheetCloseButton(
@@ -398,7 +399,12 @@ internal fun ColumnScope.HubPageContent(
                         host.onIdeaFilterChange(filter)
                         host.onPushPage(HubPage.Ideas)
                     },
-                    openSwarm = { host.onPushPage(HubPage.Swarm) }
+                    openSwarm = { host.onPushPage(HubPage.Swarm) },
+                    openCollab = if (hub.collabAvailable || hub.collabTopics.isNotEmpty()) {
+                        { host.onPushPage(HubPage.Collab) }
+                    } else {
+                        null
+                    },
                 )
                 HubPage.Issues -> IssuesAndBatchesTab(
                     issues = hub.issues,
@@ -433,6 +439,19 @@ internal fun ColumnScope.HubPageContent(
                     onRequestSettle = host.requestSettle,
                     onRequestHalt = host.requestHalt,
                     onInspectAllMembers = { host.modals.inspectingMissionId = it.missionId }
+                )
+                HubPage.Collab -> CollabTab(
+                    topics = hub.collabTopics,
+                    collabOffline = hub.collabOffline,
+                    loading = hub.loading,
+                    filter = host.collabFilter,
+                    onFilterChange = host.onCollabFilterChange,
+                    showProjectBadge = showProjectBadge,
+                    night = night,
+                    theme = theme,
+                    onRefresh = actions.onRefresh,
+                    onInspectTopic = { host.modals.inspectingCollabTopicId = it.id },
+                    onJumpToAnchor = host.jumpToAnchor,
                 )
             }
         }

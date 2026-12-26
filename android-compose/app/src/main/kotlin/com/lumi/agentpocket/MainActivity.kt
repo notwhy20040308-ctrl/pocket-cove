@@ -186,6 +186,25 @@ private fun ProjectHubKeepAliveLeaf(
                 vm.openNestedChat(target, reading)
             } ?: vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_invalid_session_id, sid))
         },
+        onJumpToAnchor = { anchor ->
+            val sid = anchor.sessionId
+            vm.findOrBuildSessionItem(sid)?.let { target ->
+                val reading = if (vm.state.value.activeSession != null) {
+                    continuity.capture(); continuity.reading
+                } else null
+                vm.openNestedChat(target, reading)
+                anchor.messageRef?.takeIf { it.isNotBlank() }?.let { ref ->
+                    vm.showToast(latestLocalizedContext().getString(R.string.hub_collab_toast_anchor_hint, ref))
+                }
+            } ?: vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_invalid_session_id, sid))
+        },
+        onLoadCollabDetail = vm::loadCollabTopicDetail,
+        onResolveCollabConflict = vm::resolveCollabConflict,
+        onAcceptCollabHandoff = vm::acceptCollabHandoff,
+        onRejectCollabHandoff = vm::rejectCollabHandoff,
+        onSetCollabDecision = vm::setCollabDecision,
+        onWithdrawCollabDecision = vm::withdrawCollabDecision,
+        onPostCollabNote = vm::postCollabNote,
         onDismiss = { hubNav.projectHubTab = null }
     )
 }

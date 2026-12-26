@@ -31,7 +31,7 @@ export function projectRoutes(config, context = {}, hub, injectedProvider) {
     const enabled = hub.configured();
     return {
       provider: enabled ? "local-hub" : "local-workspace",
-      capabilities: { projects: enabled, issues: enabled, ideas: enabled, batches: enabled, missions: false },
+      capabilities: { projects: enabled, issues: enabled, ideas: enabled, batches: enabled, missions: false, collab: false },
     };
   };
   async function projectCatalogue(url) {

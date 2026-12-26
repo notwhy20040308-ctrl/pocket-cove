@@ -270,7 +270,7 @@ test("LocalWorkspaceProvider serves native missions and structured 501 for unsup
   const health = await healthRes.json();
   assert.deepEqual(health.workbench, {
     provider: "local-workspace",
-    capabilities: { projects: true, issues: false, ideas: false, batches: false, missions: true },
+    capabilities: { projects: true, issues: false, ideas: false, batches: false, missions: true, collab: false },
   });
 
   // 2. /api/workbench/projects returns local workspace + peer projects and workbench metadata.
@@ -462,7 +462,7 @@ test("gateway with apmConnectionFile activates ApmWorkbenchProvider, cuts boomer
   const health = await (await fetch(base + "/api/health?readonly=1", { headers })).json();
   assert.deepEqual(health.workbench, {
     provider: "apm",
-    capabilities: { projects: true, issues: true, ideas: true, batches: true, missions: true },
+    capabilities: { projects: true, issues: true, ideas: true, batches: true, missions: true, collab: true },
   });
   const catalogue = await (await fetch(base + "/api/workbench/projects?include_coordinators=1", { headers })).json();
   assert.deepEqual(catalogue.coordinators, { available: true, items: [

@@ -827,6 +827,51 @@ class AgentPocketViewModel private constructor(
         hubActions.settleMission(missionId, memberIds, archiveSession)
     }
     fun haltMission(missionId: String, memberIds: List<String>, mode: String = "pause", reason: String = "手机端操作急停") = hubActions.haltMission(missionId, memberIds, mode, reason)
+    fun loadCollabTopicDetail(topicId: String, onResult: (CollabTopicDetail?, String?) -> Unit) =
+        backlog.loadCollabTopicDetail(topicId, onResult)
+    fun resolveCollabConflict(
+        topicId: String,
+        scopeKey: String,
+        expectedHeadEntryId: String,
+        expectedCandidateIds: List<String>,
+        winningEntryId: String?,
+        summary: String,
+        onDone: (Boolean) -> Unit = {},
+    ) = backlog.resolveCollabConflict(topicId, scopeKey, expectedHeadEntryId, expectedCandidateIds, winningEntryId, summary, onDone)
+    fun acceptCollabHandoff(
+        topicId: String,
+        handoffId: String,
+        handoffVersion: Int,
+        summary: String = "",
+        onDone: (Boolean) -> Unit = {},
+    ) = backlog.acceptCollabHandoff(topicId, handoffId, handoffVersion, summary, onDone)
+    fun rejectCollabHandoff(
+        topicId: String,
+        handoffId: String,
+        handoffVersion: Int,
+        reason: String,
+        nextStep: String,
+        onDone: (Boolean) -> Unit = {},
+    ) = backlog.rejectCollabHandoff(topicId, handoffId, handoffVersion, reason, nextStep, onDone)
+    fun setCollabDecision(
+        topicId: String,
+        scopeKey: String,
+        summary: String,
+        baseEntryId: String? = null,
+        onDone: (Boolean) -> Unit = {},
+    ) = backlog.setCollabDecision(topicId, scopeKey, summary, baseEntryId, onDone)
+    fun withdrawCollabDecision(
+        topicId: String,
+        scopeKey: String,
+        baseEntryId: String,
+        reason: String = "",
+        onDone: (Boolean) -> Unit = {},
+    ) = backlog.withdrawCollabDecision(topicId, scopeKey, baseEntryId, reason, onDone)
+    fun postCollabNote(
+        topicId: String,
+        summary: String,
+        onDone: (Boolean) -> Unit = {},
+    ) = backlog.postCollabNote(topicId, summary, onDone)
     private fun handleOfflineDemoSlashExecute(intent: SlashIntent) = demo.handleOfflineDemoSlashExecute(intent)
 
     // ---- Custom XML Tag Rules ----

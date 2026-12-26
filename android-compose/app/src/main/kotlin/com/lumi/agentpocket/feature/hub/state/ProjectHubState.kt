@@ -16,13 +16,15 @@ internal enum class HubPage(val tabIndex: Int, @StringRes val labelRes: Int) {
     Overview(0, R.string.hub_page_overview),
     Issues(1, R.string.hub_page_issues),
     Ideas(2, R.string.hub_page_ideas),
-    Swarm(3, R.string.hub_page_swarm);
+    Swarm(3, R.string.hub_page_swarm),
+    Collab(4, R.string.hub_page_collab);
 
     companion object {
-        fun fromTabIndex(index: Int): HubPage = when (index.coerceIn(0, 3)) {
+        fun fromTabIndex(index: Int): HubPage = when (index.coerceIn(0, 4)) {
             1 -> Issues
             2 -> Ideas
             3 -> Swarm
+            4 -> Collab
             else -> Overview
         }
     }
@@ -40,6 +42,7 @@ internal data class HubVisitSnapshot(
     val ideaFilter: String = "active",
     val openedIdeas: List<String> = emptyList(),
     val selectedProject: String? = null,
+    val collabFilter: String = "waiting",
 )
 
 /**
@@ -139,6 +142,14 @@ internal data class HubSheetActions(
     val onSettleMission: (missionId: String, memberIds: List<String>?, archiveSession: Boolean) -> Unit,
     val onHaltMission: (missionId: String, memberIds: List<String>) -> Unit,
     val onJumpToSession: (String) -> Unit,
+    val onJumpToAnchor: (CollabJumpTarget) -> Unit = { onJumpToSession(it.sessionId) },
+    val onLoadCollabDetail: (String, (CollabTopicDetail?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
+    val onResolveCollabConflict: (String, String, String, List<String>, String?, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, _, cb -> cb(false) },
+    val onAcceptCollabHandoff: (String, String, Int, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    val onRejectCollabHandoff: (String, String, Int, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false) },
+    val onSetCollabDecision: (String, String, String, String?, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    val onWithdrawCollabDecision: (String, String, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false) },
+    val onPostCollabNote: (String, String, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
     val onDismiss: () -> Unit,
 )
 
@@ -175,6 +186,7 @@ internal class HubModalState(
     var pendingSettle by mutableStateOf<PendingSettleRequest?>(null)
     var pendingHalt by mutableStateOf<PendingHaltRequest?>(null)
     var inspectingMissionId by mutableStateOf<String?>(null)
+    var inspectingCollabTopicId by mutableStateOf<String?>(null)
     var previewAttachment by mutableStateOf<SharedAttachment?>(null)
     var coordinatorBindings by mutableStateOf(initialBindings)
     var coordinatorPickerProject by mutableStateOf<String?>(null)
@@ -187,6 +199,7 @@ internal class HubHostSession(
     val navStack: HubBackStack,
     val issueFilter: String,
     val ideaFilter: String,
+    val collabFilter: String,
     val openedIdeas: List<String>,
     val selectedProject: String?,
     val selectedProjectLabel: String?,
@@ -200,6 +213,7 @@ internal class HubHostSession(
     val onRecordProjectOperation: (String) -> Unit,
     val onIssueFilterChange: (String) -> Unit,
     val onIdeaFilterChange: (String) -> Unit,
+    val onCollabFilterChange: (String) -> Unit,
     val onOpenedIdeasChange: (List<String>) -> Unit,
     val onPushPage: (HubPage) -> Unit,
     val onHeaderBackClick: () -> Unit,
@@ -209,6 +223,7 @@ internal class HubHostSession(
     val requestSettle: (BacklogModels.MissionItem, List<String>?) -> Unit,
     val requestHalt: (BacklogModels.MissionItem, BacklogModels.MissionMemberItem) -> Unit,
     val jumpToSession: (String) -> Unit,
+    val jumpToAnchor: (CollabJumpTarget) -> Unit,
 ) {
     val currentPage: HubPage get() = navStack.current
     val canInterceptBack: Boolean get() = navStack.canPop
@@ -241,6 +256,7 @@ internal fun rememberHubHostSession(
     var navStack by rememberSaveable(stateSaver = HubBackStack.Saver) { mutableStateOf(initialSnapshot.navStack) }
     var issueFilter by rememberSaveable { mutableStateOf(initialSnapshot.issueFilter) }
     var ideaFilter by rememberSaveable { mutableStateOf(initialSnapshot.ideaFilter) }
+    var collabFilter by rememberSaveable { mutableStateOf(initialSnapshot.collabFilter) }
     var openedIdeas by rememberSaveable { mutableStateOf(initialSnapshot.openedIdeas) }
     val roleProject = rememberSaveable(store.hostId, hubKey) { mutableStateOf<String?>(null) }
     val modals = remember(store, hubKey) { HubModalState(ProjectCoordinatorStore.readAll(store), roleProject) }
@@ -252,6 +268,7 @@ internal fun rememberHubHostSession(
                 navStack = restored.navStack
                 issueFilter = restored.issueFilter
                 ideaFilter = restored.ideaFilter
+                collabFilter = restored.collabFilter
                 openedIdeas = restored.openedIdeas
                 modals.showCreateMenu = false
                 modals.coordinatorBindings = ProjectCoordinatorStore.readAll(store)
@@ -259,11 +276,11 @@ internal fun rememberHubHostSession(
                 modals.showCreateMenu = false
             }
         }
-        LaunchedEffect(visible, hubKey, navStack, issueFilter, ideaFilter, openedIdeas, selectedProject) {
+        LaunchedEffect(visible, hubKey, navStack, issueFilter, ideaFilter, collabFilter, openedIdeas, selectedProject) {
             if (visible && hubKey.isNotBlank()) {
                 visitStore.record(
                     hubKey,
-                    HubVisitSnapshot(navStack, issueFilter, ideaFilter, openedIdeas, selectedProject)
+                    HubVisitSnapshot(navStack, issueFilter, ideaFilter, openedIdeas, selectedProject, collabFilter)
                 )
             }
         }
@@ -355,11 +372,16 @@ internal fun rememberHubHostSession(
         actions.onDismiss()
         actions.onJumpToSession(sid)
     }
+    val jumpToAnchor: (CollabJumpTarget) -> Unit = { target ->
+        actions.onDismiss()
+        actions.onJumpToAnchor(target)
+    }
 
     return HubHostSession(
         navStack = navStack,
         issueFilter = issueFilter,
         ideaFilter = ideaFilter,
+        collabFilter = collabFilter,
         openedIdeas = openedIdeas,
         selectedProject = selectedProject,
         selectedProjectLabel = selectedProjectLabel,
@@ -373,6 +395,7 @@ internal fun rememberHubHostSession(
         onRecordProjectOperation = onRecordProjectOperation,
         onIssueFilterChange = { issueFilter = it },
         onIdeaFilterChange = { ideaFilter = it },
+        onCollabFilterChange = { collabFilter = it },
         onOpenedIdeasChange = { openedIdeas = it },
         onPushPage = { navStack = navStack.push(it) },
         onHeaderBackClick = { navStack = navStack.goToOverview() },
@@ -381,6 +404,7 @@ internal fun rememberHubHostSession(
         requestIdeaHandoff = requestIdeaHandoff,
         requestSettle = requestSettle,
         requestHalt = requestHalt,
-        jumpToSession = jumpToSession
+        jumpToSession = jumpToSession,
+        jumpToAnchor = jumpToAnchor,
     )
 }

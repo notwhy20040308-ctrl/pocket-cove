@@ -53,6 +53,13 @@ internal object BacklogHubProjections {
 
     fun summary(hub: ProjectHubState): ProjectHubSummary = with(hub) {
         val ms = effectiveMissionSummary()
+        val effectiveCollabCounts = if (collabTopics.isNotEmpty()) {
+            CollabParser.computeCounts(collabTopics)
+        } else {
+            collabCounts
+        }
+        val topAttention = CollabParser.filterAndSortTopics(collabTopics, "all")
+            .firstOrNull { it.effectiveHasConflict || it.waitingDirector }
         ProjectHubSummary(
             openIssues = issues.count { it.isActiveWork() },
             p0Issues = issues.count { it.isActiveWork() && it.severity.equals("p0", ignoreCase = true) },
@@ -63,7 +70,14 @@ internal object BacklogHubProjections {
             workingMembers = ms.workingMembers,
             standbyMembers = ms.standbyMembers,
             attentionMembers = ms.attentionMembers,
-            endedMissions = ms.endedMissions
+            endedMissions = ms.endedMissions,
+            collabAvailable = collabAvailable,
+            collabActiveTopics = effectiveCollabCounts.active,
+            collabConflicts = effectiveCollabCounts.conflicts,
+            collabWaitingDirector = effectiveCollabCounts.waitingDirector,
+            collabWaitingHandoff = effectiveCollabCounts.waitingHandoff,
+            collabTopAttentionTitle = topAttention?.title.orEmpty(),
+            collabTopAttentionProject = topAttention?.project.orEmpty()
         )
     }
 }

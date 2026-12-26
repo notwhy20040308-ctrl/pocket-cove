@@ -174,6 +174,11 @@ internal object HubProjectScopeStore {
             val key = resolveCanonicalKey(mission.project, coordinators, projectNames) ?: return@forEach
             totalBacklogCounts[key] = (totalBacklogCounts[key] ?: 0) + 1
         }
+        rawHub.collabTopics.forEach { topic ->
+            register(topic.project)
+            val key = resolveCanonicalKey(topic.project, coordinators, projectNames) ?: return@forEach
+            totalBacklogCounts[key] = (totalBacklogCounts[key] ?: 0) + 1
+        }
 
         // 3. Gateway workspace directory projects (/api/workbench/projects).
         projects.forEach { group ->
