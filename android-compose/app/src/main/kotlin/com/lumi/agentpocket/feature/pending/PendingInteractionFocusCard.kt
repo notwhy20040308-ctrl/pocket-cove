@@ -60,7 +60,7 @@ internal fun PendingInteractionFocusCard(
     val hasDetail = card.approval != null || card.question != null
     val spec = remember(paper, night, palette) { resolvePendingInteractionSurfaceSpec(paper, night, palette) }
     val status = remember(state, card) { resolvePendingCardStatus(state, card) }
-    val draft = state.data.drafts[card.interactionId]?.takeIf { it.revision == card.revision }
+    val draft = state.activeDraft(card)
     val headerAccent = when {
         status.isError -> spec.danger
         card.kind == "approval" -> spec.sealAccent
@@ -133,7 +133,7 @@ internal fun PendingInteractionFocusCard(
             }
 
             if (card.kind == "question") {
-                var menu by remember(card.interactionId, card.revision) { mutableStateOf(false) }
+                var menu by remember(card.interactionId) { mutableStateOf(false) }
                 val ref = state.ref(card)
                 Box {
                     PendingChip(spec, enabled = state.ready && card.interactionId !in state.data.operations,
@@ -251,6 +251,9 @@ private fun PendingCardStatusFooter(
     status: PendingCardStatusModel,
     spec: PendingInteractionSurfaceSpec
 ) {
+    if (status.phase == PendingCardPhase.SUBMITTING && !status.canCheckReceipt && !status.isWarning && !status.isError) {
+        return
+    }
     val line = status.statusLineRes?.let { res ->
         if (status.statusLineArg != null) stringResource(res, status.statusLineArg) else stringResource(res)
     } ?: status.statusLine ?: return

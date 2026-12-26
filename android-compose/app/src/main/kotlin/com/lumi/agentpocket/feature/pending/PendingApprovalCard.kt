@@ -45,8 +45,11 @@ internal fun PendingApprovalCardBody(
     status: PendingCardStatusModel,
     spec: PendingInteractionSurfaceSpec
 ) {
-    val presentation = remember(card, draft) { buildPendingApprovalPresentation(card, draft) } ?: return
-    var detailExpanded by remember(card.interactionId, card.revision) { mutableStateOf(false) }
+    val activeOpRevision = state.data.operations[card.interactionId]?.revision
+    val presentation = remember(card, draft, activeOpRevision) {
+        buildPendingApprovalPresentation(card, draft, activeOpRevision)
+    } ?: return
+    var detailExpanded by remember(card.interactionId) { mutableStateOf(false) }
     val bodyScroll = rememberScrollState()
 
     Column(
@@ -189,8 +192,8 @@ internal fun PendingApprovalCardBody(
         val selectedLabel = presentation.decisions.firstOrNull { it.selected }?.label
         Text(
             text = when {
-                status.phase == PendingCardPhase.SUBMITTING -> stringResource(R.string.chat_pending_submitting_short)
                 selectedLabel != null -> stringResource(R.string.chat_pending_selected_fmt, selectedLabel)
+                status.phase == PendingCardPhase.SUBMITTING -> stringResource(R.string.chat_pending_submitting_short)
                 else -> stringResource(R.string.chat_pending_select_action_first)
             },
             fontSize = 11.5.sp,
@@ -199,9 +202,14 @@ internal fun PendingApprovalCardBody(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+        val confirmButtonLabel = when {
+            status.isReconciling -> stringResource(R.string.chat_pending_confirming_short)
+            status.phase == PendingCardPhase.SUBMITTING -> stringResource(R.string.chat_pending_submitting_short)
+            else -> stringResource(presentation.confirmButtonLabelRes)
+        }
         PendingPrimaryButton(
             spec = spec,
-            label = stringResource(presentation.confirmButtonLabelRes),
+            label = confirmButtonLabel,
             enabled = status.canSubmit,
             danger = presentation.confirmIsDanger,
             busy = status.phase == PendingCardPhase.SUBMITTING,

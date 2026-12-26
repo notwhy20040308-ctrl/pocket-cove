@@ -163,6 +163,12 @@ data class PendingInteractionsState(
 ) {
     fun items(sessionId: String? = null) = data.cards.values.filter { sessionId == null || it.sessionId == sessionId }
     fun ref(card: PendingInteraction) = PendingCardRef(scopeId, card.interactionId, card.revision)
+    fun activeDraft(card: PendingInteraction): PendingDraft? {
+        val id = card.interactionId
+        val draft = data.drafts[id] ?: return null
+        val op = data.operations[id]
+        return draft.takeIf { it.revision == card.revision || (op != null && it.revision == op.revision) }
+    }
     fun writable(card: PendingInteraction) = ready && data.cards[card.interactionId] == card &&
         access[card.platform to card.kind]?.let { it.observe && it.answer } == true &&
         card.canAnswer && card.state == "pending" && card.availability == "available" && card.detailSupported

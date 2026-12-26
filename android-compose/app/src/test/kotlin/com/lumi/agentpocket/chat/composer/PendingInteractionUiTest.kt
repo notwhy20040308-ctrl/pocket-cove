@@ -296,8 +296,28 @@ class PendingInteractionUiTest {
         )
         val reconcilingStatus = resolvePendingCardStatus(reconcilingState, card)
         assertEquals(PendingCardPhase.SUBMITTING, reconcilingStatus.phase)
+        assertTrue(reconcilingStatus.isReconciling)
         assertEquals("op_123", reconcilingStatus.operationId)
         assertTrue(reconcilingStatus.canCheckReceipt)
+
+        // Stale revision bump during active operation must NOT trigger a bogus "content updated" notice
+        // and must keep the submitted approval decision visibly selected.
+        val staleCard = card.copy(revision = card.revision + 1, availability = "stale", canAnswer = false)
+        assertNull(
+            detectSettledPendingInteractionNotice(
+                card,
+                listOf(staleCard),
+                mapOf(card.interactionId to PendingOutcome("RECONCILING", "op_123")),
+                mapOf(card.interactionId to reconcilingOp)
+            )
+        )
+        val preservedApproval = buildPendingApprovalPresentation(
+            staleCard,
+            PendingDraft(revision = card.revision, decision = "allow_once"),
+            activeOperationRevision = reconcilingOp.revision
+        )!!
+        assertEquals("allow_once", preservedApproval.selectedDecisionId)
+        assertTrue(preservedApproval.decisions.first { it.id == "allow_once" }.selected)
 
         // Authoritative missing receipt -> retryable failure
         val retryState = readyState(

@@ -30,7 +30,7 @@ export function asyncPending({ data, sessionKey, canWrite, submit }) {
     lastDbStamp = stamp;
     return cachedLatestIds;
   }
-  async function threadRows(threadId, known) {
+  async function threadRows(threadId, known, { skipWriteCheck = false } = {}) {
     const row = data.read().prepare("SELECT archived,rollout_path FROM threads WHERE id=?").get(threadId);
     if (row?.archived) return known.map(binding => ({ key: bindingKey(binding), binding, closed: true, terminalReason: "session_archived" }));
     if (!row?.rollout_path) return [];
@@ -89,15 +89,15 @@ export function asyncPending({ data, sessionKey, canWrite, submit }) {
       }
     }
     const open = [...items.values()].filter(r => !r.closed);
-    if (open.length) {
+    if (open.length && !skipWriteCheck) {
       const writable = await canWrite(threadId);
       for (const r of open) Object.assign(r.item, { canAnswer: writable, availability: "available" });
     }
     return [...items.values()];
   }
-  async function readPending(binding) {
+  async function readPending(binding, options) {
     if (binding.sessionId !== sessionKey(binding.threadId)) return;
-    return (await threadRows(binding.threadId, [binding])).find(r =>
+    return (await threadRows(binding.threadId, [binding], { skipWriteCheck: options?.checkClosedOnly === true })).find(r =>
       r.binding.itemId === binding.itemId && r.binding.turnId === binding.turnId);
   }
   return {

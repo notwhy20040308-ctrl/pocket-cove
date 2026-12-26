@@ -330,6 +330,7 @@
     <string name="chat_pending_submit_answer">提交回答</string>
     <string name="chat_pending_submitting_answer">正在提交…</string>
     <string name="chat_pending_submitting_short">提交中…</string>
+    <string name="chat_pending_confirming_short">等待确认</string>
     <string name="chat_pending_tap_to_expand">点击展开查看待办详情</string>
     <string name="chat_pending_unnamed_file">未命名文件</string>
     <string name="chat_pending_unreviewable_changes_warn">包含移动端无法预览的变更内容，请谨慎确认或在桌面端核对。</string>

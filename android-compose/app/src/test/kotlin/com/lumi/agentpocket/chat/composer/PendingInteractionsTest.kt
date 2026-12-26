@@ -511,4 +511,94 @@ class PendingInteractionsTest {
         } finally { first.pause(); second.pause(); owner.cancel() }
         Unit
     }
+
+    @Test fun staleRevisionBumpDuringInFlightSubmitPreservesDraftAndResolvedSseClearsOperation() {
+        val ep = Endpoint(card())
+        val cache = Cache()
+        val m = machine(cache, ep)
+        val ref = fill(m, ep.card, "提交保留")
+        m.submit(ref)
+        val op = m.state.data.operations.getValue(ref.interactionId)
+        assertEquals("RECONCILING", m.state.outcomes[ref.interactionId]?.code)
+
+        // Gateway marks card stale at rev+1 while op is reconciling -> user draft must stay intact.
+        val staleCard = ep.card.copy(revision = ep.card.revision + 1, availability = "stale", canAnswer = false)
+        ep.details[ref.interactionId] = staleCard
+        assertTrue(
+            m.event(
+                "pending_interaction.upsert",
+                "feed:11",
+                JSONObject().put("feedId", "feed").put("schemaVersion", 1).put("seq", 11)
+                    .put("interactionId", ref.interactionId).put("revision", staleCard.revision)
+            )
+        )
+        val activeDraft = m.state.activeDraft(m.state.items().single())
+        assertNotNull(activeDraft)
+        assertEquals(listOf("a"), activeDraft!!.fields.getValue("format").optionIds)
+        assertEquals("提交保留", activeDraft.fields.getValue("format").customText)
+
+        // Gateway resolves card via SSE -> card AND operation clear immediately with ANSWERED outcome.
+        assertTrue(
+            m.event(
+                "pending_interaction.resolved",
+                "feed:12",
+                JSONObject().put("feedId", "feed").put("schemaVersion", 1).put("seq", 12)
+                    .put("interactionId", ref.interactionId).put("revision", staleCard.revision + 1)
+                    .put("state", "answered")
+            )
+        )
+        assertTrue(m.state.items().isEmpty())
+        assertTrue(m.state.data.operations.isEmpty())
+        assertEquals("ANSWERED", m.state.outcomes[ref.interactionId]?.code)
+        assertEquals(op.operationId, m.state.outcomes[ref.interactionId]?.operationId)
+        assertEquals("answered", m.state.outcomes[ref.interactionId]?.terminalState)
+    }
+
+    @Test fun draftEditsApplySynchronouslyWithoutDiskWriteAndPersistAtomicallyBeforeSubmit() = runBlocking {
+        val ep = Endpoint(card())
+        val storeWrites = AtomicInteger()
+        val cache = object : PendingCache {
+            val inner = Cache()
+            override fun restore(scopeId: String) = inner.restore(scopeId)
+            override fun store(scopeId: String, data: PendingProjection) {
+                storeWrites.incrementAndGet()
+                inner.store(scopeId, data)
+            }
+        }
+        val owner = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = PendingInteractionsController(owner, cache, { ep }, { "" }, {})
+        try {
+            withTimeout(8000) {
+                controller.resume()
+                controller.state.first { it.ready }
+                controller.openDetail(ep.card.interactionId).join()
+                val writesBeforeEdit = storeWrites.get()
+                val ref = controller.state.value.ref(controller.state.value.items().single())
+
+                // Atomic compound updates reflect immediately on caller thread without blocking on disk store.
+                controller.updateQuestionText(ref, "format", "草稿内容", clearOptions = false)
+                assertEquals("草稿内容", controller.state.value.data.drafts[ref.interactionId]?.fields?.get("format")?.customText)
+                controller.selectQuestionOptions(ref, "format", listOf("b"), clearCustomText = true)
+                val field = controller.state.value.data.drafts[ref.interactionId]?.fields?.get("format")
+                assertEquals(listOf("b"), field?.optionIds)
+                assertEquals("", field?.customText)
+                assertEquals(writesBeforeEdit, storeWrites.get())
+
+                // submit() persists the updated draft + operation envelope before calling endpoint.answer().
+                ep.send = { id, body ->
+                    val saved = cache.restore(ep.scopeId)
+                    assertEquals(body, saved.operations.getValue(id).body)
+                    assertEquals(listOf("b"), saved.drafts.getValue(id).fields.getValue("format").optionIds)
+                    completed(JSONObject(body).getString("operationId"), ep.card)
+                }
+                controller.submit(ref).join()
+                assertEquals(1, ep.posts.size)
+                assertTrue(controller.state.value.items().isEmpty())
+            }
+        } finally {
+            controller.pause()
+            owner.cancel()
+        }
+        Unit
+    }
 }

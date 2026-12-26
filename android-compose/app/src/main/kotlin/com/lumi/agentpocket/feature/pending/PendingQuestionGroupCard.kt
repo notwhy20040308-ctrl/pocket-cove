@@ -49,7 +49,7 @@ internal fun PendingQuestionGroupCardBody(
     val questions = card.question?.items.orEmpty()
     if (questions.isEmpty()) return
     val liveColor = LocalUiSkinTokens.current.colors.live
-    var activeIdx by remember(card.interactionId, card.revision) { mutableIntStateOf(0) }
+    var activeIdx by remember(card.interactionId) { mutableIntStateOf(0) }
     val safeIdx = activeIdx.coerceIn(0, questions.lastIndex)
     val question = questions[safeIdx]
     val field = draft?.fields?.get(question.id) ?: PendingField()
@@ -59,9 +59,9 @@ internal fun PendingQuestionGroupCardBody(
     }
 
     // Smooth zero-lag local text buffer synchronized with data-layer draft
-    var localText by remember(card.interactionId, card.revision, question.id) { mutableStateOf(field.customText) }
-    var lastDispatchedText by remember(card.interactionId, card.revision, question.id) { mutableStateOf(field.customText) }
-    var inputFocused by remember(card.interactionId, card.revision, question.id) { mutableStateOf(false) }
+    var localText by remember(card.interactionId, question.id) { mutableStateOf(field.customText) }
+    var lastDispatchedText by remember(card.interactionId, question.id) { mutableStateOf(field.customText) }
+    var inputFocused by remember(card.interactionId, question.id) { mutableStateOf(false) }
 
     LaunchedEffect(field.customText) {
         if (field.customText != lastDispatchedText) {
@@ -203,13 +203,16 @@ internal fun PendingQuestionGroupCardBody(
                         onClick = {
                             if (!status.canEdit || field.skipped) return@PendingOptionRowSurface
                             val plan = computeOptionTogglePlan(question, field, option.id) ?: return@PendingOptionRowSurface
-                            val ref = state.ref(card)
-                            controller.setOptions(ref, question.id, plan.nextOptionIds)
                             if (plan.clearCustomText) {
                                 localText = ""
                                 lastDispatchedText = ""
-                                controller.setCustomText(ref, question.id, "")
                             }
+                            controller.selectQuestionOptions(
+                                ref = state.ref(card),
+                                questionId = question.id,
+                                optionIds = plan.nextOptionIds,
+                                clearCustomText = plan.clearCustomText
+                            )
                         }
                     ) {
                         if (question.mode == "multi") {
@@ -285,11 +288,12 @@ internal fun PendingQuestionGroupCardBody(
                                 val plan = computeCustomTextEditPlan(question, field, next)
                                 localText = plan.nextText
                                 lastDispatchedText = plan.nextText
-                                val ref = state.ref(card)
-                                controller.setCustomText(ref, question.id, plan.nextText)
-                                if (plan.clearOptions) {
-                                    controller.setOptions(ref, question.id, emptyList())
-                                }
+                                controller.updateQuestionText(
+                                    ref = state.ref(card),
+                                    questionId = question.id,
+                                    customText = plan.nextText,
+                                    clearOptions = plan.clearOptions
+                                )
                             },
                             enabled = status.canEdit && !field.skipped,
                             textStyle = TextStyle(
@@ -344,7 +348,6 @@ internal fun PendingQuestionGroupCardBody(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val localizedSummary = when {
-            status.phase == PendingCardPhase.SUBMITTING -> stringResource(R.string.chat_pending_submitting_answer)
             groupSummary.activeQuestionSummaryRes != null -> {
                 if (groupSummary.activeQuestionSummaryArgs.isEmpty()) {
                     stringResource(groupSummary.activeQuestionSummaryRes)
@@ -362,7 +365,7 @@ internal fun PendingQuestionGroupCardBody(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        if (questions.size > 1 && safeIdx < questions.lastIndex && !status.canSubmit) {
+        if (status.phase == PendingCardPhase.INTERACTIVE && questions.size > 1 && safeIdx < questions.lastIndex && !status.canSubmit) {
             PendingChip(
                 spec = spec,
                 selected = false,
@@ -380,9 +383,14 @@ internal fun PendingQuestionGroupCardBody(
                 )
             }
         }
+        val submitButtonLabel = when {
+            status.isReconciling -> stringResource(R.string.chat_pending_confirming_short)
+            status.phase == PendingCardPhase.SUBMITTING -> stringResource(R.string.chat_pending_submitting_short)
+            else -> stringResource(R.string.chat_pending_submit_answer)
+        }
         PendingPrimaryButton(
             spec = spec,
-            label = stringResource(R.string.chat_pending_submit_answer),
+            label = submitButtonLabel,
             enabled = status.canSubmit,
             danger = false,
             busy = status.phase == PendingCardPhase.SUBMITTING,

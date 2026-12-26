@@ -2,21 +2,25 @@ package com.lumi.agentpocket
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** Global pending feed. UI actions carry the displayed scope/revision; receipt actions carry the original operation ID. */
@@ -31,11 +35,13 @@ class PendingInteractionsController internal constructor(
     private val mutable = MutableStateFlow(PendingInteractionsState())
     val state: StateFlow<PendingInteractionsState> = mutable.asStateFlow()
     private val serial = Mutex()
+    private val receiptWake = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     @Volatile private var generation = 0L
     @Volatile private var active = false
     @Volatile private var offlineDemoMode = false
     @Volatile private var handle: PocketStreamClient.StreamHandle? = null
     private var job: Job? = null
+    private var draftPersistJob: Job? = null
     @Volatile private var machine = newMachine()
 
     private fun newMachine(customCache: PendingCache = cache): PendingInteractionsMachine {
@@ -89,7 +95,12 @@ class PendingInteractionsController internal constructor(
         active = false
         handle?.close()
         job?.cancel()
+        draftPersistJob?.cancel()
+        val engine = machine
         if (!offlineDemoMode) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { engine.flushPersist() }
+            }
             mutable.value = mutable.value.copy(ready = false)
         }
     }
@@ -153,17 +164,29 @@ class PendingInteractionsController internal constructor(
             handle = stream
         }
         val receipts = launch {
-            while (isActive) {
+            var intervalMs = 600L
+            while (isActive && version == generation) {
+                if (engine.state.data.operations.none { !it.value.conflict }) {
+                    intervalMs = 600L
+                    receiptWake.first()
+                    continue
+                }
                 serial.withLock {
                     for ((id, op) in engine.state.data.operations) {
                         if (!isActive || version != generation) return@launch
+                        if (op.conflict) continue
                         try {
                             engine.readReceipt(id, op.operationId)
                         } catch (cancel: CancellationException) { throw cancel }
                         catch (e: Exception) { stream.close(); return@launch }
                     }
                 }
-                delay(5000)
+                if (engine.state.data.operations.none { !it.value.conflict }) {
+                    intervalMs = 600L
+                    continue
+                }
+                withTimeoutOrNull(intervalMs) { receiptWake.first() }
+                intervalMs = (intervalMs + 400L).coerceAtMost(2500L)
             }
         }
         try {
@@ -206,30 +229,88 @@ class PendingInteractionsController internal constructor(
         }
     }
 
+    private fun scheduleDraftPersist(engine: PendingInteractionsMachine) {
+        if (offlineDemoMode) return
+        synchronized(this) {
+            draftPersistJob?.cancel()
+            draftPersistJob = scope.launch(Dispatchers.IO) {
+                delay(250L)
+                if (machine === engine && !offlineDemoMode) {
+                    runCatching { engine.flushPersist() }
+                }
+            }
+        }
+    }
+
+    private fun editDraft(scopeId: String, operation: (PendingInteractionsMachine) -> Unit): Job {
+        val engine = machine
+        if (scopeId == engine.state.scopeId) {
+            operation(engine)
+            scheduleDraftPersist(engine)
+        }
+        return CompletableDeferred(Unit)
+    }
+
     fun openDetail(id: String, scopeId: String = state.value.scopeId) = action(scopeId) { it.detail(id) }
-    fun selectDecision(ref: PendingCardRef, decisionId: String) = action(ref.scopeId, saveDraft = true) { engine ->
-        engine.edit(ref) { card, draft -> draft.copy(decision = decisionId).takeIf { card.decisions.any { it.id == decisionId } } }
+    fun selectDecision(ref: PendingCardRef, decisionId: String) = editDraft(ref.scopeId) { engine ->
+        engine.edit(ref, persistNow = false) { card, draft ->
+            draft.copy(decision = decisionId).takeIf { card.decisions.any { it.id == decisionId } }
+        }
     }
     private fun editField(ref: PendingCardRef, questionId: String, edit: (PendingField) -> PendingField) =
-        action(ref.scopeId, saveDraft = true) { engine ->
-            engine.edit(ref) { card, draft ->
+        editDraft(ref.scopeId) { engine ->
+            engine.edit(ref, persistNow = false) { card, draft ->
                 if (card.question?.items?.any { it.id == questionId && !it.sensitive } != true) null
                 else draft.copy(fields = draft.fields + (questionId to edit(draft.fields[questionId] ?: PendingField())))
             }
         }
-    fun setOptions(ref: PendingCardRef, questionId: String, optionIds: List<String>): Job {
+    fun selectQuestionOptions(
+        ref: PendingCardRef,
+        questionId: String,
+        optionIds: List<String>,
+        clearCustomText: Boolean = false
+    ): Job {
         val selected = optionIds.toList()
-        return editField(ref, questionId) { it.copy(optionIds = selected, skipped = false) }
+        return editField(ref, questionId) {
+            it.copy(
+                optionIds = selected,
+                customText = if (clearCustomText) "" else it.customText,
+                skipped = false
+            )
+        }
     }
-    fun setCustomText(ref: PendingCardRef, questionId: String, customText: String) =
-        editField(ref, questionId) { it.copy(customText = customText, skipped = false) }
+    fun updateQuestionText(
+        ref: PendingCardRef,
+        questionId: String,
+        customText: String,
+        clearOptions: Boolean = false
+    ): Job = editField(ref, questionId) {
+        it.copy(
+            optionIds = if (clearOptions) emptyList() else it.optionIds,
+            customText = customText,
+            skipped = false
+        )
+    }
+    fun setOptions(ref: PendingCardRef, questionId: String, optionIds: List<String>): Job =
+        selectQuestionOptions(ref, questionId, optionIds)
+    fun setCustomText(ref: PendingCardRef, questionId: String, customText: String): Job =
+        updateQuestionText(ref, questionId, customText)
     fun setSkipped(ref: PendingCardRef, questionId: String, skipped: Boolean) =
         editField(ref, questionId) { if (skipped) PendingField(skipped = true) else it.copy(skipped = false) }
 
     fun reopenAfterConflict(ref: PendingCardRef, operationId: String) = action(ref.scopeId) { it.reopenAfterConflict(ref, operationId) }
-    fun submit(ref: PendingCardRef) = action(ref.scopeId) { it.submit(ref) }
-    fun dismiss(ref: PendingCardRef, mode: PendingDismissMode) = action(ref.scopeId) { it.submit(ref, mode) }
-    fun retry(ref: PendingCardRef, operationId: String) = action(ref.scopeId) { it.retry(ref.interactionId, operationId) }
+    fun submit(ref: PendingCardRef) = action(ref.scopeId) { engine ->
+        engine.submit(ref)
+        if (engine.state.data.operations.any { !it.value.conflict }) receiptWake.tryEmit(Unit)
+    }
+    fun dismiss(ref: PendingCardRef, mode: PendingDismissMode) = action(ref.scopeId) { engine ->
+        engine.submit(ref, mode)
+        if (engine.state.data.operations.any { !it.value.conflict }) receiptWake.tryEmit(Unit)
+    }
+    fun retry(ref: PendingCardRef, operationId: String) = action(ref.scopeId) { engine ->
+        engine.retry(ref.interactionId, operationId)
+        if (engine.state.data.operations.any { !it.value.conflict }) receiptWake.tryEmit(Unit)
+    }
     fun readReceipt(ref: PendingCardRef, operationId: String) = action(ref.scopeId) { it.readReceipt(ref.interactionId, operationId) }
 }
 

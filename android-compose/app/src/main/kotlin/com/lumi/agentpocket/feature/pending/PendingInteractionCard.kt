@@ -72,8 +72,8 @@ internal fun PendingInteractionChatDock(
     val ctx = LocalContext.current
     val focused = remember(items, selectedId) { resolveFocusedPendingCard(items, selectedId) }
 
-    LaunchedEffect(items, state.outcomes) {
-        val noticeRes = detectSettledPendingInteractionNoticeRes(previousFocused, items, state.outcomes)
+    LaunchedEffect(items, state.outcomes, state.data.operations) {
+        val noticeRes = detectSettledPendingInteractionNoticeRes(previousFocused, items, state.outcomes, state.data.operations)
         if (noticeRes != null) onToast(ctx.getString(noticeRes))
         val cur = focused?.card
         if (cur != null && cur.interactionId != previousFocused?.interactionId) {

@@ -34,7 +34,7 @@ export function codexPendingPort({ desktop, primary, worker, instance, asyncPrim
       return { rows: results.flatMap(r => r.rows), availability: available.includes("available") ? "available" :
         available.includes("stale") ? "stale" : "unavailable" };
     },
-    readPending: async binding => source(binding)?.readPending(binding),
+    readPending: async (binding, options) => source(binding)?.readPending(binding, options),
     expectedHash: (current, answer) => source(current.binding)?.expectedHash?.(current, answer) ?? fingerprint(answer),
     async answerPending(current, answer, operationId) {
       if (current.binding.lane === "async_rollout") return source(current.binding).answerPending(current, answer, operationId);

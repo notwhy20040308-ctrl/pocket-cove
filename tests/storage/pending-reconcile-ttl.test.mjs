@@ -214,3 +214,96 @@ test("P0-2: crash-reopened reconciling op expires on open native item, reconcile
   assert.equal(store.active(cardA.interactionId), undefined);
   assert.equal(store.op("op-prune-stuck"), undefined);
 });
+
+test("P-6J3: post-accept confirm wait resolves delayed closure inside one POST without stale revision churn", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pending-confirm-wait-"));
+  const file = join(dir, "pending.sqlite");
+  let nativeClosed = false;
+  const readOptions = [];
+  const native = makeNativeItem("key-confirm-wait", "20");
+  const currentRow = () => nativeClosed
+    ? { key: native.key, binding: native.binding, closed: true, desktop: false, resultHash: "hash-delayed" }
+    : native;
+  const port = {
+    observePending: async () => ({ rows: [currentRow()], availability: "available" }),
+    readPending: async (_binding, opts) => {
+      readOptions.push(opts);
+      return currentRow();
+    },
+    expectedHash: () => "hash-delayed",
+    answerPending: async () => {
+      setTimeout(() => { nativeClosed = true; }, 110).unref();
+      return "hash-delayed";
+    },
+  };
+  const store = pendingStore(file);
+  const service = pendingService({
+    store, registry: makeRegistry(port), holdWrites: false,
+    pollMs: 60_000, confirmWaitMs: 800, reconcilePollMs: 60,
+  });
+  t.after(async () => {
+    await service.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await service.initialRead;
+
+  const [item] = store.list({ sessionId: null, status: "pending", limit: 10 }).items;
+  assert.equal(item.revision, 1);
+
+  const res = await service.answer(item.interactionId, {
+    operationId: "op-delayed-ok",
+    expectedRevision: item.revision,
+    answer: { kind: "question", items: [{ id: "q1", optionIds: ["a"] }] },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.interaction.state, "answered");
+  assert.equal(res.body.interaction.revision, 2);
+  assert.equal(store.active(item.interactionId), undefined);
+  assert.ok(readOptions.some(o => o?.checkClosedOnly === true));
+});
+
+test("P-6J3: fast targeted reconcile loop resolves reconciling op quickly even when pollMs is long", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pending-fast-reconcile-"));
+  const file = join(dir, "pending.sqlite");
+  let nativeClosed = false;
+  const native = makeNativeItem("key-fast-reconcile", "21");
+  const currentRow = () => nativeClosed
+    ? { key: native.key, binding: native.binding, closed: true, desktop: false, resultHash: "hash-fast" }
+    : native;
+  const port = {
+    observePending: async () => ({ rows: [currentRow()], availability: "available" }),
+    readPending: async () => currentRow(),
+    expectedHash: () => "hash-fast",
+    answerPending: async () => "hash-fast",
+  };
+  const store = pendingStore(file);
+  const service = pendingService({
+    store, registry: makeRegistry(port), holdWrites: false,
+    pollMs: 60_000, confirmWaitMs: 50, reconcilePollMs: 50,
+  });
+  t.after(async () => {
+    await service.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await service.initialRead;
+
+  const [item] = store.list({ sessionId: null, status: "pending", limit: 10 }).items;
+  const accepted = await service.answer(item.interactionId, {
+    operationId: "op-fast-reconcile",
+    expectedRevision: item.revision,
+    answer: { kind: "question", items: [{ id: "q1", optionIds: ["a"] }] },
+  });
+  assert.equal(accepted.status, 202);
+  assert.equal(store.active(item.interactionId)?.stage, "reconciling");
+
+  // Close on native shortly after -> targeted loop must settle well before 60_000ms pollMs.
+  nativeClosed = true;
+  const deadline = Date.now() + 800;
+  while (store.active(item.interactionId) && Date.now() < deadline) {
+    await delay(25);
+  }
+  assert.equal(store.active(item.interactionId), undefined);
+  const receipt = store.receipt(store.op("op-fast-reconcile"));
+  assert.equal(receipt.status, 200);
+  assert.equal(receipt.body.interaction.state, "answered");
+});

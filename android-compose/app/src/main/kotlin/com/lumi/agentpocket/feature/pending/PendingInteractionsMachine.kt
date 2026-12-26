@@ -12,33 +12,63 @@ internal class PendingInteractionsMachine(
     private val publish: (PendingInteractionsState) -> Unit,
     private val isCurrent: () -> Boolean = { true }
 ) {
+    @Volatile
     var state = PendingInteractionsState()
         private set
+    private val stateLock = Any()
+    private var persistedData: PendingProjection? = null
+    @Volatile
     private var endpoint: PendingEndpoint? = null
 
-    private fun update(next: PendingInteractionsState) {
-        check(isCurrent())
-        val receipts = next.outcomes.filter { (id, result) -> result.operationId != null && id !in next.data.operations }
-        val data = next.data.copy(recentReceipts = receipts)
-        if (next.scopeId.isNotEmpty() && data != state.data) {
-            cache.store(next.scopeId, data.summariesOnly())
+    private fun update(next: PendingInteractionsState, persistNow: Boolean = true) {
+        synchronized(stateLock) {
+            check(isCurrent())
+            val receipts = next.outcomes.filter { (id, result) -> result.operationId != null && id !in next.data.operations }
+            val data = next.data.copy(recentReceipts = receipts)
+            if (persistNow && next.scopeId.isNotEmpty()) {
+                val summary = data.summariesOnly()
+                if (summary != persistedData) {
+                    cache.store(next.scopeId, summary)
+                    persistedData = summary
+                }
+            }
+            state = next.copy(data = data)
+            publish(state)
         }
-        state = next.copy(data = data)
-        publish(state)
+    }
+
+    fun flushPersist() {
+        val snapshot = synchronized(stateLock) {
+            if (!isCurrent() || state.scopeId.isEmpty()) return
+            val summary = state.data.summariesOnly()
+            if (summary == persistedData) return
+            state.scopeId to summary
+        }
+        cache.store(snapshot.first, snapshot.second)
+        synchronized(stateLock) {
+            if (state.scopeId == snapshot.first && state.data.summariesOnly() == snapshot.second) {
+                persistedData = snapshot.second
+            }
+        }
     }
 
     fun offline(code: String) {
-        endpoint = null
-        update(state.copy(ready = false, issue = code))
+        synchronized(stateLock) {
+            endpoint = null
+            update(state.copy(ready = false, issue = code))
+        }
     }
 
     fun restore(scopeId: String) {
-        endpoint = null
-        val saved = cache.restore(scopeId)
-        val data = saved.summariesOnly()
-        if (data !== saved) cache.store(scopeId, data)
-        state = PendingInteractionsState(scopeId = scopeId, data = data, outcomes = data.recentReceipts)
-        publish(state)
+        synchronized(stateLock) {
+            endpoint = null
+            val saved = cache.restore(scopeId)
+            val data = saved.summariesOnly()
+            if (data !== saved) cache.store(scopeId, data)
+            persistedData = data
+            state = PendingInteractionsState(scopeId = scopeId, data = data, outcomes = data.recentReceipts)
+            publish(state)
+        }
     }
 
     fun snapshot(ep: PendingEndpoint, first: PendingPage = ep.first) {
@@ -77,8 +107,22 @@ internal class PendingInteractionsMachine(
             }
         }
         projection = projection.copy(feedId = page.feed, seq = page.seq)
-        update(state.copy(data = projection, access = ep.access, ready = true, issue = null))
-        endpoint = ep
+        synchronized(stateLock) {
+            val mergedDrafts = buildMap {
+                putAll(projection.drafts)
+                for ((id, liveDraft) in state.data.drafts) {
+                    val card = projection.cards[id] ?: continue
+                    val op = projection.operations[id]
+                    if (card.question?.items?.none { it.sensitive } != false &&
+                        (liveDraft.revision == card.revision || (op != null && liveDraft.revision == op.revision))
+                    ) {
+                        put(id, liveDraft)
+                    }
+                }
+            }
+            update(state.copy(data = projection.copy(drafts = mergedDrafts), access = ep.access, ready = true, issue = null))
+            endpoint = ep
+        }
     }
 
     private fun isGone(e: Exception) = e is PocketHttp.ApiError && e.code in setOf("INTERACTION_NOT_FOUND", "INTERACTION_GONE")
@@ -91,8 +135,11 @@ internal class PendingInteractionsMachine(
         if ((data.cards[id]?.revision ?: 0) > card.revision) return data
         if (card.state != "pending") return removeCard(data, id)
         val draft = data.drafts[id]
-        val drafts = if (draft?.revision == card.revision && card.question?.items?.none { it.sensitive } != false)
-            data.drafts else data.drafts - id
+        val op = data.operations[id]
+        val keepDraft = draft != null &&
+            card.question?.items?.none { it.sensitive } != false &&
+            (draft.revision == card.revision || (op != null && draft.revision == op.revision))
+        val drafts = if (keepDraft) data.drafts else data.drafts - id
         return data.copy(cards = data.cards + (id to card), drafts = drafts)
     }
 
@@ -104,10 +151,14 @@ internal class PendingInteractionsMachine(
         val ep = endpoint ?: return
         try {
             val card = fetchDetail(ep, id)
-            update(state.copy(data = merge(state.data, card)))
+            synchronized(stateLock) {
+                update(state.copy(data = merge(state.data, card)))
+            }
         } catch (e: PocketHttp.ApiError) {
             if (!isGone(e)) throw e
-            update(state.copy(data = removeCard(state.data, id)))
+            synchronized(stateLock) {
+                update(state.copy(data = removeCard(state.data, id)))
+            }
         }
     }
 
@@ -122,30 +173,60 @@ internal class PendingInteractionsMachine(
         val id = body.getString("interactionId")
         require(interactionIdPattern.matches(id))
         val rev = body.getLong("revision")
-        val next = if ((data.cards[id]?.revision ?: 0) > rev) data else when (name) {
-            "pending_interaction.upsert" -> {
-                val old = data.cards[id]
-                if (old?.revision == rev && old.availability != "stale") data
-                else if (old?.hasDetail != true) {
-                    // A burst of unopened cards needs one fresh list, including summaries, at its own cursor.
-                    val ep = endpoint ?: return false
-                    val first = ep.page(null)
-                    if (first.feed != data.feedId || first.seq < seq) return false
-                    snapshot(ep, first)
-                    return true
-                } else try {
-                    val card = fetchDetail(endpoint ?: return false, id)
-                    if (card.revision < rev) return false
-                    merge(data, card)
-                } catch (e: PocketHttp.ApiError) {
-                    if (!isGone(e)) throw e
-                    removeCard(data, id)
-                }
+        if ((data.cards[id]?.revision ?: 0) <= rev && name == "pending_interaction.upsert") {
+            val old = data.cards[id]
+            if (old?.revision == rev && old.availability != "stale") {
+                synchronized(stateLock) { update(state.copy(data = state.data.copy(seq = seq))) }
+                return true
             }
-            "pending_interaction.cleared", "pending_interaction.resolved" -> removeCard(data, id)
-            else -> return false
+            if (old?.hasDetail != true) {
+                // A burst of unopened cards needs one fresh list, including summaries, at its own cursor.
+                val ep = endpoint ?: return false
+                val first = ep.page(null)
+                if (first.feed != data.feedId || first.seq < seq) return false
+                snapshot(ep, first)
+                return true
+            }
+            val fetched = try {
+                val card = fetchDetail(endpoint ?: return false, id)
+                if (card.revision < rev) return false
+                card
+            } catch (e: PocketHttp.ApiError) {
+                if (!isGone(e)) throw e
+                null
+            }
+            synchronized(stateLock) {
+                val current = state.data
+                val updated = if (fetched != null) merge(current, fetched) else removeCard(current, id)
+                update(state.copy(data = updated.copy(seq = seq)))
+            }
+            return true
         }
-        update(state.copy(data = next.copy(seq = seq)))
+        synchronized(stateLock) {
+            val current = state.data
+            var nextOutcomes = state.outcomes
+            val next = if ((current.cards[id]?.revision ?: 0) > rev) current else when (name) {
+                "pending_interaction.upsert" -> current
+                "pending_interaction.cleared", "pending_interaction.resolved" -> {
+                    val terminalState = body.optString("state").takeIf { it.isNotBlank() }
+                    val op = current.operations[id]
+                    val removed = removeCard(current, id)
+                    if (op != null && !op.conflict) {
+                        nextOutcomes = when {
+                            op.dismissMode != null && terminalState == op.dismissMode.terminal -> state.outcomes - id
+                            op.dismissMode == null && terminalState == "answered" ->
+                                outcome(id, "ANSWERED", op.operationId, "answered")
+                            else -> outcome(id, "INTERACTION_RESOLVED", op.operationId, terminalState)
+                        }
+                        removed.copy(operations = removed.operations - id)
+                    } else {
+                        removed
+                    }
+                }
+                else -> return false
+            }
+            update(state.copy(data = next.copy(seq = seq), outcomes = nextOutcomes))
+        }
         return true
     }
 
@@ -153,14 +234,26 @@ internal class PendingInteractionsMachine(
         state.scopeId == ref.scopeId && it.revision == ref.revision
     }
 
-    fun edit(ref: PendingCardRef, change: (PendingInteraction, PendingDraft) -> PendingDraft?) {
-        val card = card(ref) ?: return
-        val access = state.access[card.platform to card.kind] ?: return
-        if (!access.observe || !access.answer || !card.detailSupported || !card.canAnswer ||
-            card.state != "pending" || ref.interactionId in state.data.operations) return
-        val id = ref.interactionId
-        val draft = change(card, state.data.drafts[id] ?: PendingDraft(ref.revision)) ?: return
-        update(state.copy(data = state.data.copy(drafts = state.data.drafts + (id to draft)), outcomes = state.outcomes - id))
+    fun edit(
+        ref: PendingCardRef,
+        persistNow: Boolean = true,
+        change: (PendingInteraction, PendingDraft) -> PendingDraft?
+    ) {
+        synchronized(stateLock) {
+            val card = card(ref) ?: return
+            val access = state.access[card.platform to card.kind] ?: return
+            if (!access.observe || !access.answer || !card.detailSupported || !card.canAnswer ||
+                card.state != "pending" || ref.interactionId in state.data.operations) return
+            val id = ref.interactionId
+            val draft = change(card, state.data.drafts[id] ?: PendingDraft(ref.revision)) ?: return
+            update(
+                state.copy(
+                    data = state.data.copy(drafts = state.data.drafts + (id to draft)),
+                    outcomes = state.outcomes - id
+                ),
+                persistNow = persistNow
+            )
+        }
     }
 
     private fun outcome(id: String, code: String, op: String? = null, terminal: String? = null) =
@@ -169,27 +262,30 @@ internal class PendingInteractionsMachine(
 
     fun submit(ref: PendingCardRef, dismissMode: PendingDismissMode? = null) {
         val ep = endpoint ?: return
-        val card = card(ref) ?: return
         val id = ref.interactionId
-        val answer = if (dismissMode == null) {
-            if (!state.canSubmit(card)) return
-            state.data.drafts.getValue(id).answer(card) ?: return
-        } else {
-            if (!state.ready || card.kind != "question" || id in state.data.operations) return
-            null
+        val op = synchronized(stateLock) {
+            val card = card(ref) ?: return
+            val answer = if (dismissMode == null) {
+                if (!state.canSubmit(card)) return
+                state.data.drafts.getValue(id).answer(card) ?: return
+            } else {
+                if (!state.ready || card.kind != "question" || id in state.data.operations) return
+                null
+            }
+            val opId = UUID.randomUUID().toString()
+            val envelope = buildJsonObject {
+                put("operationId", opId)
+                put("expectedRevision", card.revision)
+                if (dismissMode != null) put("mode", dismissMode.wire) else put("answer", requireNotNull(answer))
+            }.toString()
+            if (envelope.toByteArray().size > 16 * 1024) {
+                update(state.copy(outcomes = outcome(id, "BODY_TOO_LARGE")))
+                return
+            }
+            val nextOp = PendingOperation(opId, card.revision, envelope, dismissMode = dismissMode)
+            update(state.copy(data = state.data.copy(operations = state.data.operations + (id to nextOp)), outcomes = state.outcomes - id))
+            nextOp
         }
-        val opId = UUID.randomUUID().toString()
-        val envelope = buildJsonObject {
-            put("operationId", opId)
-            put("expectedRevision", card.revision)
-            if (dismissMode != null) put("mode", dismissMode.wire) else put("answer", requireNotNull(answer))
-        }.toString()
-        if (envelope.toByteArray().size > 16 * 1024) {
-            update(state.copy(outcomes = outcome(id, "BODY_TOO_LARGE")))
-            return
-        }
-        val op = PendingOperation(opId, card.revision, envelope, dismissMode = dismissMode)
-        update(state.copy(data = state.data.copy(operations = state.data.operations + (id to op)), outcomes = state.outcomes - id))
         deliver(ep, id, op)
     }
 
@@ -199,8 +295,10 @@ internal class PendingInteractionsMachine(
         val op = state.data.operations[id] ?: return
         if (!op.conflict || op.operationId != operationId) return
         detail(id)
-        update(state.copy(data = state.data.copy(operations = state.data.operations - id, drafts = state.data.drafts - id),
-            outcomes = state.outcomes - id))
+        synchronized(stateLock) {
+            update(state.copy(data = state.data.copy(operations = state.data.operations - id, drafts = state.data.drafts - id),
+                outcomes = state.outcomes - id))
+        }
     }
 
     private fun deliver(ep: PendingEndpoint, id: String, op: PendingOperation) {
@@ -251,30 +349,34 @@ internal class PendingInteractionsMachine(
         val card = decodePendingCard(body.getJSONObject("interaction"))
         require(body.optBoolean("ok") && card.interactionId == id &&
             card.state == (op.dismissMode?.terminal ?: "answered") && card.revision > op.revision)
-        update(state.copy(data = removeCard(state.data, id).copy(operations = state.data.operations - id),
-            outcomes = if (op.dismissMode != null) state.outcomes - id else outcome(id, "ANSWERED", op.operationId, card.state)))
+        synchronized(stateLock) {
+            update(state.copy(data = removeCard(state.data, id).copy(operations = state.data.operations - id),
+                outcomes = if (op.dismissMode != null) state.outcomes - id else outcome(id, "ANSWERED", op.operationId, card.state)))
+        }
     }
 
     private fun rejected(id: String, op: PendingOperation, e: PocketHttp.ApiError) {
         val code = e.code.ifBlank { "HTTP_${e.status}" }
         val receipt = e.detail.optString("operationId") == op.operationId
-        var data = state.data
-        var terminal: String? = null
-        if (code == "OPERATION_CONFLICT") {
-            data = data.copy(operations = data.operations + (id to op.copy(conflict = true)))
-        } else if (receipt) {
-            if (isGone(e)) data = removeCard(data, id)
-            val card = e.detail.optJSONObject("interaction")?.let(::decodePendingCard)
-            if (card != null) {
-                require(card.interactionId == id)
-                data = merge(data, card)
-                terminal = card.state.takeUnless { it == "pending" }
+        synchronized(stateLock) {
+            var data = state.data
+            var terminal: String? = null
+            if (code == "OPERATION_CONFLICT") {
+                data = data.copy(operations = data.operations + (id to op.copy(conflict = true)))
+            } else if (receipt) {
+                data = data.copy(operations = data.operations - id)
+                if (isGone(e)) data = removeCard(data, id)
+                val card = e.detail.optJSONObject("interaction")?.let(::decodePendingCard)
+                if (card != null) {
+                    require(card.interactionId == id)
+                    data = merge(data, card)
+                    terminal = card.state.takeUnless { it == "pending" }
+                }
+                if (code == "INTERACTION_UNAVAILABLE" || code == "INTERACTION_IN_FLIGHT") {
+                    data.cards[id]?.let { data = data.copy(cards = data.cards + (id to it.copy(canAnswer = false, availability = "stale"))) }
+                }
             }
-            data = data.copy(operations = data.operations - id)
-            if (code == "INTERACTION_UNAVAILABLE" || code == "INTERACTION_IN_FLIGHT") {
-                data.cards[id]?.let { data = data.copy(cards = data.cards + (id to it.copy(canAnswer = false, availability = "stale"))) }
-            }
+            update(state.copy(data = data, outcomes = outcome(id, code, op.operationId, terminal)))
         }
-        update(state.copy(data = data, outcomes = outcome(id, code, op.operationId, terminal)))
     }
 }

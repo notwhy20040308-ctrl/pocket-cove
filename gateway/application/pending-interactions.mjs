@@ -1,14 +1,23 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { fingerprint, operationSignature, operationPattern, validateAnswer } from "../contracts/pending-interactions.mjs";
 import { HttpError } from "../shared/common.mjs";
 
 const problem = (error, extra = {}) => ({ ok: false, error, ...extra });
 const doc = row => JSON.parse(row.document);
+const confirmPollStepsMs = [40, 80, 120, 180, 240, 300, 350, 400];
 
-export function pendingService({ store, registry, holdWrites, pollMs = 3000, reconcileTimeoutMs = 45_000 }) {
+export function pendingService({
+  store, registry, holdWrites,
+  pollMs = 1200,
+  reconcileTimeoutMs = 45_000,
+  confirmWaitMs = 1800,
+  reconcilePollMs = 350,
+}) {
   const ports = new Map(registry.values().filter(p => p.pendingInteractions).map(p => [p.id, p.pendingInteractions]));
   const coverage = Object.fromEntries([...ports].map(([id, port]) => [id, { scope: port.scope ?? "active_tail", complete: false, availability: "stale" }]));
   const jobs = new Set();
-  let generation = 0, scanning, stopping = false;
+  const shutdown = new AbortController();
+  let generation = 0, scanning, reconciling, reconcileTimer, stopping = false;
   function apply(native, row = store.byKey(native.key), operation, beforeSend = false) {
     if (!row && native.closed) return;
     const prev = row && doc(row);
@@ -70,11 +79,50 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000, rec
       });
     }));
   }
+  function stopReconcileLoop() {
+    if (reconcileTimer) {
+      clearInterval(reconcileTimer);
+      reconcileTimer = undefined;
+    }
+  }
+  async function reconcileActive() {
+    if (stopping) return;
+    const rows = store.reconciling?.() ?? [];
+    if (!rows.length) {
+      stopReconcileLoop();
+      return;
+    }
+    await Promise.all(rows.map(async row => {
+      const platform = doc(row).platform;
+      const port = ports.get(platform);
+      if (!port || stopping) return;
+      const binding = JSON.parse(row.binding);
+      const native = await port.readPending(binding, { checkClosedOnly: true }).catch(() => undefined);
+      if (stopping || !native?.closed) return;
+      store.transaction(() => {
+        const currentRow = store.get(row.id);
+        const operation = currentRow && store.active(row.id);
+        if (!currentRow || !operation || operation.stage !== "reconciling") return;
+        apply(native, currentRow, operation);
+      });
+    }));
+    if (!stopping && !(store.reconciling?.().length)) stopReconcileLoop();
+  }
+  function scheduleReconcile() {
+    if (stopping || reconcileTimer || !ports.size || !store.reconciling?.().length) return;
+    const interval = Math.max(40, Math.min(pollMs, reconcilePollMs));
+    reconcileTimer = setInterval(() => {
+      if (!reconciling && !stopping) {
+        reconciling = reconcileActive().catch(() => {}).finally(() => { reconciling = undefined; });
+      }
+    }, interval).unref();
+  }
   function poll() {
     if (!scanning && !stopping) scanning = refresh().finally(() => { scanning = undefined; });
     return scanning;
   }
   const timer = ports.size ? setInterval(() => poll()?.catch(() => {}), pollMs).unref() : undefined;
+  scheduleReconcile();
   // Existing hub directories may contain offline owners. Return a partial first snapshot within the mobile request deadline.
   let firstPageTimer;
   const initialRead = Promise.race([poll().catch(() => {}), new Promise(resolve => {
@@ -86,6 +134,23 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000, rec
     if (!row && store.gone(id)) throw new HttpError(410, "INTERACTION_GONE", "待办已过保存期限");
     if (!row) throw new HttpError(404, "INTERACTION_NOT_FOUND", "找不到这条待办");
     return row;
+  }
+  async function waitForClosed(port, binding) {
+    let latest = await port.readPending(binding, { checkClosedOnly: true }).catch(() => undefined);
+    if (latest?.closed || confirmWaitMs <= 0 || stopping) return latest;
+    const deadline = Date.now() + confirmWaitMs;
+    for (let i = 0; !stopping; i++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const waitMs = Math.min(confirmPollStepsMs[Math.min(i, confirmPollStepsMs.length - 1)], remaining);
+      try { await sleep(waitMs, undefined, { ref: false, signal: shutdown.signal }); }
+      catch { break; }
+      if (stopping) break;
+      const next = await port.readPending(binding, { checkClosedOnly: true }).catch(() => undefined);
+      if (next) latest = next;
+      if (latest?.closed) break;
+    }
+    return latest;
   }
   async function dispatch(port, row, operationId, answer) {
     const binding = JSON.parse(row.binding);
@@ -113,7 +178,10 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000, rec
     catch (error) { failure = error.code; }
     const rejected = failure === "UPSTREAM_REJECTED", changed = failure === "PENDING_NATIVE_CHANGED";
     if (acceptedHash) store.acknowledge(operationId, acceptedHash);
-    const latest = await port.readPending(binding).catch(() => undefined);
+    const latest = acceptedHash && !failure
+      ? await waitForClosed(port, binding)
+      : await port.readPending(binding).catch(() => undefined);
+    let enteredReconcile = false;
     store.transaction(() => {
       if (latest?.closed) apply(latest, row, store.op(operationId), rejected || changed);
       else if (changed) {
@@ -128,8 +196,10 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000, rec
       else {
         store.reconcile(operationId);
         unavailable(row, "stale");
+        enteredReconcile = true;
       }
     });
+    if (enteredReconcile) scheduleReconcile();
   }
   async function answer(id, input) {
     const { operationId, expectedRevision, answer } = input ?? {};
@@ -200,8 +270,8 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000, rec
   }
   return { store, coverage, initialRead, answer, dismiss, detail: id => doc(find(id)),
     async close() {
-      stopping = true; clearInterval(timer); clearInterval(cleanup);
-      await Promise.allSettled([scanning, ...jobs]);
+      stopping = true; shutdown.abort(); clearInterval(timer); clearInterval(cleanup); stopReconcileLoop();
+      await Promise.allSettled([scanning, reconciling, ...jobs]);
       store.close();
     } };
 }

@@ -199,6 +199,7 @@ internal data class PendingCardStatusModel(
     val statusLine: String?,
     val isWarning: Boolean = false,
     val isError: Boolean = false,
+    val isReconciling: Boolean = false,
     val operationId: String? = null,
     val canCheckReceipt: Boolean = false,
     val canRetry: Boolean = false,
@@ -254,6 +255,7 @@ internal fun resolvePendingCardStatus(
             canSubmit = false,
             statusLine = submittingCopy,
             isWarning = outcome?.code == "RECEIPT_UNKNOWN",
+            isReconciling = outcome?.code == "RECONCILING",
             operationId = op.operationId,
             canCheckReceipt = outcome?.code in setOf("RECONCILING", "RECEIPT_UNKNOWN"),
             statusLineRes = submittingRes
@@ -371,10 +373,13 @@ internal data class PendingApprovalPresentation(
 
 internal fun buildPendingApprovalPresentation(
     card: PendingInteraction,
-    draft: PendingDraft?
+    draft: PendingDraft?,
+    activeOperationRevision: Long? = null
 ): PendingApprovalPresentation? {
     val approval = card.approval ?: return null
-    val selectedId = draft?.takeIf { it.revision == card.revision }?.decision
+    val selectedId = draft?.takeIf {
+        it.revision == card.revision || (activeOperationRevision != null && it.revision == activeOperationRevision)
+    }?.decision
     val offered = card.decisions
     val items = offered.map { decision ->
         PendingDecisionDisplayItem(
@@ -630,7 +635,8 @@ internal fun buildPendingHomeBannerModel(
 internal fun detectSettledPendingInteractionNotice(
     previousCard: PendingInteraction?,
     currentItems: List<PendingInteraction>,
-    outcomes: Map<String, PendingOutcome>
+    outcomes: Map<String, PendingOutcome>,
+    operations: Map<String, PendingOperation> = emptyMap()
 ): String? {
     val prev = previousCard ?: return null
     val match = currentItems.firstOrNull { it.interactionId == prev.interactionId }
@@ -642,7 +648,9 @@ internal fun detectSettledPendingInteractionNotice(
             "待办卡片已收起"
         }
     }
-    if (match.revision != prev.revision) {
+    if (match.revision != prev.revision && prev.interactionId !in operations &&
+        !(match.availability == "stale" && match.question == prev.question && match.approval == prev.approval)
+    ) {
         return "待办内容已更新，请核对最新选项"
     }
     return null
@@ -652,7 +660,8 @@ internal fun detectSettledPendingInteractionNotice(
 internal fun detectSettledPendingInteractionNoticeRes(
     previousCard: PendingInteraction?,
     currentItems: List<PendingInteraction>,
-    outcomes: Map<String, PendingOutcome>
+    outcomes: Map<String, PendingOutcome>,
+    operations: Map<String, PendingOperation> = emptyMap()
 ): Int? {
     val prev = previousCard ?: return null
     val match = currentItems.firstOrNull { it.interactionId == prev.interactionId }
@@ -664,7 +673,9 @@ internal fun detectSettledPendingInteractionNoticeRes(
             R.string.chat_pending_notice_desktop_settled
         }
     }
-    if (match.revision != prev.revision) {
+    if (match.revision != prev.revision && prev.interactionId !in operations &&
+        !(match.availability == "stale" && match.question == prev.question && match.approval == prev.approval)
+    ) {
         return R.string.chat_pending_notice_updated
     }
     return null

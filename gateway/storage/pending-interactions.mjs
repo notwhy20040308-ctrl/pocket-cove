@@ -50,6 +50,9 @@ export function pendingStore(file, { reconcileTimeoutMs = defaultReconcileTimeou
   const get = id => db.prepare("SELECT * FROM interactions WHERE id=?").get(id);
   const op = id => db.prepare("SELECT * FROM operations WHERE op=?").get(id);
   const active = id => db.prepare("SELECT * FROM operations WHERE id=? AND stage<>'finished'").get(id);
+  const reconciling = () => db.prepare(
+    "SELECT i.* FROM interactions i JOIN operations o ON o.id=i.id WHERE i.state='pending' AND o.stage='reconciling'"
+  ).all();
   const listeners = new Set();
   function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");
@@ -187,6 +190,6 @@ export function pendingStore(file, { reconcileTimeoutMs = defaultReconcileTimeou
   function pendingSessions() {
     return new Map(db.prepare("SELECT json_extract(document,'$.sessionId') id, json_extract(document,'$.title') title FROM interactions WHERE state='pending'").all().map(row => [row.id, row.title]));
   }
-  return { pendingSessions, open, byKey, get, gone, op, active, transaction, save, seq, floor, prune, list, feedId, eventsAfter, listeners,
+  return { pendingSessions, open, byKey, get, gone, op, active, reconciling, transaction, save, seq, floor, prune, list, feedId, eventsAfter, listeners,
     erase, reserve, expect, acknowledge, reconcile, expireReconciling, finish, reject, receipt, close: () => db.close() };
 }

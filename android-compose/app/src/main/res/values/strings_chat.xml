@@ -330,6 +330,7 @@
     <string name="chat_pending_submit_answer">Submit</string>
     <string name="chat_pending_submitting_answer">Submitting…</string>
     <string name="chat_pending_submitting_short">Submitting…</string>
+    <string name="chat_pending_confirming_short">Confirming…</string>
     <string name="chat_pending_tap_to_expand">Tap to expand details</string>
     <string name="chat_pending_unnamed_file">Unnamed file</string>
     <string name="chat_pending_unreviewable_changes_warn">Includes changes that cannot be previewed on mobile — confirm carefully or review on desktop.</string>
