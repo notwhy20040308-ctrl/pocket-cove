@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +43,9 @@ import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-private val sessionTopBarDensityCache = ConcurrentHashMap<String, ChatTopBarDensityTier>()
+import kotlinx.coroutines.withContext
 
 /**
  * Single-copy chat top chrome driven purely by [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
@@ -102,33 +102,70 @@ internal fun BoxScope.UnifiedChatTopBar(
         val sid = session.id.trim()
         if (sid.isEmpty()) "" else "${PairedHostRegistry.activeId(appContext)}:$sid"
     }
-    var densityTier by remember(densityCacheKey) {
+    val chromeDensityRev by ChatChromeDensityBus.revision.collectAsState()
+    var chromeDensity by remember(densityCacheKey) {
         mutableStateOf(
             if (densityCacheKey.isEmpty()) {
-                ChatTopBarDensityTier.DEFAULT
+                ChatChromeDensitySnapshot(
+                    scope = ChatChromeDensityScope.DEFAULT,
+                    topTier = ChatTopBarDensityTier.DEFAULT,
+                    bottomTier = RunProgressDensityTier.DEFAULT,
+                )
             } else {
-                sessionTopBarDensityCache[densityCacheKey] ?: runCatching {
+                ChatChromeDensityBus.cachedOrNull(densityCacheKey) ?: runCatching {
                     PocketStore(appContext).use { store ->
-                        ChatTopBarDensityTier.readForSession(store, session.id)
+                        ChatChromeDensityPolicy.readSnapshot(store, session.id)
                     }
-                }.getOrDefault(ChatTopBarDensityTier.DEFAULT).also { loaded ->
-                    sessionTopBarDensityCache[densityCacheKey] = loaded
+                }.getOrDefault(
+                    ChatChromeDensitySnapshot(
+                        scope = ChatChromeDensityScope.DEFAULT,
+                        topTier = ChatTopBarDensityTier.DEFAULT,
+                        bottomTier = RunProgressDensityTier.DEFAULT,
+                    ),
+                ).also { loaded ->
+                    ChatChromeDensityBus.seedIfAbsent(densityCacheKey, loaded)
                 }
             },
         )
     }
+    LaunchedEffect(densityCacheKey, session.id, chromeDensityRev) {
+        if (densityCacheKey.isEmpty()) return@LaunchedEffect
+        val cached = ChatChromeDensityBus.cachedOrNull(densityCacheKey)
+        if (cached != null) {
+            chromeDensity = cached
+        } else {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    PocketStore(appContext).use { store ->
+                        ChatChromeDensityPolicy.readSnapshot(store, session.id)
+                    }
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                ChatChromeDensityBus.seedIfAbsent(densityCacheKey, loaded)
+                chromeDensity = loaded
+            }
+        }
+    }
+    val densityTier = chromeDensity.topTier
     val onSelectDensityTier: (ChatTopBarDensityTier) -> Unit = remember(densityCacheKey, session.id, appContext, haptics, coroutineScope) {
         { next ->
-            if (densityTier != next) {
-                densityTier = next
+            val current = chromeDensity
+            if (current.topTier != next) {
+                val isGlobal = current.scope == ChatChromeDensityScope.GLOBAL_SYNC
+                val optimistic = current.copy(
+                    topTier = next,
+                    epoch = if (isGlobal) current.epoch + 1L else current.epoch,
+                )
+                chromeDensity = optimistic
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                ChatChromeDensityBus.publish(densityCacheKey, optimistic, invalidateOthers = isGlobal)
                 val sid = session.id.trim()
-                if (densityCacheKey.isNotEmpty() && sid.isNotEmpty()) {
-                    sessionTopBarDensityCache[densityCacheKey] = next
+                if (sid.isNotEmpty()) {
                     coroutineScope.launch(Dispatchers.IO) {
                         runCatching {
                             PocketStore(appContext).use { store ->
-                                ChatTopBarDensityTier.writeForSession(store, sid, next)
+                                ChatChromeDensityPolicy.writeTopTier(store, sid, next)
                             }
                         }
                     }
@@ -136,8 +173,101 @@ internal fun BoxScope.UnifiedChatTopBar(
             }
         }
     }
-    val densityControl = remember(isLandscapePad, densityTier, onSelectDensityTier) {
-        if (isLandscapePad) null else ChatTopBarDensityControl(tier = densityTier, onSelect = onSelectDensityTier)
+    val onSelectBottomDensityTier: (RunProgressDensityTier) -> Unit = remember(densityCacheKey, session.id, appContext, haptics, coroutineScope) {
+        { next ->
+            val current = chromeDensity
+            if (current.bottomTier != next) {
+                val isGlobal = current.scope == ChatChromeDensityScope.GLOBAL_SYNC
+                val optimistic = current.copy(
+                    bottomTier = next,
+                    epoch = if (isGlobal) current.epoch + 1L else current.epoch,
+                )
+                chromeDensity = optimistic
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                ChatChromeDensityBus.publish(densityCacheKey, optimistic, invalidateOthers = isGlobal)
+                val sid = session.id.trim()
+                if (sid.isNotEmpty()) {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            PocketStore(appContext).use { store ->
+                                ChatChromeDensityPolicy.writeBottomTier(store, sid, next)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val onSelectDensityScope: (ChatChromeDensityScope) -> Unit = remember(densityCacheKey, session.id, appContext, haptics, coroutineScope) {
+        { nextScope ->
+            val current = chromeDensity
+            if (current.scope != nextScope) {
+                val enteringGlobal = nextScope == ChatChromeDensityScope.GLOBAL_SYNC
+                val optimistic = current.copy(
+                    scope = nextScope,
+                    epoch = if (enteringGlobal) current.epoch + 1L else current.epoch,
+                )
+                chromeDensity = optimistic
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                ChatChromeDensityBus.publish(densityCacheKey, optimistic, invalidateOthers = true)
+                val sid = session.id.trim()
+                coroutineScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        PocketStore(appContext).use { store ->
+                            ChatChromeDensityPolicy.setScope(
+                                store = store,
+                                sessionId = sid,
+                                newScope = nextScope,
+                                activeTopTier = current.topTier,
+                                activeBottomTier = current.bottomTier,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val onApplyGlobalDensityOverride: () -> Unit = remember(densityCacheKey, appContext, haptics, coroutineScope) {
+        {
+            val current = chromeDensity
+            val optimistic = current.copy(epoch = current.epoch + 1L)
+            chromeDensity = optimistic
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            ChatChromeDensityBus.publish(densityCacheKey, optimistic, invalidateOthers = true)
+            coroutineScope.launch(Dispatchers.IO) {
+                runCatching {
+                    PocketStore(appContext).use { store ->
+                        ChatChromeDensityPolicy.applyGlobalOverride(
+                            store = store,
+                            topTier = current.topTier,
+                            bottomTier = current.bottomTier,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    val densityControl = remember(
+        isLandscapePad,
+        chromeDensity,
+        onSelectDensityTier,
+        onSelectBottomDensityTier,
+        onSelectDensityScope,
+        onApplyGlobalDensityOverride,
+    ) {
+        if (isLandscapePad) {
+            null
+        } else {
+            ChatTopBarDensityControl(
+                scope = chromeDensity.scope,
+                tier = chromeDensity.topTier,
+                bottomTier = chromeDensity.bottomTier,
+                onSelect = onSelectDensityTier,
+                onSelectBottom = onSelectBottomDensityTier,
+                onSelectScope = onSelectDensityScope,
+                onApplyGlobalOverride = onApplyGlobalDensityOverride,
+            )
+        }
     }
 
     var showRenameDialog by continuity.showRenameDialog

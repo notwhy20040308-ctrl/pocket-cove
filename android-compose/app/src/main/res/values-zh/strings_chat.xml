@@ -1381,4 +1381,17 @@
     <string name="chat_progress_micro_goal">目标中</string>
     <string name="chat_progress_micro_expand_desc">点击或上滑展开实时过程</string>
     <string name="chat_progress_swipe_resize_desc">上下轻滑切换过程条层级</string>
+    <string name="chat_chrome_density_title">栏位样式</string>
+    <string name="chat_chrome_density_scope_session">按会话</string>
+    <string name="chat_chrome_density_scope_global">全局</string>
+    <string name="chat_chrome_density_row_top">顶栏</string>
+    <string name="chat_chrome_density_row_bottom">底栏</string>
+    <string name="chat_chrome_density_top_l1_short">极简</string>
+    <string name="chat_chrome_density_top_l2_short">单行</string>
+    <string name="chat_chrome_density_top_l3_short">完整</string>
+    <string name="chat_chrome_density_bottom_l1_short">窄线</string>
+    <string name="chat_chrome_density_bottom_l2_short">摘要</string>
+    <string name="chat_chrome_density_bottom_l3_short">展开</string>
+    <string name="chat_chrome_density_apply_all">以当前样式覆盖全部会话</string>
+    <string name="chat_chrome_density_apply_all_toast">已将当前栏位样式覆盖到全部会话</string>
 </resources>

@@ -74,17 +74,11 @@ enum class RunProgressDensityTier(val storedValue: String) {
             return if (!hasExpandableContent && elevated == INLINE_EXPANDED) SUMMARY_BAR else elevated
         }
 
-        private fun storageKey(sessionId: String): String =
-            "run_progress_tier:${sessionId.trim()}"
-
-        fun readForSession(store: PocketStore, sessionId: String): RunProgressDensityTier {
-            if (sessionId.isBlank()) return DEFAULT
-            return fromStored(store.get(storageKey(sessionId), ""))
-        }
+        fun readForSession(store: PocketStore, sessionId: String): RunProgressDensityTier =
+            ChatChromeDensityPolicy.readSnapshot(store, sessionId).bottomTier
 
         fun writeForSession(store: PocketStore, sessionId: String, tier: RunProgressDensityTier) {
-            if (sessionId.isBlank()) return
-            store.put(storageKey(sessionId), tier.storedValue)
+            ChatChromeDensityPolicy.writeBottomTier(store, sessionId, tier)
         }
 
         /**

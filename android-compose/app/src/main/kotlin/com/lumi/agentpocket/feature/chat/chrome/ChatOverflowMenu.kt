@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,10 +24,13 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,15 +59,22 @@ import androidx.compose.ui.platform.LocalConfiguration
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+import kotlinx.coroutines.delay
 
 /**
- * Phone chat top bar density control provided from [UnifiedChatTopBar] to [ChatOverflowMenu]
- * so the overflow menu offers a non-swipe 3-tier fallback without occupying any top bar pixels.
+ * Phone chat top & bottom chrome density controls provided from [UnifiedChatTopBar] to
+ * [ChatOverflowMenu] so the overflow menu offers non-swipe 3-tier selectors, shared per-session
+ * vs. global sync scope toggle, and a one-tap global override without adding any main chrome buttons.
  */
 @Stable
 internal data class ChatTopBarDensityControl(
+    val scope: ChatChromeDensityScope = ChatChromeDensityScope.PER_SESSION,
     val tier: ChatTopBarDensityTier,
+    val bottomTier: RunProgressDensityTier = RunProgressDensityTier.DEFAULT,
     val onSelect: (ChatTopBarDensityTier) -> Unit,
+    val onSelectBottom: (RunProgressDensityTier) -> Unit = {},
+    val onSelectScope: (ChatChromeDensityScope) -> Unit = {},
+    val onApplyGlobalOverride: () -> Unit = {},
 )
 
 internal val LocalChatTopBarDensityControl = compositionLocalOf<ChatTopBarDensityControl?> { null }
@@ -333,10 +344,15 @@ internal fun ChatOverflowMenu(
             }
 
             if (effectiveTopBarDensityTier != null && effectiveOnSelectTopBarDensityTier != null) {
-                OverflowTopBarDensityRow(
-                    selectedTier = effectiveTopBarDensityTier,
+                OverflowChromeDensityPanel(
+                    scope = densityControl?.scope ?: ChatChromeDensityScope.PER_SESSION,
+                    selectedTopTier = effectiveTopBarDensityTier,
+                    selectedBottomTier = densityControl?.bottomTier ?: RunProgressDensityTier.DEFAULT,
                     tokens = tokens,
-                    onSelect = effectiveOnSelectTopBarDensityTier,
+                    onSelectTop = effectiveOnSelectTopBarDensityTier,
+                    onSelectBottom = densityControl?.onSelectBottom,
+                    onSelectScope = densityControl?.onSelectScope,
+                    onApplyGlobalOverride = densityControl?.onApplyGlobalOverride,
                 )
             }
         }
@@ -687,65 +703,234 @@ private fun OverflowLivePill(
 }
 
 @Composable
-private fun OverflowTopBarDensityRow(
-    selectedTier: ChatTopBarDensityTier,
+private fun OverflowChromeDensityPanel(
+    scope: ChatChromeDensityScope,
+    selectedTopTier: ChatTopBarDensityTier,
+    selectedBottomTier: RunProgressDensityTier,
     tokens: UiSkinTokens,
-    onSelect: (ChatTopBarDensityTier) -> Unit,
+    onSelectTop: (ChatTopBarDensityTier) -> Unit,
+    onSelectBottom: ((RunProgressDensityTier) -> Unit)?,
+    onSelectScope: ((ChatChromeDensityScope) -> Unit)?,
+    onApplyGlobalOverride: (() -> Unit)?,
 ) {
-    val menuLabel = stringResource(R.string.chat_topbar_density_menu_label)
+    val panelTitle = stringResource(R.string.chat_chrome_density_title)
     val trackShape = tokens.shapes.chip
+    var appliedNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(appliedNonce) {
+        if (appliedNonce > 0) {
+            delay(1800L)
+            appliedNonce = 0
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = panelTitle,
+                fontSize = 10.5.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = tokens.colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 3.dp),
+            )
+            if (onSelectScope != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(trackShape)
+                        .background(tokens.colors.insetBg)
+                        .border(0.7.dp, tokens.colors.divider.copy(alpha = 0.72f), trackShape)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (option in ChatChromeDensityScope.entries) {
+                        val active = option == scope
+                        val optionLabel = stringResource(
+                            when (option) {
+                                ChatChromeDensityScope.PER_SESSION -> R.string.chat_chrome_density_scope_session
+                                ChatChromeDensityScope.GLOBAL_SYNC -> R.string.chat_chrome_density_scope_global
+                            },
+                        )
+                        val chipBg by animateColorAsState(
+                            targetValue = if (active) {
+                                tokens.colors.softTint(tokens.colors.accent, strong = true)
+                            } else {
+                                Color.Transparent
+                            },
+                            animationSpec = tween(durationMillis = 120),
+                            label = "overflowDensityScopeBg",
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 22.dp)
+                                .clip(trackShape)
+                                .background(chipBg)
+                                .clickable { onSelectScope(option) }
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = optionLabel,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) tokens.colors.accent else tokens.colors.inkSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        OverflowDensityTierSegmentRow(
+            rowLabel = stringResource(R.string.chat_chrome_density_row_top),
+            tokens = tokens,
+            entries = ChatTopBarDensityTier.entries,
+            selected = selectedTopTier,
+            labelFor = { tier ->
+                stringResource(
+                    when (tier) {
+                        ChatTopBarDensityTier.MINIMAL_NUMERIC -> R.string.chat_chrome_density_top_l1_short
+                        ChatTopBarDensityTier.COMPACT_SINGLE -> R.string.chat_chrome_density_top_l2_short
+                        ChatTopBarDensityTier.FULL_EXPANDED -> R.string.chat_chrome_density_top_l3_short
+                    },
+                )
+            },
+            onSelect = onSelectTop,
+        )
+
+        if (onSelectBottom != null) {
+            OverflowDensityTierSegmentRow(
+                rowLabel = stringResource(R.string.chat_chrome_density_row_bottom),
+                tokens = tokens,
+                entries = RunProgressDensityTier.entries,
+                selected = selectedBottomTier,
+                labelFor = { tier ->
+                    stringResource(
+                        when (tier) {
+                            RunProgressDensityTier.MICRO_PILL -> R.string.chat_chrome_density_bottom_l1_short
+                            RunProgressDensityTier.SUMMARY_BAR -> R.string.chat_chrome_density_bottom_l2_short
+                            RunProgressDensityTier.INLINE_EXPANDED -> R.string.chat_chrome_density_bottom_l3_short
+                        },
+                    )
+                },
+                onSelect = onSelectBottom,
+            )
+        }
+
+        if (scope == ChatChromeDensityScope.PER_SESSION && onApplyGlobalOverride != null) {
+            val applied = appliedNonce > 0
+            val applyBg by animateColorAsState(
+                targetValue = if (applied) {
+                    tokens.colors.softTint(tokens.colors.connectedAccent, strong = true)
+                } else {
+                    tokens.colors.softTint(tokens.colors.accent, strong = false)
+                },
+                animationSpec = tween(durationMillis = 140),
+                label = "overflowApplyGlobalOverrideBg",
+            )
+            val applyInk = if (applied) tokens.colors.connectedAccent else tokens.colors.accent
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 26.dp)
+                    .clip(trackShape)
+                    .background(applyBg)
+                    .border(0.7.dp, applyInk.copy(alpha = 0.28f), trackShape)
+                    .clickable {
+                        onApplyGlobalOverride()
+                        appliedNonce += 1
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = if (applied) {
+                        "✓ ${stringResource(R.string.chat_chrome_density_apply_all_toast)}"
+                    } else {
+                        stringResource(R.string.chat_chrome_density_apply_all)
+                    },
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = applyInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> OverflowDensityTierSegmentRow(
+    rowLabel: String,
+    tokens: UiSkinTokens,
+    entries: List<T>,
+    selected: T,
+    labelFor: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val trackShape = tokens.shapes.chip
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = menuLabel,
+            text = rowLabel,
             fontSize = 10.5.sp,
             lineHeight = 13.sp,
             fontWeight = FontWeight.Medium,
             color = tokens.colors.inkSecondary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 3.dp),
+            softWrap = false,
+            modifier = Modifier
+                .width(28.dp)
+                .padding(start = 2.dp),
         )
         Row(
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
                 .clip(trackShape)
                 .background(tokens.colors.insetBg)
                 .border(0.7.dp, tokens.colors.divider.copy(alpha = 0.72f), trackShape)
-                .semantics { contentDescription = menuLabel }
-                .padding(2.5.dp),
+                .semantics { contentDescription = rowLabel }
+                .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (tier in ChatTopBarDensityTier.entries) {
-                val selected = tier == selectedTier
-                val tierLabel = stringResource(
-                    when (tier) {
-                        ChatTopBarDensityTier.MINIMAL_NUMERIC -> R.string.chat_topbar_density_l1
-                        ChatTopBarDensityTier.COMPACT_SINGLE -> R.string.chat_topbar_density_l2
-                        ChatTopBarDensityTier.FULL_EXPANDED -> R.string.chat_topbar_density_l3
-                    },
-                )
+            for (tier in entries) {
+                val isSelected = tier == selected
                 val segBg by animateColorAsState(
-                    targetValue = if (selected) {
+                    targetValue = if (isSelected) {
                         tokens.colors.softTint(tokens.colors.accent, strong = true)
                     } else {
                         Color.Transparent
                     },
                     animationSpec = tween(durationMillis = 120),
-                    label = "overflowTopBarDensityBg",
+                    label = "overflowDensitySegmentBg",
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 28.dp)
+                        .heightIn(min = 26.dp)
                         .clip(trackShape)
                         .background(segBg)
                         .then(
-                            if (selected) {
+                            if (isSelected) {
                                 Modifier.border(
                                     width = 0.8.dp,
                                     color = tokens.colors.accent.copy(alpha = 0.45f),
@@ -756,14 +941,14 @@ private fun OverflowTopBarDensityRow(
                             },
                         )
                         .clickable { onSelect(tier) }
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
                 ) {
                     Text(
-                        text = tierLabel,
-                        fontSize = 11.sp,
+                        text = labelFor(tier),
+                        fontSize = 10.5.sp,
                         lineHeight = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) tokens.colors.accent else tokens.colors.inkSecondary,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) tokens.colors.accent else tokens.colors.inkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

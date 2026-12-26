@@ -1381,4 +1381,17 @@
     <string name="chat_progress_micro_goal">Goal</string>
     <string name="chat_progress_micro_expand_desc">Tap or swipe up to expand live progress</string>
     <string name="chat_progress_swipe_resize_desc">Swipe up or down to resize progress bar</string>
+    <string name="chat_chrome_density_title">Bar layout</string>
+    <string name="chat_chrome_density_scope_session">Per chat</string>
+    <string name="chat_chrome_density_scope_global">Global</string>
+    <string name="chat_chrome_density_row_top">Top</string>
+    <string name="chat_chrome_density_row_bottom">Live</string>
+    <string name="chat_chrome_density_top_l1_short">Minimal</string>
+    <string name="chat_chrome_density_top_l2_short">Compact</string>
+    <string name="chat_chrome_density_top_l3_short">Full</string>
+    <string name="chat_chrome_density_bottom_l1_short">Hairline</string>
+    <string name="chat_chrome_density_bottom_l2_short">Summary</string>
+    <string name="chat_chrome_density_bottom_l3_short">Expanded</string>
+    <string name="chat_chrome_density_apply_all">Apply to all chats</string>
+    <string name="chat_chrome_density_apply_all_toast">Applied current bar layout to all chats</string>
 </resources>

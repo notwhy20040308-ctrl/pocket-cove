@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -245,25 +246,58 @@ internal fun BoxScope.UnifiedChatComposer(
         val appContext = LocalContext.current.applicationContext
         val haptics = LocalHapticFeedback.current
         val tierScope = rememberCoroutineScope()
-        var runProgressTier by remember(session.id) { mutableStateOf(RunProgressDensityTier.DEFAULT) }
-        LaunchedEffect(session.id) {
-            if (session.id.isNotBlank()) {
-                runProgressTier = withContext(Dispatchers.IO) {
-                    PocketStore(appContext).use { store ->
-                        RunProgressDensityTier.readForSession(store, session.id)
-                    }
+        val densityCacheKey = remember(appContext, session.id) {
+            val sid = session.id.trim()
+            if (sid.isEmpty()) "" else "${PairedHostRegistry.activeId(appContext)}:$sid"
+        }
+        val chromeDensityRev by ChatChromeDensityBus.revision.collectAsState()
+        var chromeDensity by remember(densityCacheKey) {
+            mutableStateOf(
+                ChatChromeDensityBus.cachedOrNull(densityCacheKey) ?: ChatChromeDensitySnapshot(
+                    scope = ChatChromeDensityScope.DEFAULT,
+                    topTier = ChatTopBarDensityTier.DEFAULT,
+                    bottomTier = RunProgressDensityTier.DEFAULT,
+                ),
+            )
+        }
+        LaunchedEffect(densityCacheKey, session.id, chromeDensityRev) {
+            if (session.id.isBlank()) return@LaunchedEffect
+            val cached = ChatChromeDensityBus.cachedOrNull(densityCacheKey)
+            if (cached != null) {
+                chromeDensity = cached
+            } else {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching {
+                        PocketStore(appContext).use { store ->
+                            ChatChromeDensityPolicy.readSnapshot(store, session.id)
+                        }
+                    }.getOrNull()
+                }
+                if (loaded != null) {
+                    ChatChromeDensityBus.seedIfAbsent(densityCacheKey, loaded)
+                    chromeDensity = loaded
                 }
             }
         }
-        val updateRunProgressTier: (RunProgressDensityTier) -> Unit = remember(session.id, appContext, tierScope) {
+        val runProgressTier = chromeDensity.bottomTier
+        val updateRunProgressTier: (RunProgressDensityTier) -> Unit = remember(densityCacheKey, session.id, appContext, tierScope) {
             { next ->
-                if (runProgressTier != next) {
-                    runProgressTier = next
+                val current = chromeDensity
+                if (current.bottomTier != next) {
+                    val isGlobal = current.scope == ChatChromeDensityScope.GLOBAL_SYNC
+                    val optimistic = current.copy(
+                        bottomTier = next,
+                        epoch = if (isGlobal) current.epoch + 1L else current.epoch,
+                    )
+                    chromeDensity = optimistic
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    ChatChromeDensityBus.publish(densityCacheKey, optimistic, invalidateOthers = isGlobal)
                     if (session.id.isNotBlank()) {
                         tierScope.launch(Dispatchers.IO) {
-                            PocketStore(appContext).use { store ->
-                                RunProgressDensityTier.writeForSession(store, session.id, next)
+                            runCatching {
+                                PocketStore(appContext).use { store ->
+                                    ChatChromeDensityPolicy.writeBottomTier(store, session.id, next)
+                                }
                             }
                         }
                     }
