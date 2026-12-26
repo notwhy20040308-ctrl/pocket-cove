@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
@@ -64,6 +65,7 @@ import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 internal fun ReaderFloatingTopBar(
     fileName: String,
     parentDirSubtitle: String,
+    onNavigateBack: (() -> Unit)? = null,
     activeHeadingTitle: String?,
     scrollProgress: Float,
     showHeadingSubtitle: Boolean,
@@ -134,8 +136,23 @@ internal fun ReaderFloatingTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 50.dp)
-                    .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = if (onNavigateBack != null) 8.dp else 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             ) {
+                if (onNavigateBack != null) {
+                    ReaderTopBarIconButton(
+                        contentDescription = stringResource(R.string.common_back),
+                        active = false,
+                        activeTint = skinTokens.colors.accent,
+                        onClick = onNavigateBack,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = tokens.inkPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp),

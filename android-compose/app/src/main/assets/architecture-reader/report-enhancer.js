@@ -64,6 +64,7 @@
       #pk-toc-fab {
         position: fixed; right: 12px; bottom: 14px; z-index: 9991;
         display: inline-flex; align-items: center; gap: 6px;
+        min-height: 0; min-width: 0;
         max-width: min(70vw, 240px); padding: 8px 13px; border-radius: 999px;
         border: 1px solid ${isDark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.12)"};
         background: ${isDark ? "rgba(15, 23, 42, 0.90)" : "rgba(255, 255, 255, 0.92)"};
@@ -102,6 +103,7 @@
       }
       .pk-toc-close {
         border: none; background: transparent; color: inherit;
+        min-height: 0; min-width: 0;
         font-size: 13px; font-weight: 600; padding: 4px 8px; cursor: pointer;
         opacity: 0.78;
       }
@@ -142,6 +144,7 @@
         border: 1px solid ${isDark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.14)"};
         background: ${isDark ? "rgba(30,41,59,0.85)" : "rgba(241,245,249,0.92)"};
         color: inherit; border-radius: 999px; padding: 5px 10px;
+        min-height: 0; min-width: 0;
         font: 600 11.5px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
         cursor: pointer; flex-shrink: 0;
       }
@@ -203,18 +206,31 @@
     }
   }
 
+  function isVisibleHeading(el) {
+    if (!el) return false;
+    if (el.closest("dialog:not([open]), [hidden], [aria-hidden='true'], template")) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") return false;
+    } catch (_) {}
+    const rects = el.getClientRects();
+    return rects && rects.length > 0;
+  }
+
   function setupTocDrawer() {
     if (document.getElementById("pk-toc-fab")) return;
     let headings = [...document.querySelectorAll("main h2, article h2, section h2, h2")];
     const seen = new Set();
     headings = headings.filter((h) => {
       const txt = (h.textContent || "").trim();
-      if (!txt || seen.has(h)) return false;
+      if (!txt || seen.has(h) || !isVisibleHeading(h)) return false;
       seen.add(h);
       return true;
     });
     if (headings.length < 2) {
-      headings = [...document.querySelectorAll("h1, h2, h3")].filter((h) => (h.textContent || "").trim().length > 0);
+      headings = [...document.querySelectorAll("h1, h2, h3")].filter(
+        (h) => (h.textContent || "").trim().length > 0 && isVisibleHeading(h)
+      );
     }
     if (headings.length < 2) return;
 

@@ -11,8 +11,10 @@ import {
   extractHtmlTextAssetRefs,
   extractMarkdownImageRefs,
   normalizeHtmlDocumentMediaTarget,
+  normalizeHtmlRelativePageTarget,
   resolveLocalImageFile,
 } from "../gateway/shared/markdown-embedded-media.mjs";
+import { documentMediaRoots } from "../gateway/contracts/rich-media-roots.mjs";
 import { richNodes, safeDisplay } from "../gateway/application/rich-text.mjs";
 import { extractMarkdownFileRefs, normalizeMarkdownFileTarget } from "../gateway/shared/markdown-file-refs.mjs";
 import { resolveAllowedDocumentPath } from "../gateway/contracts/document-roots.mjs";
@@ -763,4 +765,119 @@ test("leading-slash Windows drive paths (/C:/...) resolve cleanly for chat media
     "C:\\Users\\Sample\\outputs\\Workflow.md"
   );
   assert.equal(parentResolved?.file, "C:\\Users\\Sample\\secret.png");
+});
+
+test("documentMediaRoots merges documentRoots with non-empty richMediaRoots while respecting explicit empty disable, and subPath serves sibling HTML pages safely", { skip: process.platform !== "win32" }, async (t) => {
+  assert.equal(normalizeHtmlRelativePageTarget("moon.html?v=1#top"), "moon.html");
+  assert.equal(normalizeHtmlRelativePageTarget("../other/index.htm"), "../other/index.htm");
+  assert.equal(normalizeHtmlRelativePageTarget("notes.md"), "");
+  assert.equal(normalizeHtmlRelativePageTarget("https://example.com/moon.html"), "");
+
+  const sessId = "codex:backlund-main";
+  assert.deepEqual(
+    documentMediaRoots({ richMediaRoots: { [sessId]: [] } }, sessId, "D:\\workspace\\Backlund", ["D:\\workspace\\Backlund"]),
+    []
+  );
+  const mergedRoots = documentMediaRoots(
+    { richMediaRoots: { [sessId]: ["D:\\workspace\\Backlund\\.evidence"] } },
+    sessId,
+    "D:\\workspace\\Backlund",
+    ["D:\\workspace\\Backlund"]
+  );
+  assert.ok(mergedRoots.some((r) => r.toLowerCase() === "d:\\workspace\\backlund\\.evidence"));
+  assert.ok(mergedRoots.some((r) => r.toLowerCase() === "d:\\workspace\\backlund"));
+
+  const baseTmp = join(process.cwd(), ".tmp");
+  await mkdir(baseTmp, { recursive: true });
+  const root = await mkdtemp(join(baseTmp, "html-sibling-page-"));
+  let gateway;
+  t.after(async () => {
+    await gateway?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const projectsDir = join(root, "projects");
+  const projectDir = join(projectsDir, "world");
+  const siblingProjectDir = join(projectsDir, "other-world");
+  const albumDir = join(projectDir, "Releases", "Album");
+  const framesDir = join(albumDir, "frames");
+  const convId = "htmlsib0001";
+  const sessionKey = `antigravity:${convId}`;
+  const brain = join(root, "brain");
+  const logs = join(brain, convId, ".system_generated", "logs");
+  await Promise.all([
+    mkdir(framesDir, { recursive: true }),
+    mkdir(siblingProjectDir, { recursive: true }),
+    mkdir(logs, { recursive: true }),
+  ]);
+
+  const py = process.env.AGENT_POCKET_MEDIA_PYTHON || "python";
+  await exec(py, ["-I", "-B", "-c", [
+    "import sys; from PIL import Image",
+    "Image.new('RGB', (320, 180), '#264653').save(sys.argv[1], 'PNG')",
+    "Image.new('RGB', (320, 180), '#e76f51').save(sys.argv[2], 'PNG')",
+  ].join("\n"), join(framesDir, "01.png"), join(framesDir, "moon-1.png")], { windowsHide: true });
+
+  const indexHtml = join(albumDir, "index.html");
+  const moonHtml = join(albumDir, "moon.html");
+  await writeFile(indexHtml, '<!doctype html><html><body><a href="moon.html">月径</a><img src="frames/01.png"></body></html>', "utf8");
+  await writeFile(moonHtml, '<!doctype html><html><body><h1>Moon</h1><img src="frames/moon-1.png"></body></html>', "utf8");
+  await writeFile(join(projectDir, "README.md"), "# Secret MD\n", "utf8");
+  await writeFile(join(siblingProjectDir, "escape.html"), "<html><body>Escape</body></html>", "utf8");
+
+  await writeFile(join(logs, "transcript.jsonl"), JSON.stringify({
+    step_index: 501,
+    type: "PLANNER_RESPONSE",
+    source: "MODEL",
+    status: "DONE",
+    content: `打开相册 [index.html](file:///${indexHtml.replaceAll("\\", "/")})`,
+    created_at: "2026-12-26T14:00:00.000Z",
+  }) + "\n", "utf8");
+
+  const appKey = "html-sibling-e2e-key";
+  gateway = await createGateway({
+    stateDir: join(root, "state"),
+    appKey,
+    extraDocumentRoots: [projectDir],
+    richMediaRoots: { [sessionKey]: [join(projectDir, ".evidence")] },
+    antigravityBrain: brain,
+    antigravityUsageSnapshot: null,
+    codexHome: join(root, "empty-codex"),
+    lumiDatabase: join(root, "unused.sqlite"),
+  });
+  const port = await listen(gateway.server);
+  const req = (path) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { "X-Pocket-App-Key": appKey } });
+  const encodedKey = encodeURIComponent(sessionKey);
+
+  const hist = await (await req(`/api/agents/sessions/${encodedKey}/messages?limit=5`)).json();
+  const msg = hist.messages.find((m) => m.role === "assistant");
+  const ref = msg.documentRefs[0];
+  const docQuery = `messageId=${encodeURIComponent(msg.id)}&refIndex=${ref.refIndex}&rev=${ref.rev}`;
+
+  // 1. Root Releases/Album/index.html loads frames/01.png even with non-empty richMediaRoots override
+  const rootRes = await req(`/api/agents/sessions/${encodedKey}/messages?view=document&${docQuery}`);
+  assert.equal(rootRes.status, 200);
+  const rootDoc = await rootRes.json();
+  assert.equal(rootDoc.embeddedMedia?.length, 1);
+  assert.equal(rootDoc.embeddedMedia[0].target, "frames/01.png");
+
+  // 2. Sibling subPath=moon.html serves moon.html + its embeddedMedia & dynamic document-media
+  const subRes = await req(`/api/agents/sessions/${encodedKey}/messages?view=document&${docQuery}&subPath=moon.html`);
+  assert.equal(subRes.status, 200);
+  const subDoc = await subRes.json();
+  assert.equal(subDoc.title, "moon.html");
+  assert.ok(subDoc.content.includes("<h1>Moon</h1>"));
+  assert.equal(subDoc.embeddedMedia?.length, 1);
+  assert.equal(subDoc.embeddedMedia[0].target, "frames/moon-1.png");
+
+  const dynSubMedia = await req(
+    `/api/agents/sessions/${encodedKey}/messages?view=document-media&${docQuery}&subPath=moon.html&target=${encodeURIComponent("frames/moon-1.png")}`
+  );
+  assert.equal(dynSubMedia.status, 200);
+
+  // 3. Traversal outside authorized root & non-HTML subPath stay blocked
+  const escapeRes = await req(`/api/agents/sessions/${encodedKey}/messages?view=document&${docQuery}&subPath=${encodeURIComponent("../../../other-world/escape.html")}`);
+  assert.equal(escapeRes.status, 403);
+  const mdSubRes = await req(`/api/agents/sessions/${encodedKey}/messages?view=document&${docQuery}&subPath=${encodeURIComponent("../../README.md")}`);
+  assert.equal(mdSubRes.status, 400);
 });

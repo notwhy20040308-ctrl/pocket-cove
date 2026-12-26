@@ -1,4 +1,5 @@
 import { accessSync, constants as fsConstants, lstatSync } from "node:fs";
+import { posix, win32 } from "node:path";
 import {
   HttpError,
   createInFlightCoalescer,
@@ -18,13 +19,14 @@ import {
 import {
   externalizeHtmlInlineImages,
   extractHtmlTextAssetRefs,
+  normalizeHtmlRelativePageTarget,
 } from "../shared/markdown-embedded-media.mjs";
 import { documentRoots, resolveAllowedDocumentPath, tempReportRoot } from "../contracts/document-roots.mjs";
 import { documentStorage } from "../storage/safe-document.mjs";
 
 const MAX_DOCUMENT_BYTES = 131072;
 export const MAX_HTML_DOCUMENT_BYTES = 4 * 1024 * 1024;
-const MAX_HTML_RAW_READ_BYTES = 16 * 1024 * 1024;
+const MAX_HTML_RAW_READ_BYTES = 32 * 1024 * 1024;
 const MAX_HTML_TEXT_ASSET_BYTES = 65536;
 const MAX_HTML_TEXT_ASSETS_TOTAL_BYTES = 262144;
 const MAX_INLINE_MEDIA_CACHE_BYTES = 32 * 1024 * 1024;
@@ -449,7 +451,7 @@ export function documentPreview({
     return { ...meta, payload };
   }
 
-  async function authorizeDocumentRef(key, { messageId, refIndex, rev }, signal) {
+  async function authorizeDocumentRef(key, { messageId, refIndex, rev, subPath }, signal) {
     if (typeof messageId !== "string" || !/^[\w.:|-]{1,200}$/.test(messageId)) {
       throw new HttpError(400, "INVALID_MESSAGE", "请选择实际消息");
     }
@@ -479,17 +481,36 @@ export function documentPreview({
     const roots = documentRoots(config, key, workspace);
     if (!roots.length) throw forbidden();
     const tempDir = tempReportRoot(config);
-    const resolved = resolveAllowedDocumentPath(ref.rawPath, { workspace, roots, tempReportDir: tempDir });
+    let resolved = resolveAllowedDocumentPath(ref.rawPath, { workspace, roots, tempReportDir: tempDir });
     if (resolved.error === "UNSUPPORTED_TYPE") throw unsupportedType();
     if (resolved.error) throw resolved.reason === "OUTSIDE_ROOT" ? outsideRoot() : forbidden();
+
+    if (subPath !== undefined && subPath !== "") {
+      if (resolved.docKind !== "html" || resolved.isTempReport === true) throw forbidden();
+      const cleanSub = normalizeHtmlRelativePageTarget(subPath);
+      if (!cleanSub) throw new HttpError(400, "INVALID_DOCUMENT_SUBPATH", "子页面路径无效");
+      const isWinFile = /^[a-z]:[\\/]/i.test(resolved.file);
+      const baseDir = isWinFile ? win32.dirname(resolved.file) : posix.dirname(resolved.file);
+      const siblingCandidate = isWinFile ? win32.resolve(baseDir, cleanSub) : posix.resolve(baseDir, cleanSub);
+      const subResolved = resolveAllowedDocumentPath(siblingCandidate, {
+        workspace,
+        roots,
+        tempReportDir: undefined,
+      });
+      if (subResolved.error === "UNSUPPORTED_TYPE") throw unsupportedType();
+      if (subResolved.error || subResolved.docKind !== "html") {
+        throw subResolved.reason === "OUTSIDE_ROOT" ? outsideRoot() : forbidden();
+      }
+      resolved = subResolved;
+    }
 
     return { session, workspace, currentRev, roots, resolved };
   }
 
-  async function resolveDocumentTarget(key, { messageId, refIndex, rev }, signal) {
+  async function resolveDocumentTarget(key, { messageId, refIndex, rev, subPath }, signal) {
     const { session, workspace, currentRev, resolved } = await authorizeDocumentRef(
       key,
-      { messageId, refIndex, rev },
+      { messageId, refIndex, rev, subPath },
       signal
     );
     return {
@@ -504,12 +525,12 @@ export function documentPreview({
 
   async function readDocument(
     key,
-    { messageId, refIndex, rev, ifNoneMatch, acceptEncoding },
+    { messageId, refIndex, rev, subPath, ifNoneMatch, acceptEncoding },
     signal
   ) {
     const { session, workspace, currentRev, roots, resolved } = await authorizeDocumentRef(
       key,
-      { messageId, refIndex, rev },
+      { messageId, refIndex, rev, subPath },
       signal
     );
 

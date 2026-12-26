@@ -127,6 +127,10 @@ internal sealed interface SandboxNavigationDecision {
         val assetKey: String,
         val relativeTarget: String = assetKey,
     ) : SandboxNavigationDecision
+    data class OpenDocumentPage(
+        val assetKey: String,
+        val relativeTarget: String = assetKey,
+    ) : SandboxNavigationDecision
     data class DelegateExternalHttps(val href: String) : SandboxNavigationDecision
     data object Block : SandboxNavigationDecision
 }
@@ -231,22 +235,23 @@ private val VIEWPORT_META_TAG_REGEX = Regex(
     """<meta\b[^>]*\bname\s*=\s*["']viewport["'][^>]*>""",
     setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
 )
+private val CSP_META_TAG_REGEX = Regex(
+    """<meta\b[^>]*\bhttp-equiv\s*=\s*["']?content-security-policy["']?[^>]*>""",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+)
 
 internal const val HTML_MOBILE_GUARDRAILS_CSS =
     "html,body{max-width:100vw!important;overflow-x:clip!important;margin:0;-webkit-text-size-adjust:100%;}" +
         "main,article,section,header,footer{max-width:100%!important;box-sizing:border-box;}" +
         "code,.font-mono,kbd,samp{overflow-wrap:anywhere!important;word-break:break-word!important;}" +
         "pre{max-width:100%!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch;}" +
-        "@layer base{img,svg,canvas,video{height:auto;}}" +
-        "img,svg,canvas,video{max-width:100%!important;}" +
+        "@layer base{img,svg,canvas,video{max-width:100%;height:auto;}}" +
         ".mermaid{max-width:100%!important;overflow-x:auto!important;}" +
-        "@media (max-width:640px){" +
-        "main{padding:14px 12px 84px!important;}" +
-        "article{padding:14px!important;border-radius:14px!important;}" +
+        "@layer base{@media (max-width:640px){" +
         "main *{min-width:0;}" +
         "main .flex{flex-wrap:wrap;}" +
-        "main .h-11,main .h-12{height:auto!important;min-height:2.75rem;padding-top:6px!important;padding-bottom:6px!important;}" +
-        "}"
+        "main .h-11,main .h-12{height:auto;min-height:2.75rem;padding-top:6px;padding-bottom:6px;}" +
+        "}}"
 
 private val REPORT_MAIN_HEADERS = mapOf(
     "Content-Security-Policy" to HTML_REPORT_CSP,
@@ -271,6 +276,7 @@ internal val DOCUMENT_ASSET_HEADERS = mapOf(
 private val FORBIDDEN_ENCODED_PATH_REGEX = Regex("""%(?:00|2e|2f|5c)""", RegexOption.IGNORE_CASE)
 private val DYNAMIC_HTML_IMAGE_EXTS = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 private val DYNAMIC_HTML_MEDIA_EXTS = DYNAMIC_HTML_IMAGE_EXTS + ".mp4"
+private val DOCUMENT_HTML_PAGE_EXTS = listOf(".html", ".htm")
 
 internal fun isSupportedDynamicHtmlImageKey(assetKey: String): Boolean {
     val lower = assetKey.lowercase(Locale.ROOT)
@@ -282,6 +288,36 @@ internal fun isSupportedDynamicHtmlMediaKey(assetKey: String): Boolean {
     val lower = assetKey.lowercase(Locale.ROOT)
     if (lower.startsWith("__assets/") || lower.startsWith("__pocket_inline/")) return false
     return DYNAMIC_HTML_MEDIA_EXTS.any { lower.endsWith(it) }
+}
+
+internal fun isSupportedDocumentHtmlPageKey(assetKey: String): Boolean {
+    val lower = assetKey.lowercase(Locale.ROOT)
+    if (lower.startsWith("__assets/") || lower.startsWith("__pocket_inline/")) return false
+    return DOCUMENT_HTML_PAGE_EXTS.any { lower.endsWith(it) }
+}
+
+/**
+ * Combines the current HTML document's workspace-relative [currentSubPath] (empty for root)
+ * with a newly navigated [relativeTarget] (e.g. `moon.html` or `../other/index.html`) into a
+ * single normalized relative path rooted at the original message document's directory.
+ */
+internal fun combineHtmlSubPath(
+    currentSubPath: String,
+    relativeTarget: String,
+): String? {
+    val cleanRel = normalizeRelativeTargetPreservingCase(relativeTarget, allowParent = true) ?: return null
+    val lowerRel = cleanRel.lowercase(Locale.ROOT)
+    if (!isSupportedDocumentHtmlPageKey(lowerRel)) return null
+    val base = normalizeRelativeTargetPreservingCase(currentSubPath, allowParent = true)
+    val baseDirSegments = if (base == null) {
+        emptyList()
+    } else {
+        val parts = base.split('/')
+        if (parts.size <= 1) emptyList() else parts.dropLast(1)
+    }
+    val combinedRaw = (baseDirSegments + cleanRel.split('/')).joinToString("/")
+    val normalized = normalizeRelativeTargetPreservingCase(combinedRaw, allowParent = true) ?: return null
+    return normalized.takeIf { isSupportedDocumentHtmlPageKey(it.lowercase(Locale.ROOT)) }
 }
 
 private fun encodeSandboxPathSegment(segment: String): String {
@@ -608,7 +644,10 @@ internal fun prepareHtmlReportDocument(
     val safeInk = sanitizeCssHex(inkPrimaryHex, if (night) "#e2e8f0" else "#0f172a")
     val safeAccent = sanitizeCssHex(accentHex, "#188668")
 
-    val rewritten = VIEWPORT_META_TAG_REGEX.replace(rewriteKnownCdnUrls(rawHtml), "")
+    val rewritten = CSP_META_TAG_REGEX.replace(
+        VIEWPORT_META_TAG_REGEX.replace(rewriteKnownCdnUrls(rawHtml), ""),
+        "",
+    )
     val viewportTag = when (viewportMode) {
         HtmlReportViewportMode.MOBILE_FIT ->
             """<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes">"""
@@ -629,7 +668,7 @@ internal fun prepareHtmlReportDocument(
         append(";--pocket-accent:")
         append(safeAccent)
         append(";}")
-        append("@layer base{html,body{background-color:var(--pocket-bg);color:var(--pocket-ink);}}")
+        append("@layer base{body{background-color:var(--pocket-bg);color:var(--pocket-ink);}}")
         append("</style>\n")
         if (viewportMode == HtmlReportViewportMode.MOBILE_FIT) {
             append("""<style id="pocket-mobile-guardrails">""")
@@ -925,6 +964,7 @@ internal fun resolveSandboxNavigation(
     allowedDocumentMedia: Set<String> = emptySet(),
     mainDocumentUrl: String = REPORT_MAIN_URL,
     allowDynamicDocumentMedia: Boolean = false,
+    allowDocumentPageNavigation: Boolean = false,
 ): SandboxNavigationDecision {
     if (profile != SandboxProfile.HTML_REPORT || !isForMainFrame) {
         return SandboxNavigationDecision.Block
@@ -936,7 +976,7 @@ internal fun resolveSandboxNavigation(
     ) {
         return SandboxNavigationDecision.AllowInPageFragment
     }
-    if (allowedDocumentMedia.isNotEmpty() || allowDynamicDocumentMedia) {
+    if (allowedDocumentMedia.isNotEmpty() || allowDynamicDocumentMedia || allowDocumentPageNavigation) {
         val uri = runCatching { URI(trimmed) }.getOrNull()
         val scheme = uri?.scheme?.lowercase(Locale.ROOT)
         val host = uri?.host?.lowercase(Locale.ROOT)
@@ -957,6 +997,15 @@ internal fun resolveSandboxNavigation(
                         assetKey = assetKey,
                         relativeTarget = if (useOriginalCase) relativeTarget else assetKey,
                     )
+                }
+                if (allowDocumentPageNavigation && isSupportedDocumentHtmlPageKey(assetKey)) {
+                    val mainPath = runCatching { URI(mainDocumentUrl).rawPath }.getOrNull()
+                    if (mainPath != uri.rawPath) {
+                        return SandboxNavigationDecision.OpenDocumentPage(
+                            assetKey = assetKey,
+                            relativeTarget = relativeTarget,
+                        )
+                    }
                 }
             }
         }

@@ -50,7 +50,8 @@ class HtmlReportSandboxTest {
         assertTrue(nightDoc.contains("--pocket-bg:#0c1218"))
         assertTrue(nightDoc.contains("--pocket-ink:#eaf2f6"))
         assertTrue(nightDoc.contains("--pocket-accent:#2abaaa"))
-        assertTrue(nightDoc.contains("@layer base{html,body{background-color:var(--pocket-bg);color:var(--pocket-ink);}}"))
+        assertTrue(nightDoc.contains("@layer base{body{background-color:var(--pocket-bg);color:var(--pocket-ink);}}"))
+        assertFalse(nightDoc.contains("html,body{background-color:var(--pocket-bg)"))
         assertTrue(nightDoc.contains("""id="pocket-mobile-guardrails""""))
         assertTrue(nightDoc.contains("""<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes">"""))
         assertTrue(nightDoc.contains("window.tailwind=window.tailwind||{config:{}};"))
@@ -1032,9 +1033,11 @@ class HtmlReportSandboxTest {
             ),
         )
 
-        // Mobile guardrails keep height:auto inside @layer base so author gallery height:100%/object-fit:contain wins
-        assertTrue(HTML_MOBILE_GUARDRAILS_CSS.contains("@layer base{img,svg,canvas,video{height:auto;}}"))
-        assertFalse(HTML_MOBILE_GUARDRAILS_CSS.contains("img,svg,canvas,video{max-width:100%!important;height:auto!important;}"))
+        // Mobile guardrails keep responsive img/main/article overrides inside @layer base without destructive !important
+        assertTrue(HTML_MOBILE_GUARDRAILS_CSS.contains("@layer base{img,svg,canvas,video{max-width:100%;height:auto;}}"))
+        assertFalse(HTML_MOBILE_GUARDRAILS_CSS.contains("main{padding:14px"))
+        assertFalse(HTML_MOBILE_GUARDRAILS_CSS.contains("article{padding:14px"))
+        assertFalse(HTML_MOBILE_GUARDRAILS_CSS.contains("img,svg,canvas,video{max-width:100%!important"))
 
         // DocumentDynamicMediaResolver coalesces concurrent requests & refreshes on demand
         var fetchCount = 0
@@ -1057,5 +1060,92 @@ class HtmlReportSandboxTest {
         val refreshed = resolver.resolve("../../../.worktrees/worker-b/art/walk/EntryHall.png", forceRefresh = true)
         assertEquals(2, fetchCount)
         assertEquals("media-id-2-000000", refreshed?.mediaId)
+    }
+
+    @Test
+    fun htmlSandboxStripsMetaCspAndResolvesSiblingHtmlPageNavigation() {
+        val albumHtml = """
+            <!doctype html>
+            <html lang="zh-CN">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+              <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+              <title>夜渡</title>
+            </head>
+            <body><main><a href="moon.html">月径对照</a></main></body>
+            </html>
+        """.trimIndent()
+
+        val prepared = prepareHtmlReportDocument(
+            rawHtml = albumHtml,
+            night = true,
+            accentHex = "#188668",
+            surfaceBgHex = "#101010",
+            inkPrimaryHex = "#eaf2f6",
+        )
+        assertFalse("Embedded meta CSP must be stripped so HTTP HTML_REPORT_CSP is authoritative", prepared.contains("Content-Security-Policy"))
+        assertTrue(prepared.contains("""<a href="moon.html">月径对照</a>"""))
+
+        val mainUrl = buildHtmlReportMainUrl(".evidence/Span/PrintStreet/Authoring/Night/Album/Pilot01/index.html")
+        val moonUrl = java.net.URI(mainUrl).resolve("moon.html").toString()
+        assertEquals(
+            SandboxNavigationDecision.OpenDocumentPage(assetKey = "moon.html", relativeTarget = "moon.html"),
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = moonUrl,
+                isForMainFrame = true,
+                mainDocumentUrl = mainUrl,
+                allowDynamicDocumentMedia = true,
+                allowDocumentPageNavigation = true,
+            ),
+        )
+        assertEquals(
+            SandboxNavigationDecision.Block,
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = moonUrl,
+                isForMainFrame = true,
+                mainDocumentUrl = mainUrl,
+                allowDocumentPageNavigation = false,
+            ),
+        )
+        assertEquals(
+            SandboxNavigationDecision.Block,
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = mainUrl,
+                isForMainFrame = true,
+                mainDocumentUrl = mainUrl,
+                allowDocumentPageNavigation = true,
+            ),
+        )
+        assertEquals(
+            SandboxNavigationDecision.Block,
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = java.net.URI(mainUrl).resolve("notes.md").toString(),
+                isForMainFrame = true,
+                mainDocumentUrl = mainUrl,
+                allowDocumentPageNavigation = true,
+            ),
+        )
+
+        assertEquals("moon.html", combineHtmlSubPath("", "moon.html"))
+        assertEquals("sub/b.html", combineHtmlSubPath("sub/a.html", "b.html"))
+        assertEquals("index.html", combineHtmlSubPath("sub/a.html", "../index.html"))
+        assertEquals("../Other/index.html", combineHtmlSubPath("", "../Other/index.html"))
+        assertNull(combineHtmlSubPath("", "notes.md"))
+
+        val req = ReaderSheetRequest.MessageMarkdownDoc(
+            sessionId = "codex:s1",
+            messageId = "msg-1",
+            refIndex = 0,
+            fileName = "moon.html",
+            rev = "abc12345",
+            subPath = "moon.html",
+        )
+        assertTrue(buildMarkdownDocPath(req).contains("subPath=moon.html"))
+        assertTrue(buildDocumentMediaPath(req, "frames/moon-1-1.png").contains("subPath=moon.html"))
     }
 }

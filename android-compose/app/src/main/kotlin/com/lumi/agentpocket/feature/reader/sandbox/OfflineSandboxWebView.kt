@@ -55,8 +55,10 @@ private class OfflineSandboxWebViewClient(
     private val allowedDocumentAssetsProvider: () -> Set<String>,
     private val allowedDocumentMediaProvider: () -> Set<String>,
     private val allowDynamicDocumentMediaProvider: () -> Boolean,
+    private val allowDocumentPageNavigationProvider: () -> Boolean,
     private val onLoadDocumentAsset: ((String) -> WebResourceResponse?)?,
     private val onOpenDocumentMedia: ((String) -> Unit)?,
+    private val onOpenDocumentPage: ((String) -> Unit)?,
     private val onExternalLinkClick: ((String) -> Unit)?,
     private val onRenderFailure: () -> Unit,
 ) : WebViewClient() {
@@ -77,11 +79,16 @@ private class OfflineSandboxWebViewClient(
                 allowedDocumentMedia = allowedDocumentMediaProvider(),
                 mainDocumentUrl = mainDocumentUrl,
                 allowDynamicDocumentMedia = allowDynamicDocumentMediaProvider(),
+                allowDocumentPageNavigation = allowDocumentPageNavigationProvider(),
             )
         ) {
             SandboxNavigationDecision.AllowInPageFragment -> false
             is SandboxNavigationDecision.OpenDocumentAsset -> {
                 onOpenDocumentMedia?.invoke(decision.relativeTarget)
+                true
+            }
+            is SandboxNavigationDecision.OpenDocumentPage -> {
+                onOpenDocumentPage?.invoke(decision.relativeTarget)
                 true
             }
             is SandboxNavigationDecision.DelegateExternalHttps -> {
@@ -187,6 +194,7 @@ internal fun OfflineSandboxWebView(
     allowDynamicDocumentMedia: Boolean = false,
     onLoadDocumentAsset: ((String) -> WebResourceResponse?)? = null,
     onOpenDocumentMedia: ((String) -> Unit)? = null,
+    onOpenDocumentPage: ((String) -> Unit)? = null,
     onExternalLinkClick: ((String) -> Unit)? = null,
     interactiveTouch: Boolean = true,
     mermaidCallbacks: MermaidSandboxCallbacks? = null,
@@ -197,6 +205,7 @@ internal fun OfflineSandboxWebView(
     val currentAllowDynamicMedia by rememberUpdatedState(allowDynamicDocumentMedia)
     val currentLoadDocumentAsset by rememberUpdatedState(onLoadDocumentAsset)
     val currentOpenDocumentMedia by rememberUpdatedState(onOpenDocumentMedia)
+    val currentOpenDocumentPage by rememberUpdatedState(onOpenDocumentPage)
     val currentExternalClick by rememberUpdatedState(onExternalLinkClick)
     val currentMermaidCallbacks by rememberUpdatedState(mermaidCallbacks)
     val currentRenderFailure by rememberUpdatedState(onRenderFailure)
@@ -212,6 +221,10 @@ internal fun OfflineSandboxWebView(
             modifier = modifier,
             factory = { context ->
                 WebView(context).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     configureZeroNetworkSandboxSettings(
                         webView = this,
                         enablePinchZoom = enablePinchZoom,
@@ -242,8 +255,10 @@ internal fun OfflineSandboxWebView(
                         allowedDocumentAssetsProvider = { currentAllowedAssets },
                         allowedDocumentMediaProvider = { currentAllowedMedia },
                         allowDynamicDocumentMediaProvider = { currentAllowDynamicMedia },
+                        allowDocumentPageNavigationProvider = { currentOpenDocumentPage != null },
                         onLoadDocumentAsset = { target -> currentLoadDocumentAsset?.invoke(target) },
                         onOpenDocumentMedia = { target -> currentOpenDocumentMedia?.invoke(target) },
+                        onOpenDocumentPage = { target -> currentOpenDocumentPage?.invoke(target) },
                         onExternalLinkClick = { href -> currentExternalClick?.invoke(href) },
                         onRenderFailure = { currentRenderFailure() },
                     )

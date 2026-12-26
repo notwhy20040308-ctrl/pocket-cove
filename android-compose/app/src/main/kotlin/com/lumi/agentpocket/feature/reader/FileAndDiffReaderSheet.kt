@@ -104,6 +104,8 @@ internal fun FileAndDiffReaderSheet(
     val splitCodeHost = LocalPadSplitCodeHost.current
     val starredHost = LocalStarredDocumentHost.current
     val navController = LocalSessionNavigationController.current
+    val toolChatResources = LocalToolChatResources.current
+    val sessionResourcesFactory = LocalSessionResourcesFactory.current
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val readerTokens = rememberReaderSheetTokens()
@@ -113,6 +115,8 @@ internal fun FileAndDiffReaderSheet(
                 LocalPadSplitCodeHost provides splitCodeHost,
                 LocalStarredDocumentHost provides starredHost,
                 LocalSessionNavigationController provides navController,
+                LocalToolChatResources provides toolChatResources,
+                LocalSessionResourcesFactory provides sessionResourcesFactory,
             ) {
                 FileAndDiffReaderContent(
                     request = request,
@@ -174,6 +178,7 @@ internal fun FileAndDiffReaderContent(
     val tokens = rememberReaderSheetTokens()
 
     var activeRequest by remember(request) { mutableStateOf(request) }
+    var htmlPageBackStack by remember(request) { mutableStateOf<List<ReaderSheetRequest.MessageMarkdownDoc>>(emptyList()) }
     val onDockToRightSplit: (() -> Unit)? = splitCodeHost?.let { host ->
         {
             host.openInRightSplit(activeRequest)
@@ -183,7 +188,11 @@ internal fun FileAndDiffReaderContent(
 
     var loadState by remember(activeRequest) { mutableStateOf<ReaderLoadState>(ReaderLoadState.Loading) }
     var openedLightbox by remember(activeRequest) { mutableStateOf<OpenedRichMediaImage?>(null) }
-    val sessionResources = LocalToolChatResources.current?.takeIf { it.parentSessionId == activeRequest.sessionId }
+    val inheritedSessionResources = LocalToolChatResources.current?.takeIf { it.parentSessionId == activeRequest.sessionId }
+    val sessionResourcesFactory = LocalSessionResourcesFactory.current
+    val sessionResources = remember(inheritedSessionResources, sessionResourcesFactory, activeRequest.sessionId) {
+        inheritedSessionResources ?: sessionResourcesFactory?.invoke(activeRequest.sessionId)
+    }
     val activeMarkdownRequest = activeRequest as? ReaderSheetRequest.MessageMarkdownDoc
     var selectedEvent by remember(activeRequest) { mutableStateOf<String?>(null) }
     var historyOpen by remember(activeRequest) { mutableStateOf(false) }
@@ -510,6 +519,13 @@ internal fun FileAndDiffReaderContent(
     BackHandler(enabled = htmlImmersiveNow) {
         htmlImmersiveFullscreen = false
     }
+    BackHandler(enabled = !htmlImmersiveNow && htmlPageBackStack.isNotEmpty()) {
+        val previous = htmlPageBackStack.lastOrNull()
+        if (previous != null) {
+            htmlPageBackStack = htmlPageBackStack.dropLast(1)
+            activeRequest = previous
+        }
+    }
 
     val versionAvailable = loadState is ReaderLoadState.MarkdownLoaded || loadState is ReaderLoadState.DiffLoaded
     val mdReview = (loadState as? ReaderLoadState.MarkdownLoaded)?.payload?.review
@@ -718,7 +734,7 @@ internal fun FileAndDiffReaderContent(
                         if (payload.isHtml) {
                             ReaderHtmlViewport(
                                 rawHtml = payload.content,
-                                stableKey = "reader-html:${activeRequest.sessionId}:${payload.fileName}:${payload.revision}:${payload.review?.content.orEmpty()}",
+                                stableKey = "reader-html:${activeRequest.sessionId}:${payload.fileName}:${activeMarkdownRequest?.subPath.orEmpty()}:${payload.revision}:${payload.review?.content.orEmpty()}",
                                 truncated = payload.truncated,
                                 displayPath = payload.displayPath.ifBlank { payload.fileName },
                                 viewportMode = htmlViewportMode,
@@ -727,6 +743,26 @@ internal fun FileAndDiffReaderContent(
                                 onExitFullscreen = { htmlImmersiveFullscreen = false },
                                 embeddedAssets = payload.embeddedAssets,
                                 mediaHost = mediaHost,
+                                onOpenDocumentPage = if (activeMarkdownRequest != null && !isReaderDemoSession(activeRequest.sessionId)) {
+                                    { relativeTarget ->
+                                        val nextSubPath = combineHtmlSubPath(
+                                            currentSubPath = activeMarkdownRequest.subPath,
+                                            relativeTarget = relativeTarget,
+                                        )
+                                        if (nextSubPath != null) {
+                                            val nextReq = activeMarkdownRequest.copy(
+                                                subPath = nextSubPath,
+                                                fileName = extractFileBasename(nextSubPath).ifBlank { relativeTarget },
+                                            )
+                                            if (nextReq != activeMarkdownRequest) {
+                                                htmlPageBackStack = (htmlPageBackStack + activeMarkdownRequest).takeLast(12)
+                                                activeRequest = nextReq
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 onOpenExternalLink = { href -> SafeExternalLink.openExternalHttpsLink(ctx, href, onToast) },
                                 onSwitchToRaw = {
                                     htmlImmersiveFullscreen = false
@@ -897,6 +933,17 @@ internal fun FileAndDiffReaderContent(
                 ReaderFloatingTopBar(
                     fileName = headerFileName,
                     parentDirSubtitle = parentDirSubtitle,
+                    onNavigateBack = if (htmlPageBackStack.isNotEmpty()) {
+                        {
+                            val previous = htmlPageBackStack.lastOrNull()
+                            if (previous != null) {
+                                htmlPageBackStack = htmlPageBackStack.dropLast(1)
+                                activeRequest = previous
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     activeHeadingTitle = activeHeadingTitle,
                     scrollProgress = scrollProgress,
                     showHeadingSubtitle = showHeadingSubtitle,
@@ -1081,6 +1128,7 @@ internal fun FileAndDiffReaderContent(
                 onOpenDoc = { nextDoc ->
                     bookmarksSheetOpen = false
                     if (nextDoc != activeRequest) {
+                        htmlPageBackStack = emptyList()
                         activeRequest = nextDoc
                         onSwitchRequest?.invoke(nextDoc)
                     }

@@ -384,6 +384,7 @@ public fun PocketBottomSheetHost(
             ) {
                 val sheetMotionMod = Modifier
                     .fillMaxWidth()
+                    .then(if (spec.fullBleedTop) Modifier.fillMaxHeight() else Modifier)
                     .onSizeChanged { sz ->
                         val h = sz.height.toFloat()
                         if (h <= 1f) return@onSizeChanged

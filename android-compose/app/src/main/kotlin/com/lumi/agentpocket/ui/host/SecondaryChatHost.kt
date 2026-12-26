@@ -257,6 +257,16 @@ internal fun SecondaryChatHost(
         LocalHandoffDraftSlot provides if (remote == null) LocalHandoffDraftSlot.current else { _ -> },
         LocalPadWorkbenchBridge provides paneBridge,
         LocalToolChatResources provides resources,
+        LocalSessionResourcesFactory provides remember(ctx, vm.store, vm.richMediaClient) {
+            { targetSessionId ->
+                if (targetSessionId.isBlank()) {
+                    null
+                } else {
+                    val agent = targetSessionId.substringBefore(':', "")
+                    SessionChatResources(ctx.applicationContext, vm.store, targetSessionId, agent, vm.richMediaClient)
+                }
+            }
+        },
         LocalSessionRoundUsage provides vm.sessionRoundUsage,
         LocalOpenSessionReference provides { target ->
             continuity.capture()

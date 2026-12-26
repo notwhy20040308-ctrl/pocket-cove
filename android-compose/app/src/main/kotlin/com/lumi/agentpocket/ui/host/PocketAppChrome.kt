@@ -278,6 +278,17 @@ internal fun PocketAppRootCompositionLocals(
             }
         }
     }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val sessionResourcesFactory: (String) -> SessionChatResources? = remember(ctx, vm.store, vm.richMediaClient) {
+        { targetSessionId ->
+            if (targetSessionId.isBlank()) {
+                null
+            } else {
+                val agent = targetSessionId.substringBefore(':', "")
+                SessionChatResources(ctx.applicationContext, vm.store, targetSessionId, agent, vm.richMediaClient)
+            }
+        }
+    }
     CompositionLocalProvider(
         LocalHostHubController provides hostHubController,
         LocalSessionPin provides vm::setSessionPin,
@@ -303,6 +314,7 @@ internal fun PocketAppRootCompositionLocals(
             onSelectEdgeHandleSide = vm::setEdgeHandleLeft,
         ),
         LocalToolChatResources provides resources,
+        LocalSessionResourcesFactory provides sessionResourcesFactory,
         LocalSessionRoundUsage provides vm.sessionRoundUsage,
         LocalOpenSessionReference provides openSessionReference,
         LocalActiveSessionPrefix provides resolveSessionPlatformPrefix(

@@ -120,6 +120,7 @@ internal fun ReaderHtmlViewport(
     onExitFullscreen: (() -> Unit)? = null,
     embeddedAssets: Map<String, HtmlEmbeddedAsset> = emptyMap(),
     mediaHost: MarkdownRichMediaHost? = null,
+    onOpenDocumentPage: ((String) -> Unit)? = null,
     onRetry: () -> Unit = {},
 ) {
     val currentEmbeddedAssets by rememberUpdatedState(embeddedAssets)
@@ -358,6 +359,7 @@ internal fun ReaderHtmlViewport(
                             }
                         }
                     },
+                    onOpenDocumentPage = onOpenDocumentPage,
                     onExternalLinkClick = onOpenExternalLink,
                     onRenderFailure = {
                         viewportState = reduceHtmlSandboxViewportState(

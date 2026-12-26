@@ -5,6 +5,7 @@ import java.net.URLEncoder
 import kotlinx.coroutines.sync.withPermit
 
 internal val LocalToolChatResources = androidx.compose.runtime.staticCompositionLocalOf<SessionChatResources?> { null }
+internal val LocalSessionResourcesFactory = androidx.compose.runtime.staticCompositionLocalOf<((String) -> SessionChatResources?)?> { null }
 
 internal class SessionTurnToolReads(private val load: suspend (String) -> TurnProcessDetail) {
     private val recentTraces = android.util.LruCache<String, TurnProcessDetail>(24)

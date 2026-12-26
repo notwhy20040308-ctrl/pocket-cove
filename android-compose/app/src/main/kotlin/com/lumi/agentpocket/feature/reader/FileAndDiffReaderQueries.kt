@@ -244,13 +244,16 @@ internal fun buildToolChildDiffPath(request: ReaderSheetRequest.ToolChildDiff): 
 internal fun buildMarkdownDocPath(request: ReaderSheetRequest.MessageMarkdownDoc): String {
     val sid = URLEncoder.encode(request.sessionId, "UTF-8")
     val mid = URLEncoder.encode(request.messageId, "UTF-8")
-    val base = "/api/agents/sessions/$sid/messages?view=document&messageId=$mid&refIndex=${request.refIndex}"
+    val sb = StringBuilder("/api/agents/sessions/$sid/messages?view=document&messageId=$mid&refIndex=${request.refIndex}")
     val rev = request.rev.trim()
-    return if (rev.isNotEmpty()) {
-        "$base&rev=${URLEncoder.encode(rev, "UTF-8")}"
-    } else {
-        base
+    if (rev.isNotEmpty()) {
+        sb.append("&rev=").append(URLEncoder.encode(rev, "UTF-8"))
     }
+    val sub = request.subPath.trim()
+    if (sub.isNotEmpty()) {
+        sb.append("&subPath=").append(URLEncoder.encode(sub, "UTF-8"))
+    }
+    return sb.toString()
 }
 
 internal fun buildDocumentMediaPath(
@@ -260,13 +263,16 @@ internal fun buildDocumentMediaPath(
     val sid = URLEncoder.encode(request.sessionId, "UTF-8")
     val mid = URLEncoder.encode(request.messageId, "UTF-8")
     val target = URLEncoder.encode(relativeTarget, "UTF-8")
-    val base = "/api/agents/sessions/$sid/messages?view=document-media&messageId=$mid&refIndex=${request.refIndex}&target=$target"
+    val sb = StringBuilder("/api/agents/sessions/$sid/messages?view=document-media&messageId=$mid&refIndex=${request.refIndex}&target=$target")
     val rev = request.rev.trim()
-    return if (rev.isNotEmpty()) {
-        "$base&rev=${URLEncoder.encode(rev, "UTF-8")}"
-    } else {
-        base
+    if (rev.isNotEmpty()) {
+        sb.append("&rev=").append(URLEncoder.encode(rev, "UTF-8"))
     }
+    val sub = request.subPath.trim()
+    if (sub.isNotEmpty()) {
+        sb.append("&subPath=").append(URLEncoder.encode(sub, "UTF-8"))
+    }
+    return sb.toString()
 }
 
 /**
@@ -564,6 +570,7 @@ internal suspend fun fetchMessageMarkdownDoc(
     return withContext(Dispatchers.IO) {
         try {
             val path = buildMarkdownDocPath(request)
+            val cacheRev = if (request.subPath.isBlank()) request.rev else "${request.rev}|sub:${request.subPath}"
             PocketStore(context).use { store ->
                 val gatewayScope = resolveReaderGatewayScope(store)
                 val cached = MarkdownDocEtagCache.getEntry(
@@ -571,12 +578,16 @@ internal suspend fun fetchMessageMarkdownDoc(
                     sessionId = request.sessionId,
                     messageId = request.messageId,
                     refIndex = request.refIndex,
-                    rev = request.rev
+                    rev = cacheRev,
                 )
                 val nowMs = System.currentTimeMillis()
                 val cachedHasExpiredMedia = cached?.payload?.embeddedMediaGallery?.any { it.isExpired(nowMs) } == true
                 val conditionalEtag = if (cachedHasExpiredMedia) null else cached?.etag
-                var res = readReviewedContent(context, store, path, "content", event, conditionalEtag)
+                var res = if (request.subPath.isNotBlank()) {
+                    PocketHttp.requestWithEtag(context, store, path, conditionalEtag)
+                } else {
+                    readReviewedContent(context, store, path, "content", event, conditionalEtag)
+                }
                 if (res.notModified) {
                     if (cached != null && !cachedHasExpiredMedia) {
                         return@withContext MarkdownDocFetchResult.Success(cached.payload)
@@ -598,7 +609,7 @@ internal suspend fun fetchMessageMarkdownDoc(
                         sessionId = request.sessionId,
                         messageId = request.messageId,
                         refIndex = request.refIndex,
-                        rev = request.rev,
+                        rev = cacheRev,
                         etag = effectiveEtag,
                         payload = payload
                     )
@@ -693,7 +704,8 @@ internal suspend fun refreshMarkdownDocEmbeddedMedia(
             val basePath = buildMarkdownDocPath(request)
             val selector = event?.takeIf { it.isNotBlank() }?.let { "&event=$it" }.orEmpty()
             PocketStore(context).use { store ->
-                val res = PocketHttp.requestWithEtag(context, store, "$basePath&review=meta$selector", null)
+                val refreshUrl = if (request.subPath.isNotBlank()) basePath else "$basePath&review=meta$selector"
+                val res = PocketHttp.requestWithEtag(context, store, refreshUrl, null)
                 val body = res.body ?: return@withContext null
                 parseEmbeddedDocumentMedia(
                     body.optJSONArray("embeddedMedia")

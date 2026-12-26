@@ -169,7 +169,8 @@ internal sealed interface ReaderSheetRequest {
         val refIndex: Int,
         override val fileName: String,
         val fallbackPath: String = "",
-        val rev: String = ""
+        val rev: String = "",
+        val subPath: String = "",
     ) : ReaderSheetRequest
 }
 

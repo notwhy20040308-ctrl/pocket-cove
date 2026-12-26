@@ -6,6 +6,7 @@ const MAX_HTML_EMBEDDED_TEXT_ASSETS = 12;
 export const INLINE_HTML_MEDIA_PREFIX = "__pocket_inline/";
 const SUPPORTED_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
 const SUPPORTED_HTML_MEDIA_EXT = /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i;
+const SUPPORTED_HTML_PAGE_EXT = /\.(?:html|htm)$/i;
 const HTML_TEXT_ASSET_MIME = Object.freeze({
   ".css": "text/css",
   ".js": "text/javascript",
@@ -342,6 +343,18 @@ export function normalizeHtmlDocumentMediaTarget(rawTarget) {
 }
 
 /**
+ * Normalizes a relative sibling/child `.html` / `.htm` navigation target requested
+ * from an already-authorized HTML document (bounded parent traversal, no scheme/drive).
+ */
+export function normalizeHtmlRelativePageTarget(rawTarget) {
+  const clean = normalizeHtmlRelativeTarget(rawTarget, { allowParent: true });
+  if (!clean) return "";
+  if (clean.toLowerCase().startsWith(INLINE_HTML_MEDIA_PREFIX)) return "";
+  if (!SUPPORTED_HTML_PAGE_EXT.test(clean)) return "";
+  return clean;
+}
+
+/**
  * Extracts local image/video references from an HTML document, covering both
  * static HTML/CSS attributes (`src`, `poster`, `href`, `srcset`, `url(...)`)
  * and quoted relative media filenames inside inline `<script>` / JSON blocks.
@@ -498,7 +511,7 @@ export function externalizeHtmlInlineImages(
     maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES,
     minBase64Chars = 1024,
     maxImageBytes = 8 * 1024 * 1024,
-    maxTotalBytes = 24 * 1024 * 1024,
+    maxTotalBytes = 32 * 1024 * 1024,
   } = {}
 ) {
   if (typeof rawHtml !== "string" || rawHtml.length < minBase64Chars || !/data:image\//i.test(rawHtml)) {

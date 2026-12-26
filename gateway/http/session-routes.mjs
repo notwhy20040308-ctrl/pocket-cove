@@ -391,6 +391,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         if (!/^\d{1,3}$/.test(rawIndex)) throw new HttpError(400, "INVALID_REF_INDEX", "文档索引格式有误");
         const refIndex = Number(rawIndex);
         const rev = url.searchParams.has("rev") ? url.searchParams.get("rev") : undefined;
+        const subPath = url.searchParams.has("subPath") ? url.searchParams.get("subPath") : undefined;
         const rawTarget = url.searchParams.get("target") ?? "";
         if (!rawTarget || rawTarget.length > 512) throw new HttpError(400, "INVALID_MEDIA_TARGET", "媒体路径无效");
         const closed = new AbortController();
@@ -400,7 +401,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
           const doc = await timed("document", () => documents.resolveDocumentTarget(
             key,
-            { messageId, refIndex, rev },
+            { messageId, refIndex, rev, subPath },
             signal
           ));
           const item = await media.resolveDocumentMedia(key, {
@@ -424,6 +425,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         if (!/^\d{1,3}$/.test(rawIndex)) throw new HttpError(400, "INVALID_REF_INDEX", "文档索引格式有误");
         const refIndex = Number(rawIndex);
         const rev = url.searchParams.has("rev") ? url.searchParams.get("rev") : undefined;
+        const subPath = url.searchParams.has("subPath") ? url.searchParams.get("subPath") : undefined;
         const closed = new AbortController();
         const abort = () => closed.abort();
         res.once("close", abort);
@@ -437,6 +439,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
               messageId,
               refIndex,
               rev,
+              subPath,
               ifNoneMatch: req.headers["if-none-match"],
               acceptEncoding: req.headers["accept-encoding"],
             },

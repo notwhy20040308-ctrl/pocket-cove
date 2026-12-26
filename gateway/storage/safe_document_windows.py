@@ -15,7 +15,7 @@ import threading
 ALLOWED_EXTENSIONS = {".md", ".markdown", ".html", ".htm"}
 HTML_ASSET_EXTENSIONS = {".css", ".js", ".mjs", ".svg"}
 MAX_READ_LIMIT = 512 * 1024 + 8192
-MAX_HTML_READ_LIMIT = 16 * 1024 * 1024 + 8192
+MAX_HTML_READ_LIMIT = 32 * 1024 * 1024 + 8192
 DEFAULT_IDLE_SEC = 25.0
 FORBIDDEN_NAMES = {
     ".git",
