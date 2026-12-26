@@ -81,49 +81,36 @@ internal class CollabRemoteClient(
     ): JSONObject = postAction(
         topicId = topicId,
         verb = "resolve",
-        payload = JSONObject().apply {
-            put("scope_key", scopeKey)
-            put("expected_head_entry_id", expectedHeadEntryId)
-            put("expected_candidate_ids", JSONArray(expectedCandidateIds))
-            if (!winningEntryId.isNullOrBlank()) {
-                put("winning_entry_id", winningEntryId.trim())
-            }
-            if (summary.isNotBlank()) {
-                put("summary", summary.trim())
-            }
-        },
+        payload = buildResolveConflictPayload(
+            scopeKey = scopeKey,
+            expectedHeadEntryId = expectedHeadEntryId,
+            expectedCandidateIds = expectedCandidateIds,
+            winningEntryId = winningEntryId,
+            summary = summary,
+        ),
     )
 
     fun acceptHandoff(
         topicId: String,
         handoffId: String,
-        handoffVersion: Int,
+        expectedDeliveryVersion: Int,
         summary: String = "",
     ): JSONObject = postAction(
         topicId = topicId,
         verb = "accept",
-        payload = JSONObject().apply {
-            put("handoff_id", handoffId)
-            put("handoff_version", handoffVersion)
-            if (summary.isNotBlank()) put("summary", summary.trim())
-        },
+        payload = buildAcceptHandoffPayload(handoffId, expectedDeliveryVersion, summary),
     )
 
     fun rejectHandoff(
         topicId: String,
         handoffId: String,
-        handoffVersion: Int,
+        expectedDeliveryVersion: Int,
         reason: String,
         nextStep: String,
     ): JSONObject = postAction(
         topicId = topicId,
         verb = "reject",
-        payload = JSONObject().apply {
-            put("handoff_id", handoffId)
-            put("handoff_version", handoffVersion)
-            put("reason", reason.trim())
-            put("next_step", nextStep.trim())
-        },
+        payload = buildRejectHandoffPayload(handoffId, expectedDeliveryVersion, reason, nextStep),
     )
 
     fun setDecision(
@@ -154,13 +141,70 @@ internal class CollabRemoteClient(
     ): JSONObject = postAction(
         topicId = topicId,
         verb = "withdraw",
-        payload = JSONObject().apply {
+        payload = buildWithdrawDecisionPayload(scopeKey, baseEntryId, reason),
+    )
+
+    companion object {
+        internal fun buildResolveConflictPayload(
+            scopeKey: String,
+            expectedHeadEntryId: String,
+            expectedCandidateIds: List<String>,
+            winningEntryId: String?,
+            summary: String,
+        ): JSONObject {
+            val cleanHead = expectedHeadEntryId.trim()
+            val cleanWin = winningEntryId?.trim()?.ifBlank { null }
+            val mode = when {
+                cleanWin == null -> "new_summary"
+                cleanWin == cleanHead -> "keep_head"
+                else -> "pick_candidate"
+            }
+            return JSONObject().apply {
+                put("scope_key", scopeKey.trim())
+                put("current_head_id", cleanHead)
+                put("candidate_ids", JSONArray(expectedCandidateIds.map { it.trim() }.filter { it.isNotEmpty() }))
+                put("resolution_mode", mode)
+                if (mode == "pick_candidate") {
+                    put("picked_entry_id", cleanWin)
+                }
+                if (summary.isNotBlank()) {
+                    put("summary", summary.trim())
+                }
+            }
+        }
+
+        internal fun buildAcceptHandoffPayload(
+            handoffId: String,
+            expectedDeliveryVersion: Int,
+            summary: String = "",
+        ): JSONObject = JSONObject().apply {
+            put("handoff_id", handoffId.trim())
+            put("expected_delivery_version", expectedDeliveryVersion.coerceAtLeast(1))
+            if (summary.isNotBlank()) put("summary", summary.trim())
+        }
+
+        internal fun buildRejectHandoffPayload(
+            handoffId: String,
+            expectedDeliveryVersion: Int,
+            reason: String,
+            nextStep: String,
+        ): JSONObject = JSONObject().apply {
+            put("handoff_id", handoffId.trim())
+            put("expected_delivery_version", expectedDeliveryVersion.coerceAtLeast(1))
+            put("reason", reason.trim())
+            put("next_step", nextStep.trim())
+        }
+
+        internal fun buildWithdrawDecisionPayload(
+            scopeKey: String,
+            baseEntryId: String,
+            reason: String = "",
+        ): JSONObject = JSONObject().apply {
             put("scope_key", scopeKey.trim())
             put("base_entry_id", baseEntryId.trim())
-            put("supersedes_entry_id", baseEntryId.trim())
-            if (reason.isNotBlank()) put("summary", reason.trim())
-        },
-    )
+            put("reason", reason.trim().ifBlank { "导演撤回" })
+        }
+    }
 
     fun postNote(
         topicId: String,

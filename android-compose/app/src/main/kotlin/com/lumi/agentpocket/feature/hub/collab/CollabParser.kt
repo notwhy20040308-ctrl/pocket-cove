@@ -426,7 +426,37 @@ internal object CollabParser {
         val historyArr = topicObj.optJSONArray("decision_history")
         val history = buildList {
             if (historyArr != null) {
-                for (i in 0 until historyArr.length()) parseDecision(historyArr.optJSONObject(i))?.let(::add)
+                for (i in 0 until historyArr.length()) {
+                    val obj = historyArr.optJSONObject(i) ?: continue
+                    val nested = obj.optJSONArray("entries")
+                    if (nested != null) {
+                        val scopeKey = BacklogJson.optStr(obj, "scope_key")
+                        val headEntryId = BacklogJson.optStr(obj, "head_entry_id")
+                        val headState = BacklogJson.optStr(obj, "head_state", "active")
+                        for (j in 0 until nested.length()) {
+                            val entryObj = nested.optJSONObject(j) ?: continue
+                            val parsed = parseDecision(entryObj) ?: continue
+                            val entryType = BacklogJson.optStr(entryObj, "entry_type")
+                            val isCurrentActiveHead = headState == "active" && parsed.entryId == headEntryId
+                            if (!isCurrentActiveHead) {
+                                val resolvedStatus = when {
+                                    entryType == "decision_withdraw" -> "withdrawn"
+                                    !parsed.supersededBy.isNullOrBlank() -> "superseded"
+                                    headState == "withdrawn" -> "withdrawn"
+                                    else -> parsed.status
+                                }
+                                add(
+                                    parsed.copy(
+                                        scopeKey = parsed.scopeKey.ifBlank { scopeKey },
+                                        status = resolvedStatus,
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        parseDecision(obj)?.let(::add)
+                    }
+                }
             }
         }
         val entriesArr = topicObj.optJSONArray("entries")

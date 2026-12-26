@@ -211,4 +211,79 @@ class CollabHubModelsTest {
         val body = JSONObject().put("operation_id", "mob-collab-resolve-123")
         assertEquals("mob-collab-resolve-123", PocketRelay.extractPostOperationId(body))
     }
+
+    @Test
+    fun wirePayloadsAndGroupedDecisionHistoryMatchM1ApmContract() {
+        val keepHead = CollabRemoteClient.buildResolveConflictPayload(
+            scopeKey = "black_king.entity",
+            expectedHeadEntryId = "ENT-1",
+            expectedCandidateIds = listOf("ENT-2"),
+            winningEntryId = "ENT-1",
+            summary = "保留现行",
+        )
+        assertEquals("ENT-1", keepHead.getString("current_head_id"))
+        assertEquals("keep_head", keepHead.getString("resolution_mode"))
+        assertEquals(1, keepHead.getJSONArray("candidate_ids").length())
+
+        val pickCand = CollabRemoteClient.buildResolveConflictPayload(
+            scopeKey = "black_king.entity",
+            expectedHeadEntryId = "ENT-1",
+            expectedCandidateIds = listOf("ENT-2"),
+            winningEntryId = "ENT-2",
+            summary = "选候选",
+        )
+        assertEquals("pick_candidate", pickCand.getString("resolution_mode"))
+        assertEquals("ENT-2", pickCand.getString("picked_entry_id"))
+
+        val newSummary = CollabRemoteClient.buildResolveConflictPayload(
+            scopeKey = "black_king.entity",
+            expectedHeadEntryId = "ENT-1",
+            expectedCandidateIds = listOf("ENT-2"),
+            winningEntryId = null,
+            summary = "新裁决",
+        )
+        assertEquals("new_summary", newSummary.getString("resolution_mode"))
+        assertEquals("新裁决", newSummary.getString("summary"))
+
+        val acc = CollabRemoteClient.buildAcceptHandoffPayload("HO-001", 2, "通过")
+        assertEquals(2, acc.getInt("expected_delivery_version"))
+        val rej = CollabRemoteClient.buildRejectHandoffPayload("HO-001", 2, "偏暗", "提亮")
+        assertEquals(2, rej.getInt("expected_delivery_version"))
+        val wd = CollabRemoteClient.buildWithdrawDecisionPayload("black_king.vfx_ribbon", "ENT-2", "")
+        assertTrue(wd.getString("reason").isNotBlank())
+
+        val pausedHandoff = CollabHandoff(handoffId = "HO-1", title = "丝带", state = "paused_stale_input")
+        assertTrue(pausedHandoff.isPaused())
+        assertTrue(pausedHandoff.hasStaleInputs())
+
+        val groupedDetail = JSONObject(
+            """
+            {
+              "ok": true,
+              "topic": {
+                "id": "TOP-001",
+                "project": "Backlund",
+                "title": "双王表演",
+                "decision_history": [
+                  {
+                    "scope_key": "black_king.vfx_ribbon",
+                    "head_entry_id": "ENT-W",
+                    "head_state": "withdrawn",
+                    "has_conflict": false,
+                    "entries": [
+                      { "id": "ENT-2", "entry_type": "decision", "scope_key": "black_king.vfx_ribbon", "summary": "加紫金丝带", "superseded_by": "ENT-W" },
+                      { "id": "ENT-W", "entry_type": "decision_withdraw", "scope_key": "black_king.vfx_ribbon", "summary": "撤回丝带" }
+                    ]
+                  }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+        val parsedDetail = CollabParser.parseTopicDetail(groupedDetail)
+        assertNotNull(parsedDetail)
+        assertEquals(2, parsedDetail?.decisionHistory?.size)
+        assertTrue(parsedDetail!!.decisionHistory.any { it.entryId == "ENT-2" && it.isSuperseded() })
+        assertTrue(parsedDetail.decisionHistory.any { it.entryId == "ENT-W" && it.isWithdrawn() })
+    }
 }

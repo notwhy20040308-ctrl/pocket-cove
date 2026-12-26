@@ -428,7 +428,7 @@ internal fun CollabTopicDetailSheet(
                                         actions.onAcceptCollabHandoff(
                                             activeSummary.id,
                                             handoff.handoffId,
-                                            handoff.version,
+                                            handoff.deliveryVersion.coerceAtLeast(1),
                                             "",
                                         ) { ok -> if (ok) reloadNonce++ }
                                     },
@@ -574,7 +574,7 @@ internal fun CollabTopicDetailSheet(
                 actions.onRejectCollabHandoff(
                     activeSummary.id,
                     target.handoffId,
-                    target.version,
+                    target.deliveryVersion.coerceAtLeast(1),
                     reason,
                     nextStep,
                 ) { ok -> if (ok) reloadNonce++ }

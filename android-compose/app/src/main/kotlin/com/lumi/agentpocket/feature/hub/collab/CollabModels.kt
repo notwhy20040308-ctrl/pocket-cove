@@ -123,7 +123,7 @@ data class CollabHandoff(
 
     fun isDelivered(): Boolean = normalizedState() in setOf("delivered", "pending_acceptance")
 
-    fun isPaused(): Boolean = normalizedState() in setOf("paused", "input_stale")
+    fun isPaused(): Boolean = normalizedState() in setOf("paused", "input_stale", "paused_stale_input")
 
     fun isRejected(): Boolean = normalizedState() == "rejected"
 
