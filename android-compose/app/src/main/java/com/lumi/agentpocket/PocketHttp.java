@@ -77,15 +77,34 @@ public final class PocketHttp {
 
         // Pending reads, writes and SSE use the pairing observed with their global feed.
         final String boundRelayInvite;
+        // Immutable admitted path binding for private LAN endpoints; null for remote/unadmitted routes.
+        final LanPathBinding lanBinding;
 
         Endpoint(String baseUrl, String channel) {
-            this(baseUrl, channel, null);
+            this(baseUrl, channel, null, null);
         }
 
         Endpoint(String baseUrl, String channel, String boundRelayInvite) {
+            this(baseUrl, channel, boundRelayInvite, null);
+        }
+
+        Endpoint(String baseUrl, String channel, String boundRelayInvite, LanPathBinding lanBinding) {
             this.baseUrl = baseUrl;
             this.channel = channel;
             this.boundRelayInvite = boundRelayInvite;
+            this.lanBinding = lanBinding;
+        }
+
+        Endpoint withLanBinding(LanPathBinding binding) {
+            return new Endpoint(baseUrl, channel, boundRelayInvite, binding);
+        }
+
+        public String bindingRouteIdentity() {
+            return lanBinding != null ? lanBinding.routeIdentityKey() : "";
+        }
+
+        public boolean isLanBypassedOverVpn() {
+            return lanBinding != null && lanBinding.isBypassedOverVpn();
         }
     }
 
@@ -250,6 +269,47 @@ public final class PocketHttp {
         PocketHttpRouting.clearRouteCooldowns();
     }
 
+    public static void initNetworkTracker(Context context) {
+        LocalWifiTracker.ensureRegistered(context);
+    }
+
+    public static void invalidateLanAdmissionForManualRetry(PocketStore store) {
+        LanAdmissionController.invalidateForManualRetry(store != null ? store.hostId : "default");
+    }
+
+    public static boolean isPrivateLanUrl(String rawUrl) {
+        return PocketHttpRouting.isPrivateLanUrl(rawUrl);
+    }
+
+    public static boolean isTailscaleUrl(String rawUrl) {
+        return PocketHttpRouting.isTailscaleUrl(rawUrl);
+    }
+
+    public static void syncCanonicalGatewayId(PocketStore store, String gatewayId, boolean bumpVersionIfChanged) {
+        PocketHttpRouting.syncCanonicalGatewayId(store, gatewayId, bumpVersionIfChanged);
+    }
+
+    public static void bumpPairingVersion(PocketStore store) {
+        PocketHttpRouting.bumpPairingVersion(store);
+    }
+
+    public static String expectedGatewayId(PocketStore store) {
+        return PocketHttpRouting.expectedGatewayId(store);
+    }
+
+    public static boolean isActiveLanBypassedOverVpn(Context context, PocketStore store) {
+        Endpoint ep = activeEndpoint(context, store);
+        return ep != null && ep.isLanBypassedOverVpn();
+    }
+
+    public static LanAdmissionState currentLanAdmissionState(Context context, PocketStore store) {
+        if (store == null) return LanAdmissionState.UNKNOWN;
+        String lan = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        if (lan.isEmpty() || !isPrivateLanUrl(lan)) return LanAdmissionState.UNKNOWN;
+        LanAdmissionOutcome outcome = LanAdmissionController.peekOutcome(context, store, lan);
+        return outcome != null ? outcome.getState() : LanAdmissionState.UNKNOWN;
+    }
+
     public static String probeGatewayIdFast(Context context, PocketStore store) {
         return PocketHttpRouting.probeGatewayIdFast(context, store);
     }
@@ -298,8 +358,20 @@ public final class PocketHttp {
         return PocketHttpRouting.activeEndpoint(store);
     }
 
+    public static Endpoint activeEndpoint(Context context, PocketStore store) {
+        return PocketHttpRouting.activeEndpoint(context, store);
+    }
+
     public static ArrayList<Endpoint> candidateEndpoints(PocketStore store) {
         return PocketHttpRouting.candidateEndpoints(store);
+    }
+
+    public static ArrayList<Endpoint> orderedCandidates(Context context, PocketStore store) {
+        return PocketHttpRouting.orderedCandidates(context, store);
+    }
+
+    public static ArrayList<Endpoint> orderedCandidatesForRequest(Context context, PocketStore store) throws Exception {
+        return PocketHttpRouting.orderedCandidatesForRequest(context, store);
     }
 
     public static String cleanUrl(String raw) {

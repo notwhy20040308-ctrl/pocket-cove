@@ -79,7 +79,10 @@ internal fun fetchBrowserFrame(
 ): BrowserFrame? {
     val path = "/api/agents/sessions/${URLEncoder.encode(sessionId, "UTF-8")}/browser/frame"
     var failure: IOException? = null
-    for (endpoint in PocketHttp.candidateEndpoints(store)) {
+    val routes = try { PocketHttp.orderedCandidatesForRequest(context, store) }
+    catch (error: IOException) { throw error }
+    catch (error: Exception) { throw IOException(error.message ?: "No gateway", error) }
+    for (endpoint in routes) {
         val conn = try { PocketHttp.open(context, store, endpoint, path, "GET", 3000, 5000, MobileTransport.etag(etag)) }
         catch (error: IOException) { failure = error; continue }
         try {

@@ -25,7 +25,7 @@ import java.util.Set;
  * - Bounded disk LRU turn skeletons (max 500 rows / 16 MiB) & turn bodies (max 500 rows / 48 MiB, latest 80 msgs/session)
  * - Persistent operations_tbl for receipt recovery & complete terminal state cleanup
  */
-public final class PocketStore extends SQLiteOpenHelper {
+public final class PocketStore extends SQLiteOpenHelper implements RouteKvStore {
     private static final int SCHEMA_VERSION = 3;
     static final int BUSY_TIMEOUT_MS = 5000;
     static final String SESSION_CACHE_RETENTION_KEY = "session_cache_retention_days";
@@ -392,13 +392,25 @@ public final class PocketStore extends SQLiteOpenHelper {
         }
     }
 
-    synchronized String get(String key, String fallback) {
+    @Override
+    public String hostId() {
+        return hostId != null ? hostId : "default";
+    }
+
+    @Override
+    public Object lock() {
+        return this;
+    }
+
+    @Override
+    public synchronized String get(String key, String fallback) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT v FROM cache WHERE k=?", new String[]{key})) {
             return c.moveToFirst() ? c.getString(0) : fallback;
         }
     }
 
-    synchronized void put(String key, String value) {
+    @Override
+    public synchronized void put(String key, String value) {
         ContentValues v = new ContentValues();
         v.put("k", key);
         v.put("v", value);

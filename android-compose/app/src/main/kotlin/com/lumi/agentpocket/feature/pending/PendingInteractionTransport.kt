@@ -127,8 +127,8 @@ internal class PhonePendingTransport(private val context: Context, private val s
         var last: Exception = IOException(context.getString(R.string.chat_pending_no_connection))
         val invite = store.get("relay_invite", "")
         val appKey = PocketHttp.activeAppKey(store)
-        for (route in PocketHttp.candidateEndpoints(store)) {
-            val ep = PocketHttp.Endpoint(route.baseUrl, route.channel, invite)
+        for (route in PocketHttp.orderedCandidatesForRequest(context, store)) {
+            val ep = PocketHttp.Endpoint(route.baseUrl, route.channel, invite, route.lanBinding)
             try {
                 return PendingGatewayEndpoint(pendingScope(appKey, invite),
                     get = { path -> PocketHttp.requestOnce(context, store, ep, path, "GET", null) },

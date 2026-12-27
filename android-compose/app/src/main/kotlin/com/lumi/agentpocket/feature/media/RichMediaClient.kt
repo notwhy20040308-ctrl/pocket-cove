@@ -99,7 +99,7 @@ internal class PocketHttpRichMediaTransport(
 ) : RichMediaTransport {
 
     override fun execute(request: RichMediaTransport.Request, isCancelled: () -> Boolean): RichMediaTransport.Response {
-        val eps = PocketHttp.candidateEndpoints(store)
+        val eps = PocketHttp.orderedCandidatesForRequest(context, store)
         if (eps.isEmpty()) throw IOException("尚未配置电脑网关地址")
         var lastErr: Exception? = null
         for (ep in eps) {
@@ -153,8 +153,7 @@ internal class PocketHttpRichMediaTransport(
                     continue
                 }
                 if (code in 200..299 || code == 304) {
-                    store.put("last_good_base", ep.baseUrl)
-                    store.put("last_good_channel", ep.channel)
+                    PocketHttp.rememberSuccessfulRoute(store, eps[0], ep)
                 }
                 val resp = HttpUrlRichMediaResponse(conn, code)
                 handedOff = true

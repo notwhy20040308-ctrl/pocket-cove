@@ -89,7 +89,8 @@ public final class PocketUpdateDownloader {
         Exception failure = new IOException("尚未配置电脑网关地址");
         UpdateArtifactRejected unavailable = null;
         boolean receivedArtifact = false;
-        for (PocketHttp.Endpoint endpoint : PocketHttp.candidateEndpoints(store)) {
+        java.util.ArrayList<PocketHttp.Endpoint> eps = PocketHttp.orderedCandidatesForRequest(context, store);
+        for (PocketHttp.Endpoint endpoint : eps) {
             HttpURLConnection conn = null;
             try {
                 long resumeOffset = (partFile.isFile() && partFile.length() > 0 && partFile.length() < expectedBytes)
@@ -156,8 +157,7 @@ public final class PocketUpdateDownloader {
                 if (!partFile.renameTo(finalApk)) {
                     throw new IOException("无法保存已校验的安装包");
                 }
-                store.put("last_good_base", endpoint.baseUrl);
-                store.put("last_good_channel", endpoint.channel);
+                PocketHttp.rememberSuccessfulRoute(store, eps.get(0), endpoint);
                 if (listener != null) listener.onProgress(expectedBytes, expectedBytes);
                 return finalApk;
             } catch (UpdateArtifactRejected err) {

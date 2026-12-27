@@ -123,10 +123,15 @@ final class PocketHttpExchange {
             String entry = mobileTransportEntry(ep, store, origin);
             String id = PocketHttpRouting.knownGatewayId(store, ep);
             if (!pair.isEmpty()) {
-                android.net.ConnectivityManager networks = context == null ? null
-                        : context.getSystemService(android.net.ConnectivityManager.class);
-                android.net.Network network = networks == null ? null : networks.getActiveNetwork();
-                String networkHandle = network == null ? "" : Long.toString(network.getNetworkHandle());
+                String networkHandle;
+                if (ep.lanBinding != null) {
+                    networkHandle = ep.lanBinding.transportScopeToken();
+                } else {
+                    android.net.ConnectivityManager networks = context == null ? null
+                            : context.getSystemService(android.net.ConnectivityManager.class);
+                    android.net.Network network = networks == null ? null : networks.getActiveNetwork();
+                    networkHandle = network == null ? "" : Long.toString(network.getNetworkHandle());
+                }
                 String keyHash = PocketRelay.hexSha256(pair.getBytes(StandardCharsets.UTF_8));
                 List<String> scope = mobileTransportScope(store.hostId, entry, origin, id, keyHash, networkHandle);
                 MobileTransport.Routing routing = beforeRequest(method, PocketHttp.RequestStage.PROBE,
@@ -260,10 +265,21 @@ final class PocketHttpExchange {
         }
         String fullUrl = ep.baseUrl + path;
         PocketHttp.validateEndpointTransportSecurity(ep.channel, fullUrl);
-        HttpURLConnection conn = (HttpURLConnection) new URL(fullUrl).openConnection();
+        HttpURLConnection conn;
+        if (PocketHttpRouting.isPrivateLanUrl(ep.baseUrl)) {
+            // Private LAN requests MUST hold a verified 6-dim-valid immutable LanPathBinding.
+            // Never silently swap networks or send X-Pocket-App-Key on an unadmitted/stale private LAN.
+            LanPathBinding binding = ep.lanBinding != null
+                    ? ep.lanBinding
+                    : LanAdmissionController.peekAdmittedBinding(context, store, ep.baseUrl);
+            LanAdmissionController.verifyBindingForSend(binding, store, context);
+            conn = LanAdmissionController.openBoundConnection(binding, fullUrl, connectMs, readMs);
+        } else {
+            conn = (HttpURLConnection) new URL(fullUrl).openConnection();
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+        }
         conn.setRequestMethod(method);
-        conn.setConnectTimeout(connectMs);
-        conn.setReadTimeout(readMs);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestProperty("User-Agent", "AgentPocket/0.3.0 Android");
         // Let the HTTP client reuse successful GET connections across the foreground
@@ -327,14 +343,20 @@ final class PocketHttpExchange {
             Context context, PocketStore store, String path, boolean observeNetworkRtt,
             EndpointCall<T> call, Predicate<T> isNotModified
     ) throws Exception {
-        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.orderedCandidates(context, store);
-        return getAcrossRoutes(eps, path, observeNetworkRtt, call, isNotModified, ep -> {
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.orderedCandidatesForRequest(context, store);
+        return getAcrossRoutes(store, eps, path, observeNetworkRtt, call, isNotModified, ep -> {
             PocketHttpRouting.rememberSuccessfulRoute(store, eps.get(0), ep);
             if (!PocketHttpRouting.isDirectLan(ep, store)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
         });
     }
 
     static <T> T getAcrossRoutes(List<PocketHttp.Endpoint> eps, String path, boolean observeNetworkRtt,
+                                  EndpointCall<T> call, Predicate<T> isNotModified,
+                                  Consumer<PocketHttp.Endpoint> onSuccess) throws Exception {
+        return getAcrossRoutes(null, eps, path, observeNetworkRtt, call, isNotModified, onSuccess);
+    }
+
+    static <T> T getAcrossRoutes(PocketStore store, List<PocketHttp.Endpoint> eps, String path, boolean observeNetworkRtt,
                                   EndpointCall<T> call, Predicate<T> isNotModified,
                                   Consumer<PocketHttp.Endpoint> onSuccess) throws Exception {
         if (eps.isEmpty()) throw new Exception("尚未配置电脑网关地址，请点击右上角「连接」填写");
@@ -345,14 +367,15 @@ final class PocketHttpExchange {
                 long t0 = System.currentTimeMillis();
                 try {
                     T res = call.run(ep);
-                    PocketHttpRouting.markRouteHealthy(ep);
+                    PocketHttpRouting.markRouteHealthy(store, ep);
+                    if (ep.lanBinding != null) LanAdmissionController.recordRuntimeSuccess(ep.lanBinding);
                     long elapsed = System.currentTimeMillis() - t0;
                     if (observeNetworkRtt) PocketHttpRouting.recordObservedRtt(path, elapsed, isNotModified.test(res));
                     else PocketHttp.lastRttMs = Math.max(1, elapsed);
                     onSuccess.accept(ep);
                     return res;
                 } catch (PocketHttp.ApiError apiErr) {
-                    PocketHttpRouting.markRouteHealthy(ep);
+                    PocketHttpRouting.markRouteHealthy(store, ep);
                     PocketHttp.lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
                     apiErr.earlierRouteFailed = lastErr != null;
                     PocketHttpJsonAndCrypto.applyRouteSummary(apiErr, routeTrace);
@@ -362,11 +385,22 @@ final class PocketHttpExchange {
                     break;
                 } catch (Exception netErr) {
                     if (isInterrupted(netErr)) throw netErr;
+                    if (ep.lanBinding != null) {
+                        if (LanAdmissionController.isAttributableBindRefusal(netErr)) {
+                            LanAdmissionController.recordBindRefusalDuringSend(ep.lanBinding);
+                        } else if (netErr instanceof StaleLanBindingException) {
+                            LanAdmissionController.invalidateBinding(ep.lanBinding);
+                        } else if (!PocketHttpJsonAndCrypto.isLanReadTimeout(ep, netErr)) {
+                            LanAdmissionController.recordRuntimeConnectFailure(ep.lanBinding);
+                        }
+                    }
                     boolean lanReadTimeout = PocketHttpJsonAndCrypto.isLanReadTimeout(ep, netErr);
                     // A stale pooled socket can fail immediately. A full timeout has already
                     // consumed the route's budget. Never force all hosts off keep-alive here.
                     if (attempt == 0 && (netErr instanceof SocketException || netErr instanceof java.io.EOFException)
                             && !(netErr instanceof ConnectException || netErr instanceof NoRouteToHostException)
+                            && !LanAdmissionController.isAttributableBindRefusal(netErr)
+                            && !(netErr instanceof StaleLanBindingException)
                             && System.currentTimeMillis() - t0 < PocketHttp.LAN_CONNECT_TIMEOUT_MS) {
                         AppLogManager.INSTANCE.log(
                                 "net_route",
@@ -380,7 +414,7 @@ final class PocketHttpExchange {
                         }
                         continue;
                     }
-                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(ep, eps.size());
+                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, eps.size());
                     routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, netErr));
                     AppLogManager.INSTANCE.log(
                             "net_route",
@@ -482,9 +516,10 @@ final class PocketHttpExchange {
     static JSONObject requestInternal(Context context, PocketStore store, String method, String path, JSONObject body,
                                       String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts,
                                       BooleanSupplier canWrite) throws Exception {
-        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.orderedCandidates(context, store);
+        ArrayList<PocketHttp.Endpoint> eps = beforeRequest(method, PocketHttp.RequestStage.PROBE,
+                () -> PocketHttpRouting.orderedCandidatesForRequest(context, store));
         byte[] bytes = encodeBody(method, body);
-        return requestRoutes(eps, method, canWrite, ep -> {
+        return requestRoutes(store, eps, method, canWrite, ep -> {
             long t0 = System.currentTimeMillis();
             JSONObject res = requestOnce(context, store, ep, path, method, body, ifNoneMatch, attempts, bytes, canWrite);
             PocketHttpRouting.recordObservedRtt(path, System.currentTimeMillis() - t0, res == null);
@@ -496,6 +531,12 @@ final class PocketHttpExchange {
     }
 
     static JSONObject requestRoutes(List<PocketHttp.Endpoint> endpoints, String method, BooleanSupplier canWrite,
+                                    EndpointCall<JSONObject> exchange, BiConsumer<PocketHttp.Endpoint, PocketHttp.ApiError> receiptLookup)
+            throws Exception {
+        return requestRoutes(null, endpoints, method, canWrite, exchange, receiptLookup);
+    }
+
+    static JSONObject requestRoutes(PocketStore store, List<PocketHttp.Endpoint> endpoints, String method, BooleanSupplier canWrite,
                                     EndpointCall<JSONObject> exchange, BiConsumer<PocketHttp.Endpoint, PocketHttp.ApiError> receiptLookup)
             throws Exception {
         boolean read = "GET".equals(method);
@@ -511,11 +552,21 @@ final class PocketHttpExchange {
             try {
                 if (!read) requireWritable(canWrite);
                 JSONObject res = exchange.run(ep);
-                PocketHttpRouting.markRouteHealthy(ep);
+                PocketHttpRouting.markRouteHealthy(store, ep);
+                if (ep.lanBinding != null) LanAdmissionController.recordRuntimeSuccess(ep.lanBinding);
                 return res;
             } catch (Exception error) {
                 if (isInterrupted(error)) throw error;
                 Exception detail = error instanceof PocketHttp.RequestNotForwarded ? (Exception) error.getCause() : error;
+                if (ep.lanBinding != null) {
+                    if (LanAdmissionController.isAttributableBindRefusal(detail)) {
+                        LanAdmissionController.recordBindRefusalDuringSend(ep.lanBinding);
+                    } else if (detail instanceof StaleLanBindingException) {
+                        LanAdmissionController.invalidateBinding(ep.lanBinding);
+                    } else if (!(error instanceof PocketHttp.ApiError) && !(read && PocketHttpJsonAndCrypto.isLanReadTimeout(ep, error))) {
+                        LanAdmissionController.recordRuntimeConnectFailure(ep.lanBinding);
+                    }
+                }
                 if (!(error instanceof PocketHttp.WriteNotAuthorized)) {
                     routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, detail));
                 }
@@ -524,7 +575,7 @@ final class PocketHttpExchange {
                 }
                 if (error instanceof PocketHttp.ApiError) {
                     PocketHttp.ApiError api = (PocketHttp.ApiError) error;
-                    PocketHttpRouting.markRouteHealthy(ep);
+                    PocketHttpRouting.markRouteHealthy(store, ep);
                     PocketHttp.lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
                     // Only reads may reach another route without proof about all earlier attempts.
                     if (read && lastErr != null) api.earlierRouteFailed = true;
@@ -543,7 +594,7 @@ final class PocketHttpExchange {
                         throw withRouteHistory(uncertain, routeTrace, routeFailures);
                     }
                     boolean lanReadTimeout = read && PocketHttpJsonAndCrypto.isLanReadTimeout(ep, error);
-                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(ep, endpoints.size());
+                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, endpoints.size());
                     if (lanReadTimeout) throw withRouteHistory(error, routeTrace, routeFailures);
                 }
                 lastErr = error;
@@ -658,8 +709,20 @@ final class PocketHttpExchange {
             JSONObject response = PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
             if (attempts != null) {
                 if (!"agent-pocket-gateway".equals(response.optString("app"))) throw new IOException("Unexpected health response");
-                attempts.add(new ConnectionProbe.Attempt(ep, "HTTP 回包", "HTTP " + probeStatus,
-                        android.os.SystemClock.elapsedRealtime() - started));
+                if (ep.lanBinding != null && ep.lanBinding.isBypassedOverVpn()) {
+                    attempts.add(ConnectionProbe.fromAdmissionOutcome(ep,
+                            new LanAdmissionOutcome(
+                                    LanAdmissionController.buildKey(store, ep.baseUrl, LocalWifiTracker.snapshot()),
+                                    LanAdmissionState.POSITIVE_BYPASS,
+                                    ep.lanBinding,
+                                    null,
+                                    android.os.SystemClock.elapsedRealtime() - started,
+                                    android.os.SystemClock.elapsedRealtime() - started,
+                                    "POSITIVE_BYPASS")));
+                } else {
+                    attempts.add(new ConnectionProbe.Attempt(ep, "HTTP 回包", "HTTP " + probeStatus,
+                            android.os.SystemClock.elapsedRealtime() - started));
+                }
             }
             PocketHttpRouting.observeGateway(store, ep, path, conn, response);
             PocketDiagnostics.record(context, "network", action, ep.channel, "success",

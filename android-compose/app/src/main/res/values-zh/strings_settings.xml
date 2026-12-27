@@ -175,6 +175,7 @@
 
     <!-- Connection dialog -->
     <string name="dialog_conn_transport_lan">局域网</string>
+    <string name="dialog_conn_transport_lan_bypass">局域网直连（已绕过 VPN）</string>
     <string name="dialog_conn_transport_public">公网</string>
     <string name="dialog_conn_transport_relay">云中继</string>
     <string name="dialog_conn_current_route">当前线路 · %1$s</string>
@@ -434,6 +435,7 @@
     <string name="probe_stage_http_resp">HTTP 回包</string>
     <string name="probe_stage_relay_auth">中继鉴权</string>
     <string name="probe_stage_prepare">连接准备</string>
+    <string name="probe_stage_lan_admission">局域网核验</string>
     <string name="probe_err_dns">域名解析失败（请检查地址拼写与网络）</string>
     <string name="probe_err_tls">证书校验或 TLS 握手失败（请检查 mTLS 证书与系统时间）</string>
     <string name="probe_err_malformed">地址格式无效（请检查 http:// 或 https:// 前缀）</string>
@@ -443,6 +445,11 @@
     <string name="probe_err_tcp_connect">无法建立连接（请检查网关端口与电脑防火墙）</string>
     <string name="probe_err_invalid_response">网关响应无效（HTTP %1$d）</string>
     <string name="probe_err_io">连接或读取失败</string>
+    <string name="probe_err_vpn_bypass_blocked">物理局域网绑定被系统/VPN 拒绝且默认网不可达，已自动走公网/中继；如需家里直连，请在梯子中放行局域网或本应用</string>
+    <string name="probe_err_wrong_gateway">当前 Wi-Fi 该地址不是目标电脑网关，已跳过并走公网/中继</string>
+    <string name="probe_err_lan_auth_failed">局域网已找到目标电脑，但 App Key 校验未通过，请核对配对密钥</string>
+    <string name="probe_err_missing_anchor">缺少电脑编号锚点，请重新扫描电脑端最新二维码完成配对</string>
+    <string name="probe_lan_bypass_ok">HTTP 200（已绕过 VPN）</string>
     <string name="probe_relay_node_offline"> · 电脑未连接中继</string>
     <string name="probe_relay_auth_failed"> · 中继鉴权失败</string>
     <string name="probe_relay_route_blocked"> · 中继未开放此入口</string>
@@ -590,6 +597,7 @@
     <string name="settings_scan_qr_pair_value">一键扫码</string>
     <string name="dialog_conn_quick_pair_scan">扫码配对</string>
     <string name="dialog_telemetry_route_lan">局域网直连 (LAN)</string>
+    <string name="dialog_telemetry_route_lan_bypass">局域网直连（已绕过 VPN）</string>
     <string name="dialog_telemetry_route_tailscale">Tailscale 私网</string>
     <string name="dialog_telemetry_route_mtls">公网直连 (mTLS)</string>
     <string name="dialog_telemetry_route_relay">云端中继 (Relay)</string>

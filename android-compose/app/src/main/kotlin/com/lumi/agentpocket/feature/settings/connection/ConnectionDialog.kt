@@ -173,8 +173,15 @@ internal fun ConnectionDialog(
     val mode = draft.mode
     val configured = saved.hasEndpoint
     val showFields = mode != "auto" || advanced || !configured
+    val lanBypassedOverVpn = remember(connection, report) {
+        connection.via == "lan" && PocketHttp.isActiveLanBypassedOverVpn(context, store)
+    }
     val transport = when (connection.via) {
-        "lan" -> stringResource(R.string.dialog_conn_transport_lan)
+        "lan" -> if (lanBypassedOverVpn) {
+            stringResource(R.string.dialog_conn_transport_lan_bypass)
+        } else {
+            stringResource(R.string.dialog_conn_transport_lan)
+        }
         "direct_mtls" -> stringResource(R.string.dialog_conn_transport_public)
         "relay" -> stringResource(R.string.dialog_conn_transport_relay)
         else -> ""

@@ -336,6 +336,8 @@ internal fun GroupsHome(
                                 if (vm.store.get("tailscale_base", "") != normalizedTail) {
                                     vm.leaveHost()
                                     vm.store.putAll(mapOf("tailscale_base" to normalizedTail, "last_good_base" to "", "last_good_channel" to ""))
+                                    PocketHttp.bumpPairingVersion(vm.store)
+                                    PocketHttp.invalidateLanAdmissionForManualRetry(vm.store)
                                     onHostChange()
                                 } else {
                                     panel = ""

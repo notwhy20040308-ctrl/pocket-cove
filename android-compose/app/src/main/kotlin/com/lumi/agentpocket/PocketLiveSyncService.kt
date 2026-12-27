@@ -466,9 +466,15 @@ class PocketLiveSyncService : Service() {
                     lastActiveCount = initActive,
                     lastPendingCount = initPending
                 )
-                val pendingEndpoints = mutableMapOf<String, PendingEndpoint>()
+                data class CachedPendingEndpoint(
+                    val endpoint: PendingEndpoint,
+                    val physicalNetGen: Long,
+                    val activeRouteKey: String,
+                )
+                val pendingEndpoints = mutableMapOf<String, CachedPendingEndpoint>()
                 val lastSecondaryPollMs = mutableMapOf<String, Long>()
                 val registry = PairedHostRegistry(applicationContext)
+                PocketHttp.initNetworkTracker(applicationContext)
                 val pm = getSystemService(PowerManager::class.java)
                 val wakeLock = runCatching {
                     pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AgentPocket:LiveSyncTick")?.apply {
@@ -509,10 +515,31 @@ class PocketLiveSyncService : Service() {
                                         var pendingError = false
                                         if (running.get() && !TaskNotifications.appInForeground) {
                                             runCatching {
-                                                val ep = pendingEndpoints[entry.hostId]
-                                                    ?: PhonePendingTransport(applicationContext, hostStore).connect().also {
-                                                        pendingEndpoints[entry.hostId] = it
+                                                val curGen = LocalWifiTracker.snapshot().physicalNetGeneration
+                                                val activeEp = PocketHttp.activeEndpoint(applicationContext, hostStore)
+                                                val curRouteKey = activeEp?.let {
+                                                    "${it.channel}|${it.baseUrl}|${it.bindingRouteIdentity()}"
+                                                }.orEmpty()
+                                                val cached = pendingEndpoints[entry.hostId]
+                                                val ep = if (cached != null &&
+                                                    cached.physicalNetGen == curGen &&
+                                                    cached.activeRouteKey == curRouteKey
+                                                ) {
+                                                    cached.endpoint
+                                                } else {
+                                                    pendingEndpoints.remove(entry.hostId)
+                                                    PhonePendingTransport(applicationContext, hostStore).connect().also {
+                                                        val boundEp = PocketHttp.activeEndpoint(applicationContext, hostStore)
+                                                        val boundKey = boundEp?.let { e ->
+                                                            "${e.channel}|${e.baseUrl}|${e.bindingRouteIdentity()}"
+                                                        }.orEmpty()
+                                                        pendingEndpoints[entry.hostId] = CachedPendingEndpoint(
+                                                            endpoint = it,
+                                                            physicalNetGen = LocalWifiTracker.snapshot().physicalNetGeneration,
+                                                            activeRouteKey = boundKey,
+                                                        )
                                                     }
+                                                }
                                                 val page = ep.page(null)
                                                 val cards = page.rows.associateBy { it.interactionId }
                                                 hostPendingCount = cards.size

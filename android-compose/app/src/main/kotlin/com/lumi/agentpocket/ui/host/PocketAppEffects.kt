@@ -272,6 +272,22 @@ internal fun ObserveForegroundAndNetwork(
                 pendingNetworkRecovery = true
             }
         }
+        PocketHttp.initNetworkTracker(ctx)
+        val localTopologyListener = LocalWifiTracker.TopologyListener { _, _ ->
+            if (latestIsResumed()) {
+                vm.preferFasterConnection(networkRecovered = true)
+                DeviceSendClient(ctx).recoverAll()
+            } else {
+                pendingNetworkRecovery = true
+            }
+        }
+        LocalWifiTracker.addListener(localTopologyListener)
+        val lanPromotionListener = LanAdmissionController.PromotionListener { hostId, binding, rttMs ->
+            if (latestIsResumed()) {
+                vm.onPrivateLanPromoted(hostId, binding, rttMs)
+            }
+        }
+        LanAdmissionController.addPromotionListener(lanPromotionListener)
         val observingNetwork = runCatching {
             connectivity?.registerDefaultNetworkCallback(networkObserver)
             connectivity != null
@@ -279,6 +295,8 @@ internal fun ObserveForegroundAndNetwork(
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
+            LocalWifiTracker.removeListener(localTopologyListener)
+            LanAdmissionController.removePromotionListener(lanPromotionListener)
             if (observingNetwork) connectivity?.unregisterNetworkCallback(networkObserver)
         }
     }

@@ -105,10 +105,15 @@ fun TelemetryDialog(
         onFetchMetrics { gwMetrics = it }
     }
 
-    val ep = PocketHttp.activeEndpoint(store)
+    val ep = PocketHttp.activeEndpoint(ctx, store)
     val routeKind = livePing?.routeKind?.takeIf { it.isNotBlank() } ?: PocketHttp.displayRouteKind(ep, store)
+    val lanBypassedOverVpn = routeKind == "lan" && PocketHttp.isActiveLanBypassedOverVpn(ctx, store)
     val routeDisplay = when (routeKind) {
-        "lan" -> stringResource(R.string.dialog_telemetry_route_lan)
+        "lan" -> if (lanBypassedOverVpn) {
+            stringResource(R.string.dialog_telemetry_route_lan_bypass)
+        } else {
+            stringResource(R.string.dialog_telemetry_route_lan)
+        }
         "tailscale" -> stringResource(R.string.dialog_telemetry_route_tailscale)
         "direct_mtls" -> stringResource(R.string.dialog_telemetry_route_mtls)
         "relay" -> stringResource(R.string.dialog_telemetry_route_relay)

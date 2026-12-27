@@ -175,6 +175,7 @@
 
     <!-- Connection dialog -->
     <string name="dialog_conn_transport_lan">LAN</string>
+    <string name="dialog_conn_transport_lan_bypass">LAN Direct (VPN bypassed)</string>
     <string name="dialog_conn_transport_public">Public</string>
     <string name="dialog_conn_transport_relay">Cloud Relay</string>
     <string name="dialog_conn_current_route">Active Route · %1$s</string>
@@ -434,6 +435,7 @@
     <string name="probe_stage_http_resp">HTTP Response</string>
     <string name="probe_stage_relay_auth">Relay Auth</string>
     <string name="probe_stage_prepare">Prepare</string>
+    <string name="probe_stage_lan_admission">LAN Check</string>
     <string name="probe_err_dns">DNS lookup failed (check domain name and network)</string>
     <string name="probe_err_tls">Certificate or TLS handshake failed (check mTLS cert &amp; system clock)</string>
     <string name="probe_err_malformed">Invalid URL format (check http:// or https:// prefix)</string>
@@ -443,6 +445,11 @@
     <string name="probe_err_tcp_connect">Unable to connect (check gateway port &amp; desktop firewall)</string>
     <string name="probe_err_invalid_response">Invalid gateway response (HTTP %1$d)</string>
     <string name="probe_err_io">Connection or read failed</string>
+    <string name="probe_err_vpn_bypass_blocked">Local Wi-Fi binding was rejected by VPN/system and default route is unreachable; switched to public/relay (allow LAN or this app in your VPN to use home direct LAN)</string>
+    <string name="probe_err_wrong_gateway">This Wi-Fi address does not belong to the paired PC gateway; skipped and using public/relay</string>
+    <string name="probe_err_lan_auth_failed">Paired PC found on LAN, but App Key was rejected (verify pairing key)</string>
+    <string name="probe_err_missing_anchor">Missing PC gateway ID anchor; re-scan the latest desktop pairing QR code</string>
+    <string name="probe_lan_bypass_ok">HTTP 200 (VPN bypassed)</string>
     <string name="probe_relay_node_offline"> · PC not connected to relay</string>
     <string name="probe_relay_auth_failed"> · Relay auth failed</string>
     <string name="probe_relay_route_blocked"> · Route not exposed on relay</string>
@@ -590,6 +597,7 @@
     <string name="settings_scan_qr_pair_value">One-tap pair</string>
     <string name="dialog_conn_quick_pair_scan">Scan QR Code</string>
     <string name="dialog_telemetry_route_lan">Local LAN</string>
+    <string name="dialog_telemetry_route_lan_bypass">Local LAN (VPN bypassed)</string>
     <string name="dialog_telemetry_route_tailscale">Tailscale Private</string>
     <string name="dialog_telemetry_route_mtls">Direct HTTPS (mTLS)</string>
     <string name="dialog_telemetry_route_relay">Cloud Relay</string>

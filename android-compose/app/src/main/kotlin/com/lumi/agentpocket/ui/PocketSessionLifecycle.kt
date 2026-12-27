@@ -218,6 +218,39 @@ internal class PocketSessionLifecycle(
         }
     }
 
+    internal fun onPrivateLanPromoted(hostId: String, binding: LanPathBinding, rttMs: Long) {
+        if (!appInForeground || hostId != store.hostId) return
+        scope.launch {
+            if (!appInForeground) return@launch
+            val snap = state.value
+            if (snap.offlineDemoMode || snap.fixtureScenario == WorkbenchModels.FixtureScenario.OFFLINE_STALE) {
+                return@launch
+            }
+            if (!binding.isStillValid(
+                    LocalWifiTracker.snapshot(),
+                    PocketHttp.expectedGatewayId(store),
+                    PocketHttpRouting.pairingVersion(store),
+                )
+            ) {
+                return@launch
+            }
+            val alreadyLan = snap.connMeta.online && !snap.connMeta.stale && snap.connMeta.via == "lan"
+            applyProbeConnectionState(
+                connected = true,
+                reportedChannel = "lan",
+                activeEndpointChannel = "lan",
+                observedRttMs = rttMs,
+            )
+            AppLogManager.log(
+                "net_conn",
+                "lan_promoted_live mode=${binding.mode} rtt=${rttMs}ms alreadyLan=$alreadyLan"
+            )
+            if (!alreadyLan && snap.activeSession != null) {
+                history.onConnectionChanged()
+            }
+        }
+    }
+
     fun preferFasterConnection(
         networkRecovered: Boolean = false,
         fromForegroundResume: Boolean = false,
@@ -260,7 +293,7 @@ internal class PocketSessionLifecycle(
             preferredRouteProbe = scope.launch {
                 if (!appInForeground) return@launch
                 val probeOutcome = withContext(Dispatchers.IO) {
-                    val prevEp = PocketHttp.activeEndpoint(store)
+                    val prevEp = PocketHttp.activeEndpoint(appContext, store)
                     val beforeGw = PocketHttp.knownGatewayId(store, prevEp)
                     // Recovery already checks the paired routes. Don't wait for the same
                     // unavailable PC twice before considering a working alternative.
@@ -269,7 +302,7 @@ internal class PocketSessionLifecycle(
                     val ping = if (!switchedToFaster && needsAuthoritativeCheck) {
                         PocketHttp.pingAnyHealthyEndpoint(appContext, store)
                     } else null
-                    val curEp = PocketHttp.activeEndpoint(store)
+                    val curEp = PocketHttp.activeEndpoint(appContext, store)
                     val afterGw = PocketHttp.knownGatewayId(store, curEp)
                     val healthy = switchedToFaster || (ping?.ok == true)
                     val rttMs = when {
@@ -289,7 +322,8 @@ internal class PocketSessionLifecycle(
                 }
                 if (!appInForeground || !probeCoordinator.isLatest(gen)) return@launch
                 val routeChanged = probeOutcome.previous?.channel != probeOutcome.current?.channel ||
-                    probeOutcome.previous?.baseUrl != probeOutcome.current?.baseUrl
+                    probeOutcome.previous?.baseUrl != probeOutcome.current?.baseUrl ||
+                    probeOutcome.previous?.bindingRouteIdentity().orEmpty() != probeOutcome.current?.bindingRouteIdentity().orEmpty()
                 if (probeOutcome.healthy) {
                     val resolvedVia = probeOutcome.reportedChannel?.takeIf { it.isNotBlank() }
                         ?: store.get("last_good_channel", "").takeIf { it.isNotBlank() }
@@ -315,6 +349,8 @@ internal class PocketSessionLifecycle(
                             currentChannel = probeOutcome.current?.channel,
                             currentBaseUrl = probeOutcome.current?.baseUrl,
                             hasFreshChatStream = directory.hasFreshChatStream(activeSessionId),
+                            previousBindingIdentity = probeOutcome.previous?.bindingRouteIdentity().orEmpty(),
+                            currentBindingIdentity = probeOutcome.current?.bindingRouteIdentity().orEmpty(),
                         ) && (!probeOutcome.sameGateway || routeChanged || !directory.hasFreshChatStream(activeSessionId))
                     ) {
                         history.onConnectionChanged()
@@ -431,13 +467,14 @@ internal class PocketSessionLifecycle(
             preferredRouteProbe?.join()
             val outcome = withContext(Dispatchers.IO) {
                 PocketHttp.clearRouteCooldowns()
+                PocketHttp.invalidateLanAdmissionForManualRetry(store)
                 PocketHttp.markForegroundResumed()
-                val prev = PocketHttp.activeEndpoint(store)
+                val prev = PocketHttp.activeEndpoint(appContext, store)
                 PocketHttp.probeAndPreferFasterEndpoint(appContext, store)
                 val startedMs = android.os.SystemClock.elapsedRealtime()
                 val rep = PocketHttp.probeHealth(appContext, store)
                 val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedMs).coerceAtLeast(1L)
-                val cur = PocketHttp.activeEndpoint(store)
+                val cur = PocketHttp.activeEndpoint(appContext, store)
                 val rttMs = if (rep.isConnected()) {
                     PocketHttp.effectiveNetworkRttMs().takeIf { it > 0L } ?: elapsedMs
                 } else {
@@ -469,6 +506,8 @@ internal class PocketSessionLifecycle(
                         currentChannel = outcome.current?.channel,
                         currentBaseUrl = outcome.current?.baseUrl,
                         hasFreshChatStream = directory.hasFreshChatStream(activeSessionId),
+                        previousBindingIdentity = outcome.previous?.bindingRouteIdentity().orEmpty(),
+                        currentBindingIdentity = outcome.current?.bindingRouteIdentity().orEmpty(),
                     )
                 ) {
                     history.onConnectionChanged()
@@ -513,12 +552,13 @@ internal class PocketSessionLifecycle(
             preferredRouteProbe?.join()
             val outcome = withContext(Dispatchers.IO) {
                 PocketHttp.clearRouteCooldowns()
-                val prev = PocketHttp.activeEndpoint(store)
+                PocketHttp.invalidateLanAdmissionForManualRetry(store)
+                val prev = PocketHttp.activeEndpoint(appContext, store)
                 PocketHttp.probeAndPreferFasterEndpoint(appContext, store)
                 val startedMs = android.os.SystemClock.elapsedRealtime()
                 val rep = PocketHttp.probeHealth(appContext, store)
                 val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedMs).coerceAtLeast(1L)
-                val cur = PocketHttp.activeEndpoint(store)
+                val cur = PocketHttp.activeEndpoint(appContext, store)
                 val rttMs = if (rep.isConnected()) {
                     PocketHttp.effectiveNetworkRttMs().takeIf { it > 0L } ?: elapsedMs
                 } else {
@@ -547,6 +587,8 @@ internal class PocketSessionLifecycle(
                         currentChannel = outcome.current?.channel,
                         currentBaseUrl = outcome.current?.baseUrl,
                         hasFreshChatStream = directory.hasFreshChatStream(activeSessionId),
+                        previousBindingIdentity = outcome.previous?.bindingRouteIdentity().orEmpty(),
+                        currentBindingIdentity = outcome.current?.bindingRouteIdentity().orEmpty(),
                     )
                 ) {
                     history.onConnectionChanged()
@@ -646,8 +688,12 @@ internal fun shouldReconnectActiveChatAfterProbe(
     currentChannel: String?,
     currentBaseUrl: String?,
     hasFreshChatStream: Boolean,
+    previousBindingIdentity: String = "",
+    currentBindingIdentity: String = "",
 ): Boolean {
-    val routeChanged = previousChannel != currentChannel || previousBaseUrl != currentBaseUrl
+    val routeChanged = previousChannel != currentChannel ||
+        previousBaseUrl != currentBaseUrl ||
+        previousBindingIdentity != currentBindingIdentity
     if (routeChanged) return true
     if (activeSessionId.isNullOrBlank()) return false
     return forceReconnect || !hasFreshChatStream

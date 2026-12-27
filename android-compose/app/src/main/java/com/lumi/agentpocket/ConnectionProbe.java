@@ -27,7 +27,12 @@ public final class ConnectionProbe {
         TCP_CONNECT,
         INVALID_RESPONSE,
         HTTP_STATUS,
-        IO_FAILED
+        IO_FAILED,
+        VPN_BYPASS_BLOCKED,
+        WRONG_GATEWAY,
+        AUTH_FAILED,
+        MISSING_GATEWAY_ANCHOR,
+        LAN_BYPASS_OK
     }
 
     static final class Attempt {
@@ -93,6 +98,16 @@ public final class ConnectionProbe {
                     return "HTTP " + httpStatus;
                 case IO_FAILED:
                     return str(context, R.string.probe_err_io, detail);
+                case VPN_BYPASS_BLOCKED:
+                    return str(context, R.string.probe_err_vpn_bypass_blocked, detail);
+                case WRONG_GATEWAY:
+                    return str(context, R.string.probe_err_wrong_gateway, detail);
+                case AUTH_FAILED:
+                    return str(context, R.string.probe_err_lan_auth_failed, detail);
+                case MISSING_GATEWAY_ANCHOR:
+                    return str(context, R.string.probe_err_missing_anchor, detail);
+                case LAN_BYPASS_OK:
+                    return str(context, R.string.probe_lan_bypass_ok, detail);
                 case RAW:
                 default:
                     return detail;
@@ -178,6 +193,7 @@ public final class ConnectionProbe {
             case "HTTP 回包": return str(context, R.string.probe_stage_http_resp, stage);
             case "中继鉴权": return str(context, R.string.probe_stage_relay_auth, stage);
             case "连接准备": return str(context, R.string.probe_stage_prepare, stage);
+            case "局域网核验": return str(context, R.string.probe_stage_lan_admission, stage);
             default: return stage;
         }
     }
@@ -240,6 +256,40 @@ public final class ConnectionProbe {
         return new Attempt(endpoint, phase, "连接或读取失败", DetailKind.IO_FAILED, 0, "", 0, elapsedMs);
     }
 
+    static Attempt fromAdmissionOutcome(PocketHttp.Endpoint endpoint, LanAdmissionOutcome outcome) {
+        long elapsed = outcome != null ? outcome.getElapsedMs() : 0L;
+        LanAdmissionState state = outcome != null ? outcome.getState() : LanAdmissionState.NEGATIVE_UNREACHABLE;
+        switch (state) {
+            case POSITIVE_BYPASS:
+                boolean vpnBypass = outcome.getBinding() != null && outcome.getBinding().isBypassedOverVpn();
+                return vpnBypass
+                        ? new Attempt(endpoint, "HTTP 回包", "HTTP 200（已绕过 VPN）", DetailKind.LAN_BYPASS_OK, 200, "", 0, elapsed)
+                        : new Attempt(endpoint, "HTTP 回包", "HTTP 200", DetailKind.HTTP_STATUS, 200, "", 0, elapsed);
+            case POSITIVE_DEFAULT:
+                return new Attempt(endpoint, "HTTP 回包", "HTTP 200", DetailKind.HTTP_STATUS, 200, "", 0, elapsed);
+            case NEGATIVE_VPN_BLOCKED:
+                return new Attempt(endpoint, "局域网核验",
+                        "物理局域网绑定被系统/VPN 拒绝且默认网不可达，已自动走公网/中继；如需家里直连，请在梯子中放行局域网或本应用",
+                        DetailKind.VPN_BYPASS_BLOCKED, 0, "", 0, elapsed);
+            case NEGATIVE_WRONG_GATEWAY:
+                return new Attempt(endpoint, "局域网核验",
+                        "当前 Wi-Fi 该地址不是目标电脑网关，已跳过并走公网/中继",
+                        DetailKind.WRONG_GATEWAY, 0, "", 0, elapsed);
+            case NEGATIVE_AUTH_FAILED:
+                return new Attempt(endpoint, "局域网核验",
+                        "局域网已找到目标电脑，但 App Key 校验未通过，请核对配对密钥",
+                        DetailKind.AUTH_FAILED, 401, "", 0, elapsed);
+            case NO_TRUSTED_ANCHOR:
+                return new Attempt(endpoint, "局域网核验",
+                        "缺少电脑编号锚点，请重新扫描电脑端最新二维码完成配对",
+                        DetailKind.MISSING_GATEWAY_ANCHOR, 0, "", 0, elapsed);
+            case NEGATIVE_UNREACHABLE:
+            default:
+                return new Attempt(endpoint, "TCP 建连", "建连超时（上限 " + (int) LanAdmissionController.STEP1_STAGE_CAP_MS + " ms）",
+                        DetailKind.TCP_TIMEOUT, 0, "", (int) LanAdmissionController.STEP1_STAGE_CAP_MS, elapsed);
+        }
+    }
+
     private static String relayDetail(String code) {
         switch (code) {
             case "NODE_OFFLINE": return " · 电脑未连接中继";
@@ -269,13 +319,27 @@ public final class ConnectionProbe {
         return summary(context);
     }
 
+    private Attempt findActionableLanHint() {
+        for (int i = 0; i < attempts.size() - 1; i++) {
+            Attempt a = attempts.get(i);
+            if (a.detailKind == DetailKind.VPN_BYPASS_BLOCKED
+                    || a.detailKind == DetailKind.AUTH_FAILED
+                    || a.detailKind == DetailKind.MISSING_GATEWAY_ANCHOR) {
+                return a;
+            }
+        }
+        return null;
+    }
+
     public String summary(Context overrideContext) {
         Context ctx = overrideContext != null ? overrideContext : context;
         if (ctx == null) {
             if (attempts.isEmpty()) return "连接失败 · 未配置可用线路";
             Attempt last = attempts.get(attempts.size() - 1);
-            return (connected ? "连通成功" : "连接失败") + " · " + last.route
+            String base = (connected ? "连通成功" : "连接失败") + " · " + last.route
                     + "\n" + last.stage + " · " + last.detail + " · " + elapsedMs + " ms";
+            Attempt hint = connected ? findActionableLanHint() : null;
+            return hint != null ? base + "\n" + hint.detail : base;
         }
         if (attempts.isEmpty()) {
             return str(ctx, R.string.probe_summary_no_route, "连接失败 · 未配置可用线路");
@@ -284,8 +348,10 @@ public final class ConnectionProbe {
         String statusText = connected
                 ? str(ctx, R.string.probe_status_connected, "连通成功")
                 : str(ctx, R.string.probe_status_failed, "连接失败");
-        return statusText + " · " + last.localizedRoute(ctx)
+        String base = statusText + " · " + last.localizedRoute(ctx)
                 + "\n" + last.localizedStage(ctx) + " · " + last.localizedDetail(ctx) + " · " + elapsedMs + " ms";
+        Attempt hint = connected ? findActionableLanHint() : null;
+        return hint != null ? base + "\n" + hint.localizedDetail(ctx) : base;
     }
 
     public String copyText(String versionName, int versionCode) {

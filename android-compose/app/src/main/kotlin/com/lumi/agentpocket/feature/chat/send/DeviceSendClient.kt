@@ -115,7 +115,7 @@ internal class DeviceRoute(
 ) {
     constructor(context: Context, store: PocketStore, gatewayId: String) : this(
         gatewayId,
-        PocketHttp.candidateEndpoints(store).map { candidate ->
+        PocketHttp.orderedCandidatesForRequest(context, store).map { candidate ->
             { path, body ->
                 PocketHttp.requestOnce(context, store, candidate, path, if (body == null) "GET" else "POST", body)
             }

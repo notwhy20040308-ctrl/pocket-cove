@@ -439,7 +439,7 @@ internal class TurnActionClient(
         val coordinationRelease = Regex("""\d+\.\d+\.\d+-coordination\.(\d+)""")
 
         fun actionRoutes(context: Context, store: PocketStore): List<TurnActionRoute> {
-            val routes = PocketHttp.candidateEndpoints(store)
+            val routes = PocketHttp.orderedCandidatesForRequest(context, store)
             val provenLan = if (store.get("net_mode", "auto") == "lan" && store.get("last_good_channel", "") == "lan") {
                 val lastGood = store.get("last_good_base", "")
                 routes.firstOrNull { it.baseUrl == lastGood }

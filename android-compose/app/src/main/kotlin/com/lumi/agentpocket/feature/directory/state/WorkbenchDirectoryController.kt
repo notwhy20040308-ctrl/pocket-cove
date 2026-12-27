@@ -471,6 +471,8 @@ internal class WorkbenchDirectoryController(
                 }
                 store.putAll(batch)
                 PocketHttp.clearPreferredLan(store)
+                PocketHttp.bumpPairingVersion(store)
+                PocketHttp.invalidateLanAdmissionForManualRetry(store)
                 if (endpointOrAuthChanged) {
                     val nextKnownGw = PocketHttp.cleanGatewayId(
                         PocketHttp.knownGatewayId(store, PocketHttp.activeEndpoint(store))

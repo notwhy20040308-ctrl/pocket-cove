@@ -111,12 +111,31 @@ class AgentPocketViewModel private constructor(
     private val _hostIndex = MutableStateFlow(hosts.index())
     internal val hostIndex: StateFlow<HostIndex> = _hostIndex.asStateFlow()
 
+    init {
+        PocketHttp.initNetworkTracker(appContext)
+        val canonicalGw = _hostIndex.value.hosts.firstOrNull { it.hostId == store.hostId }?.gatewayId.orEmpty()
+        if (canonicalGw.isNotEmpty()) {
+            PocketHttp.syncCanonicalGatewayId(store, canonicalGw, false)
+        }
+    }
+
     internal fun probePairingGatewayId(payload: AgentPocketPairingPayload): String {
         if (payload.gatewayId.isNotBlank()) return payload.gatewayId
+        // P0 invariant (P-7PJ/P-7PM): Never send appKey to private LAN URLs without a pre-existing
+        // trusted gatewayId anchor, even if placed inside tailscaleUrl/ts. Only probe trusted remote URLs.
+        val remoteCandidates = buildList {
+            if (payload.publicBase.isNotBlank() && !PocketHttp.isPrivateLanUrl(payload.publicBase)) {
+                add(payload.publicBase)
+            }
+            if (payload.tailscaleUrl.isNotBlank() && !PocketHttp.isPrivateLanUrl(payload.tailscaleUrl)) {
+                add(payload.tailscaleUrl)
+            }
+        }
+        if (remoteCandidates.isEmpty()) return ""
         return PocketHttp.probeGatewayIdForPairing(
             appContext,
             payload.appKey,
-            listOf(payload.lanBase, payload.tailscaleUrl, payload.publicBase),
+            remoteCandidates,
         )
     }
 
@@ -759,6 +778,9 @@ class AgentPocketViewModel private constructor(
     }
 
     val reconnecting: StateFlow<Boolean> get() = sessions.reconnecting
+    internal fun onPrivateLanPromoted(hostId: String, binding: LanPathBinding, rttMs: Long) =
+        sessions.onPrivateLanPromoted(hostId, binding, rttMs)
+
     fun preferFasterConnection(
         networkRecovered: Boolean = false,
         fromForegroundResume: Boolean = false,

@@ -170,19 +170,28 @@ public final class PocketAttachmentClient {
         return transferAttachment(context, store, new JSONObject().put("operationId", operationId).put("action", "finish"));
     }
 
-    private static JSONObject uploadDirectAttachment(
-            Context context, PocketStore store, String fileName, String mimeType, String sessionId, byte[] data
+    @FunctionalInterface
+    interface DirectUploadConnectionFactory {
+        HttpURLConnection open(PocketHttp.Endpoint ep) throws Exception;
+    }
+
+    static JSONObject uploadDirectAcrossRoutes(
+            java.util.List<PocketHttp.Endpoint> eps,
+            String safeMime,
+            String safeName,
+            String sessionId,
+            byte[] data,
+            DirectUploadConnectionFactory opener,
+            java.util.function.Consumer<PocketHttp.Endpoint> onSuccess
     ) throws Exception {
-        ArrayList<PocketHttp.Endpoint> eps = PocketHttp.candidateEndpoints(store);
-        if (eps.isEmpty()) throw new Exception("尚未配置电脑网关地址");
-        String safeMime = (mimeType == null || mimeType.trim().isEmpty()) ? "application/octet-stream" : mimeType.trim();
-        String safeName = (fileName == null || fileName.trim().isEmpty()) ? "upload.bin" : fileName.trim();
+        if (eps == null || eps.isEmpty()) throw new Exception("尚未配置电脑网关地址");
         Exception lastErr = null;
         for (PocketHttp.Endpoint ep : eps) {
             if ("relay".equals(ep.channel)) continue;
             HttpURLConnection conn = null;
+            boolean bodyStarted = false;
             try {
-                conn = PocketHttp.open(context, store, ep, "/api/attachments", "POST", 8000, 45000);
+                conn = opener.open(ep);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Accept", "application/json");
                 conn.setRequestProperty("Content-Type", safeMime);
@@ -192,26 +201,46 @@ public final class PocketAttachmentClient {
                     conn.setRequestProperty("X-Attachment-Session", sessionId);
                 }
                 conn.setFixedLengthStreamingMode(data.length);
+                // Connect explicitly before writing so post-write failures NEVER retransmit onto another route.
+                conn.connect();
+                bodyStarted = true;
                 try (OutputStream out = conn.getOutputStream()) {
                     out.write(data);
                 }
                 JSONObject res = PocketHttp.readJsonResponse(conn);
-                store.put("last_good_base", ep.baseUrl);
-                store.put("last_good_channel", ep.channel);
+                if (onSuccess != null) onSuccess.accept(ep);
                 return res;
             } catch (PocketHttp.ApiError apiErr) {
                 if (apiErr.status == 404) {
                     throw new PocketHttp.ApiError(404, new JSONObject().put("message", "电脑网关尚未升级至 v0.2 附件接口"));
                 }
-                if (apiErr.status < 500) throw apiErr;
+                if (bodyStarted || apiErr.status < 500 || PocketHttp.wasPreRequestRejected(apiErr)) throw apiErr;
                 lastErr = apiErr;
             } catch (Exception netErr) {
+                if (bodyStarted || PocketHttp.wasPreRequestRejected(netErr)) throw netErr;
                 lastErr = netErr;
             } finally {
                 if (conn != null) conn.disconnect();
             }
         }
         throw lastErr != null ? lastErr : new IOException("当前中继尚未启用附件上传");
+    }
+
+    private static JSONObject uploadDirectAttachment(
+            Context context, PocketStore store, String fileName, String mimeType, String sessionId, byte[] data
+    ) throws Exception {
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttp.orderedCandidatesForRequest(context, store);
+        String safeMime = (mimeType == null || mimeType.trim().isEmpty()) ? "application/octet-stream" : mimeType.trim();
+        String safeName = (fileName == null || fileName.trim().isEmpty()) ? "upload.bin" : fileName.trim();
+        return uploadDirectAcrossRoutes(
+                eps,
+                safeMime,
+                safeName,
+                sessionId,
+                data,
+                ep -> PocketHttp.open(context, store, ep, "/api/attachments", "POST", 8000, 45000),
+                ep -> PocketHttp.rememberSuccessfulRoute(store, eps.get(0), ep)
+        );
     }
 
     private static File attachmentCacheDir(File root) throws IOException {
@@ -320,7 +349,8 @@ public final class PocketAttachmentClient {
         File directory = attachmentCacheDir(context.getCacheDir());
         File target = attachmentFile(directory, store.hostId, attId);
         Exception failure = new IOException("未配置地址");
-        for (PocketHttp.Endpoint endpoint : PocketHttp.candidateEndpoints(store)) {
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttp.orderedCandidatesForRequest(context, store);
+        for (PocketHttp.Endpoint endpoint : eps) {
             File temp = File.createTempFile("attachment-", ".tmp", directory);
             boolean ready = false;
             HttpURLConnection connection = null;
@@ -336,8 +366,7 @@ public final class PocketAttachmentClient {
                     throw new IOException("无法写入附件缓存");
                 }
                 ready = true;
-                store.put("last_good_base", endpoint.baseUrl);
-                store.put("last_good_channel", endpoint.channel);
+                PocketHttp.rememberSuccessfulRoute(store, eps.get(0), endpoint);
                 pruneAttachmentCache(directory);
                 return target;
             } catch (IOException error) {
@@ -381,7 +410,7 @@ public final class PocketAttachmentClient {
             }
         }
 
-        ArrayList<PocketHttp.Endpoint> eps = PocketHttp.candidateEndpoints(store);
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttp.orderedCandidatesForRequest(context, store);
         if (eps.isEmpty()) throw new IOException("未配置地址");
         String normalizedPath = normalizeApiPath(cleanUrl);
         Exception lastErr = null;

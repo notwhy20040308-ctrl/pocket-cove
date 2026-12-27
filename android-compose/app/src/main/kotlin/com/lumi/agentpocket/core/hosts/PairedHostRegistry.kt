@@ -340,19 +340,34 @@ internal class PairedHostRegistry(private val context: Context) {
         runningCount: Int? = null,
         pendingCount: Int? = null,
         gatewayId: String = ""
-    ) = update { index ->
-        val cleanGw = gatewayId.trim()
-        index.copy(hosts = index.hosts.map { entry ->
-            if (entry.hostId != id) entry
-            else entry.copy(
-                online = online,
-                lastConnectedAt = if (online) System.currentTimeMillis() else entry.lastConnectedAt,
-                lastRttMs = if (rttMs >= 0L) rttMs else entry.lastRttMs,
-                runningCount = runningCount?.coerceAtLeast(0) ?: entry.runningCount,
-                pendingCount = pendingCount?.coerceAtLeast(0) ?: entry.pendingCount,
-                gatewayId = entry.gatewayId.ifEmpty { cleanGw }
-            )
-        })
+    ): HostIndex {
+        val cleanGw = PocketHttp.cleanGatewayId(gatewayId)
+        var newlyAnchoredGw = ""
+        val updated = update { index ->
+            index.copy(hosts = index.hosts.map { entry ->
+                if (entry.hostId != id) entry
+                else {
+                    if (entry.gatewayId.isEmpty() && cleanGw.isNotEmpty()) {
+                        newlyAnchoredGw = cleanGw
+                    }
+                    entry.copy(
+                        online = online,
+                        lastConnectedAt = if (online) System.currentTimeMillis() else entry.lastConnectedAt,
+                        lastRttMs = if (rttMs >= 0L) rttMs else entry.lastRttMs,
+                        runningCount = runningCount?.coerceAtLeast(0) ?: entry.runningCount,
+                        pendingCount = pendingCount?.coerceAtLeast(0) ?: entry.pendingCount,
+                        gatewayId = entry.gatewayId.ifEmpty { cleanGw }
+                    )
+                }
+            })
+        }
+        // Only migrate and bump pairingVersion when canonical gatewayId actually transitions (repeated observeSummary is a no-op).
+        if (newlyAnchoredGw.isNotEmpty()) {
+            PocketStore(context, id).use { hostStore ->
+                PocketHttp.syncCanonicalGatewayId(hostStore, newlyAnchoredGw, true)
+            }
+        }
+        return updated
     }
 
     private fun connectionSnapshot(host: HostEntry): HostConnectionSnapshot =
@@ -430,6 +445,7 @@ internal class PairedHostRegistry(private val context: Context) {
             } else {
                 payload.mode
             }
+            val canonicalGw = PocketHttp.cleanGatewayId(payload.gatewayId.ifEmpty { known?.gatewayId.orEmpty() })
             val updates = linkedMapOf(
                 "lan_base" to mergedLan,
                 "public_base" to mergedPublic,
@@ -441,7 +457,12 @@ internal class PairedHostRegistry(private val context: Context) {
                 "last_good_base" to "",
                 "last_good_channel" to ""
             )
+            if (canonicalGw.isNotEmpty()) {
+                updates["host_gateway_id"] = canonicalGw
+            }
             store.putAll(updates)
+            PocketHttp.bumpPairingVersion(store)
+            PocketHttp.invalidateLanAdmissionForManualRetry(store)
         }
         if (known != null) PocketHttp.clearRouteCooldowns()
         val fallbackHost = runCatching {

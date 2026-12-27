@@ -401,9 +401,24 @@ public final class PocketStreamClient {
         PocketHttp.Endpoint cursorEndpoint = null;
         try {
             while (!activeHandle.isClosed()) {
-                java.util.List<PocketHttp.Endpoint> routes = pendingEndpoint == null
-                        ? PocketHttpRouting.orderedCandidates(context, store)
-                        : java.util.Collections.singletonList(pendingEndpoint);
+                java.util.List<PocketHttp.Endpoint> routes;
+                if (pendingEndpoint == null) {
+                    try {
+                        routes = PocketHttpRouting.orderedCandidatesForRequest(context, store);
+                    } catch (Exception admissionErr) {
+                        listener.onError(admissionErr.getMessage() != null ? admissionErr.getMessage() : "局域网校验失败");
+                        return;
+                    }
+                } else {
+                    if (pendingEndpoint.lanBinding != null && !pendingEndpoint.lanBinding.isStillValid(
+                            LocalWifiTracker.snapshot(),
+                            PocketHttpRouting.expectedGatewayId(store),
+                            PocketHttpRouting.pairingVersion(store))) {
+                        listener.onError("局域网连接绑定已变更，正在重新建立待办通道");
+                        return;
+                    }
+                    routes = java.util.Collections.singletonList(pendingEndpoint);
+                }
                 if (routes.isEmpty()) {
                     listener.onError("尚未配置服务地址");
                     return;
@@ -425,9 +440,28 @@ public final class PocketStreamClient {
                 boolean promotedToFasterRoute = false;
                 boolean sustained = false;
                 long firstActivityMs = -1;
+                final PocketHttp.Endpoint activeEp = ep;
+                final java.util.concurrent.atomic.AtomicReference<HttpURLConnection> connRef =
+                        new java.util.concurrent.atomic.AtomicReference<>(null);
+                final LocalWifiTracker.TopologyListener topoWatcher = (event, snap) -> {
+                    if (activeEp.lanBinding != null && !activeEp.lanBinding.isStillValid(
+                            snap,
+                            PocketHttpRouting.expectedGatewayId(store),
+                            PocketHttpRouting.pairingVersion(store))) {
+                        HttpURLConnection liveConn = connRef.get();
+                        if (liveConn != null) {
+                            try { liveConn.disconnect(); } catch (Throwable ignored) {}
+                        }
+                    }
+                };
+                LocalWifiTracker.addListener(topoWatcher);
                 try {
                     boolean changedOrigin = cursorEndpoint != null && !cursorEndpoint.baseUrl.equals(ep.baseUrl);
-                    boolean sameGateway = !cursorGateway.isEmpty() && cursorGateway.equals(PocketHttp.knownGatewayId(store, ep));
+                    String targetVerifiedGw = ep.lanBinding != null
+                            ? ep.lanBinding.expectedGatewayId
+                            : PocketHttp.knownGatewayId(store, ep);
+                    // Decide whether to attach Last-Event-ID BEFORE sending GET based on verified gateway identity.
+                    boolean sameGateway = !cursorGateway.isEmpty() && cursorGateway.equals(targetVerifiedGw);
                     String requestCursor = changedOrigin && !sameGateway ? "" : lastEventId;
                     java.util.List<String> repairs = changedOrigin && !sameGateway
                             ? java.util.Collections.emptyList() : activeRepairTokens;
@@ -435,6 +469,7 @@ public final class PocketStreamClient {
                     java.util.Map<String,String> headers = requestCursor.isEmpty() ? java.util.Collections.emptyMap()
                             : java.util.Collections.singletonMap("Last-Event-ID", requestCursor);
                     conn = PocketHttp.open(context, store, ep, path, "GET", PocketHttp.connectTimeoutFor(ep, store), READ_TIMEOUT_MS, headers);
+                    connRef.set(conn);
                     activeHandle.attachConnection(conn);
                     if (activeHandle.isClosed()) {
                         break;
@@ -555,15 +590,32 @@ public final class PocketStreamClient {
                             evType = "message";
                             evId = "";
                             dataBuf.setLength(0);
+                            if (pendingEndpoint == null && PocketHttp.shouldSwitchStreamToFasterRoute(store, ep)) {
+                                promotedToFasterRoute = true;
+                                break;
+                            }
+                            if (pendingEndpoint != null && ep.lanBinding != null && !ep.lanBinding.isStillValid(
+                                    LocalWifiTracker.snapshot(),
+                                    PocketHttpRouting.expectedGatewayId(store),
+                                    PocketHttpRouting.pairingVersion(store))) {
+                                break;
+                            }
                             continue;
                         }
                         if (line.startsWith(":")) {
-                            if (pendingEndpoint == null && !"lan".equals(PocketHttp.displayRouteKind(ep, store))) {
+                            if (pendingEndpoint == null) {
                                 if (PocketHttp.shouldSwitchStreamToFasterRoute(store, ep)) {
                                     promotedToFasterRoute = true;
                                     break;
                                 }
-                                PocketHttp.maybeScheduleLanPromotion(context, store);
+                                if (!"lan".equals(PocketHttp.displayRouteKind(ep, store))) {
+                                    PocketHttp.maybeScheduleLanPromotion(context, store);
+                                }
+                            } else if (ep.lanBinding != null && !ep.lanBinding.isStillValid(
+                                    LocalWifiTracker.snapshot(),
+                                    PocketHttpRouting.expectedGatewayId(store),
+                                    PocketHttpRouting.pairingVersion(store))) {
+                                break;
                             }
                             continue;
                         }
@@ -596,6 +648,8 @@ public final class PocketStreamClient {
                         }
                     }
                 } finally {
+                    LocalWifiTracker.removeListener(topoWatcher);
+                    connRef.set(null);
                     activeHandle.detachConnection(conn, reader);
                     if (conn != null) conn.disconnect();
                     if (reader != null) {
