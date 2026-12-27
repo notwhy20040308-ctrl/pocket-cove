@@ -2,6 +2,8 @@ package com.lumi.agentpocket
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -15,7 +17,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -477,6 +493,18 @@ class MainActivity : ComponentActivity() {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     if (!vm.state.value.offlineDemoMode && vm.state.value.connMeta.online) {
                         projectBoardController.refreshBoards(force = false, minIntervalMs = 15_000L)
+                    }
+                    projectBoardController.uiState.collect { boardState ->
+                        val stateNow = vm.state.value
+                        if (stateNow.activeSession == null &&
+                            !stateNow.offlineDemoMode &&
+                            stateNow.connMeta.online &&
+                            boardState.boards.isNotEmpty()
+                        ) {
+                            projectBoardController.prefetchPrimaryBoardIfEligible(
+                                isUnmetered = isUnmeteredNetwork(applicationContext),
+                            )
+                        }
                     }
                 }
             }
@@ -949,3 +977,10 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 }
+
+private fun isUnmeteredNetwork(context: Context): Boolean = runCatching {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val active = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(active) ?: return false
+    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+}.getOrDefault(false)

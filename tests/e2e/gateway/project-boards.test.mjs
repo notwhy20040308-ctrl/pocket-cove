@@ -16,14 +16,23 @@ import { listen } from "../../helpers/listen.mjs";
 
 const exec = promisify(execFile);
 
-function sampleMp3Bytes() {
+function sampleMp3Bytes(extraZeroBytes = 0) {
   const id3 = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
-  const frame = Buffer.alloc(417, 0);
+  const frame = Buffer.alloc(417 + extraZeroBytes, 0);
   frame[0] = 0xff;
   frame[1] = 0xfb;
   frame[2] = 0x90;
   frame[3] = 0x00;
   return Buffer.concat([id3, frame]);
+}
+
+function sampleMp4Bytes(totalBytes = 1200) {
+  const buf = Buffer.alloc(Math.max(32, totalBytes), 0x2a);
+  buf.writeUInt32BE(24, 0);
+  buf.write("ftypisom", 4, "ascii");
+  buf.writeUInt32BE(0x200, 12);
+  buf.write("isomiso2", 16, "ascii");
+  return buf;
 }
 
 async function makePng(filePath, color) {
@@ -110,13 +119,22 @@ test("project boards work end-to-end across direct and /m/v1, survive hidden/arc
     inlineTmpPath,
   ], { windowsHide: true });
   const inlinePngB64 = (await readFile(inlineTmpPath)).toString("base64");
+  const inlineMp4Bytes = sampleMp4Bytes(1200);
+  const inlineMp4B64 = inlineMp4Bytes.toString("base64");
+  const inlineMp3Bytes = sampleMp3Bytes(700);
+  const inlineMp3B64 = inlineMp3Bytes.toString("base64");
   assert.ok(inlinePngB64.length >= 1024, "inline PNG base64 must cross externalize threshold");
+  assert.ok(inlineMp4B64.length >= 1024, "inline MP4 base64 must cross externalize threshold");
+  assert.ok(inlineMp3B64.length >= 1024, "inline MP3 base64 must cross externalize threshold");
   const makeBoardHtml = (label) => `<!doctype html><html><head><title>Alpha 成果看板</title></head><body>
     <h1>${label}</h1>
     <img src="./hero.png" alt="Hero">
     <img src="data:image/png;base64,${inlinePngB64}" alt="Inline">
+    <video controls src="data:video/mp4;base64,${inlineMp4B64}"></video>
     <audio controls src="./cue.mp3"></audio>
+    <audio controls src="data:audio/mpeg;base64,${inlineMp3B64}"></audio>
     <a href="./detail.html">Detail</a>
+    <script>const untouchedVideo = "data:video/mp4;base64,${inlineMp4B64}"; const fakeScriptPath = "never-probed.png";</script>
   </body></html>`;
   await writeFile(boardHtml, makeBoardHtml("V1"), "utf8");
 
@@ -213,8 +231,28 @@ test("project boards work end-to-end across direct and /m/v1, survive hidden/arc
   assert.ok(doc1.content.includes("<h1>V1</h1>"));
   const heroRef = doc1.embeddedMedia.find((m) => m.target === "hero.png");
   const audioRef = doc1.embeddedMedia.find((m) => m.target === "cue.mp3");
-  const inlineRef = doc1.embeddedMedia.find((m) => m.target.startsWith("__pocket_inline/"));
-  assert.ok(heroRef && audioRef && inlineRef);
+  const inlineRef = doc1.embeddedMedia.find((m) => m.target.startsWith("__pocket_inline/") && m.kind === "image");
+  const inlineMp4Ref = doc1.embeddedMedia.find((m) => m.target.startsWith("__pocket_inline/") && m.kind === "video");
+  const inlineMp3Ref = doc1.embeddedMedia.find((m) => m.target.startsWith("__pocket_inline/") && m.kind === "audio");
+  assert.ok(heroRef && audioRef && inlineRef && inlineMp4Ref && inlineMp3Ref, "expected image + inline image/mp4/mp3 media");
+  assert.ok(doc1.content.includes(`src="${inlineMp4Ref.target}"`), "video tag src must be rewritten to virtual target");
+  assert.ok(doc1.content.includes(`src="${inlineMp3Ref.target}"`), "audio tag src must be rewritten to virtual target");
+  assert.ok(doc1.content.includes(`const untouchedVideo = "data:video/mp4;base64,`), "script literal must NOT be rewritten");
+
+  // 6b. Ordinary session view=document-media re-signs __pocket_inline/* strictly from manifest and refuses missing virtual target
+  const sessionResignOk = await fetch(
+    `${base}/api/agents/sessions/${encodeURIComponent(sessionKey)}/messages?view=document-media&messageId=${encodeURIComponent(msg.id)}&refIndex=0&target=${encodeURIComponent(inlineMp4Ref.target)}`,
+    { headers: hdrs }
+  );
+  assert.equal(sessionResignOk.status, 200);
+  const sessionResigned = (await sessionResignOk.json()).media;
+  assert.equal(sessionResigned.kind, "video");
+  assert.ok(sessionResigned.mediaId);
+  const sessionResignMiss = await fetch(
+    `${base}/api/agents/sessions/${encodeURIComponent(sessionKey)}/messages?view=document-media&messageId=${encodeURIComponent(msg.id)}&refIndex=0&target=${encodeURIComponent("__pocket_inline/does-not-exist.mp4")}`,
+    { headers: hdrs }
+  );
+  assert.equal(sessionResignMiss.status, 404);
 
   const doc304 = await fetch(`${base}/m/v1/json/workbench/boards/${board.boardId}/document`, {
     headers: { ...hdrs, "if-none-match": doc1Etag },
@@ -238,6 +276,32 @@ test("project boards work end-to-end across direct and /m/v1, survive hidden/arc
   assert.equal(audioRes.status, 200);
   assert.equal(audioRes.headers.get("content-type"), "audio/mpeg");
   assert.deepEqual(Buffer.from(await audioRes.arrayBuffer()), sampleMp3Bytes());
+
+  // 7b. Download inline MP4 (200 / 206 Range / 304 / 416) & inline MP3 (200 / 206 Range) via /m/v1/download
+  const clipUrl = `${base}/m/v1/download/artifact/workbench/boards/${board.boardId}/media/${inlineMp4Ref.mediaId}/clip`;
+  const clipFullRes = await fetch(clipUrl, { headers: hdrs });
+  assert.equal(clipFullRes.status, 200);
+  assert.equal(clipFullRes.headers.get("content-type"), "video/mp4");
+  const clipEtag = clipFullRes.headers.get("etag");
+  assert.match(clipEtag ?? "", /^"[a-f0-9]{64}"$/);
+  assert.deepEqual(Buffer.from(await clipFullRes.arrayBuffer()), inlineMp4Bytes);
+
+  const clipRangeRes = await fetch(clipUrl, { headers: { ...hdrs, range: "bytes=0-31" } });
+  assert.equal(clipRangeRes.status, 206);
+  assert.equal(clipRangeRes.headers.get("content-range"), `bytes 0-31/${inlineMp4Bytes.length}`);
+  assert.deepEqual(Buffer.from(await clipRangeRes.arrayBuffer()), inlineMp4Bytes.subarray(0, 32));
+
+  const clip304 = await fetch(clipUrl, { headers: { ...hdrs, "if-none-match": clipEtag } });
+  assert.equal(clip304.status, 304);
+
+  const clip416 = await fetch(clipUrl, { headers: { ...hdrs, range: "bytes=99999-100000" } });
+  assert.equal(clip416.status, 416);
+
+  const inlineAudioUrl = `${base}/m/v1/download/attachment/workbench/boards/${board.boardId}/media/${inlineMp3Ref.mediaId}/audio`;
+  const inlineAudioRange = await fetch(inlineAudioUrl, { headers: { ...hdrs, range: "bytes=0-15" } });
+  assert.equal(inlineAudioRange.status, 206);
+  assert.equal(inlineAudioRange.headers.get("content-type"), "audio/mpeg");
+  assert.deepEqual(Buffer.from(await inlineAudioRange.arrayBuffer()), inlineMp3Bytes.subarray(0, 16));
 
   // 8. Archive/hide source session -> board document & media STILL work independently (P0)
   await rm(join(brain, convId), { recursive: true, force: true });
@@ -265,6 +329,11 @@ test("project boards work end-to-end across direct and /m/v1, survive hidden/arc
   const resignInline = await fetch(`${base}/api/workbench/boards/${board.boardId}/media?target=${encodeURIComponent(inlineRef.target)}`, { headers: hdrs });
   assert.equal(resignInline.status, 200);
   assert.ok((await resignInline.json()).media.mediaId);
+  const resignInlineMp4 = await fetch(`${base}/api/workbench/boards/${board.boardId}/media?target=${encodeURIComponent(inlineMp4Ref.target)}`, { headers: hdrs });
+  assert.equal(resignInlineMp4.status, 200);
+  const resignedMp4 = (await resignInlineMp4.json()).media;
+  assert.equal(resignedMp4.kind, "video");
+  assert.ok(resignedMp4.mediaId);
   const escapeMedia = await fetch(`${base}/api/workbench/boards/${board.boardId}/media?target=${encodeURIComponent("../../../OtherSecret/secret.png")}`, { headers: hdrs });
   assert.equal(escapeMedia.status, 404, "out-of-root media target must fail closed");
 
@@ -297,6 +366,8 @@ test("project boards work end-to-end across direct and /m/v1, survive hidden/arc
   assert.equal(goneDoc.status, 404);
   const goneMedia = await fetch(`${base}/api/workbench/boards/${board.boardId}/media/${resignedHero.mediaId}/thumb`, { headers: hdrs });
   assert.equal(goneMedia.status, 404, "deleted board must immediately revoke old media grants");
+  const goneInlineMp4 = await fetch(`${base}/api/workbench/boards/${board.boardId}/media/${resignedMp4.mediaId}/clip`, { headers: hdrs });
+  assert.equal(goneInlineMp4.status, 404, "deleted board must immediately revoke inline video grants");
 });
 
 test("project boards respect global documentRoots: [] disable and revoke prior grants on rebind", { skip: process.platform !== "win32" }, async (t) => {

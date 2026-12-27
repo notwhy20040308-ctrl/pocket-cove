@@ -9,6 +9,7 @@ import {
 import { matchBoardRoute, requestLimit } from "../contracts/mobile-routes.mjs";
 import {
   HttpError,
+  createInFlightCoalescer,
   etagForValidator,
   gzipAccepted,
   matchesEtag,
@@ -94,6 +95,16 @@ export function boardRoutes({
   clock = Date.now,
 }) {
   const store = openProjectBoards(dbPath, { clock });
+  const coalesceSnapshot = createInFlightCoalescer();
+  const snapshotCache = new Map(); // `${boardId}\0${bindingGeneration}\0${normalizedSub}` -> cached projection
+  const MAX_SNAPSHOT_CACHE = 32;
+
+  function dropBoardSnapshotCache(boardId) {
+    const prefix = `${boardId}\0`;
+    for (const k of [...snapshotCache.keys()]) {
+      if (k.startsWith(prefix)) snapshotCache.delete(k);
+    }
+  }
 
   function checkExpectedGateway(expected) {
     if (expected !== undefined && expected !== null && expected !== "" && expected !== gatewayId) {
@@ -144,64 +155,108 @@ export function boardRoutes({
     return { projectId, projectName };
   }
 
-  async function buildBoardSnapshot(board, { subPath = "", signal, includeContent = true } = {}) {
+  async function buildBoardSnapshot(board, { subPath = "", signal } = {}) {
     const roots = effectiveBoardRoots(config, board);
     if (!roots.length) {
       throw new HttpError(403, "BOARD_FORBIDDEN", "当前网关配置未开放此项目看板目录");
     }
-    const documents = getDocuments();
-    const media = getMedia();
-    const read = await documents.readHtmlFileForBoard(
-      {
-        filePath: board.filePath,
-        workspace: board.workspace,
-        allowedRoots: roots,
-        subPath,
-      },
-      signal
-    );
-    const { items: embeddedMedia, mediaDigest } = await media.projectBoardMedia(
-      {
-        boardId: board.boardId,
-        bindingGeneration: board.bindingGeneration,
-        subPath: read.normalizedSubPath,
-        allowedRoots: roots,
-      },
-      {
-        documentFile: read.reviewFile,
-        content: read.entry.content,
-        inlineImages: read.inlineImages,
-      },
-      signal
-    );
-    const assetsDigest = read.embeddedAssets.length
-      ? sha(JSON.stringify(read.embeddedAssets.map((a) => [a.target, a.mime, a.content]))).slice(0, 16)
-      : "";
-    const contentRevision = sha(
-      JSON.stringify([
-        "board-doc-v1",
-        board.boardId,
-        board.bindingGeneration,
-        read.normalizedSubPath,
-        read.entry.identity,
-        read.resolved.displayPath,
-        assetsDigest,
-        mediaDigest,
-      ])
-    ).slice(0, 32);
-    const htmlTitle = extractHtmlTitle(read.entry.content);
-    const effectiveTitle = board.title || htmlTitle || read.resolved.title || "index.html";
-    const cover = embeddedMedia.find((item) => item.kind === "image" && item.mediaId) ?? null;
+    const rootsKey = JSON.stringify(roots);
+    const flightKey = `${board.boardId}\0${board.bindingGeneration}\0${String(subPath || "").trim()}\0${rootsKey}`;
+    return coalesceSnapshot(flightKey, signal, async (sharedSignal) => {
+      const documents = getDocuments();
+      const media = getMedia();
+      const read = await documents.readHtmlFileForBoard(
+        {
+          filePath: board.filePath,
+          workspace: board.workspace,
+          allowedRoots: roots,
+          subPath,
+        },
+        sharedSignal
+      );
+      const cacheKey = `${board.boardId}\0${board.bindingGeneration}\0${read.normalizedSubPath}`;
+      const cached = snapshotCache.get(cacheKey);
+      const nowMs = clock();
+      if (
+        cached &&
+        !cached.hasExternalFiles &&
+        cached.rootsKey === rootsKey &&
+        cached.identity === read.entry.identity &&
+        cached.handleIdentity === read.entry.handleIdentity &&
+        cached.boardTitle === board.title &&
+        cached.expiresAtMs > nowMs + 60_000 &&
+        (!media.hasActiveGrants || media.hasActiveGrants(cached.mediaIds))
+      ) {
+        snapshotCache.delete(cacheKey);
+        snapshotCache.set(cacheKey, cached);
+        return { ...cached.snapshot, read };
+      }
 
-    return {
-      roots,
-      read,
-      embeddedMedia,
-      contentRevision,
-      effectiveTitle,
-      cover,
-      ...(includeContent ? { content: read.entry.content } : {}),
-    };
+      const { items: embeddedMedia, mediaDigest, hasExternalFiles } = await media.projectBoardMedia(
+        {
+          boardId: board.boardId,
+          bindingGeneration: board.bindingGeneration,
+          subPath: read.normalizedSubPath,
+          allowedRoots: roots,
+        },
+        {
+          documentFile: read.reviewFile,
+          content: read.entry.content,
+          inlineImages: read.inlineImages,
+        },
+        sharedSignal
+      );
+      const assetsDigest = read.embeddedAssets.length
+        ? sha(JSON.stringify(read.embeddedAssets.map((a) => [a.target, a.mime, a.content]))).slice(0, 16)
+        : "";
+      const contentRevision = sha(
+        JSON.stringify([
+          "board-doc-v1",
+          board.boardId,
+          board.bindingGeneration,
+          read.normalizedSubPath,
+          read.entry.identity,
+          read.resolved.displayPath,
+          assetsDigest,
+          mediaDigest,
+        ])
+      ).slice(0, 32);
+      const htmlTitle = extractHtmlTitle(read.entry.content);
+      const effectiveTitle = board.title || htmlTitle || read.resolved.title || "index.html";
+      const cover = embeddedMedia.find((item) => item.kind === "image" && item.mediaId) ?? null;
+
+      const snapshot = {
+        roots,
+        read,
+        embeddedMedia,
+        contentRevision,
+        effectiveTitle,
+        cover,
+      };
+      if (!hasExternalFiles) {
+        const earliestExpiry = embeddedMedia.reduce((min, item) => {
+          const ts = Date.parse(item.expiresAt || "");
+          return Number.isFinite(ts) && ts > 0 ? Math.min(min, ts) : min;
+        }, nowMs + 14 * 60_000);
+        snapshotCache.delete(cacheKey);
+        snapshotCache.set(cacheKey, {
+          rootsKey,
+          identity: read.entry.identity,
+          handleIdentity: read.entry.handleIdentity,
+          boardTitle: board.title,
+          hasExternalFiles: false,
+          expiresAtMs: earliestExpiry,
+          mediaIds: embeddedMedia.map((m) => m.mediaId).filter(Boolean),
+          snapshot: { roots, embeddedMedia, contentRevision, effectiveTitle, cover },
+        });
+        if (snapshotCache.size > MAX_SNAPSHOT_CACHE) {
+          snapshotCache.delete(snapshotCache.keys().next().value);
+        }
+      } else {
+        snapshotCache.delete(cacheKey);
+      }
+      return snapshot;
+    });
   }
 
   async function projectBoardListItem(board, signal) {
@@ -361,6 +416,7 @@ export function boardRoutes({
           sourceSessionId: sessionId,
         });
         if (!created) {
+          dropBoardSnapshotCache(board.boardId);
           getMedia().revokeBoard(board.boardId);
         }
         const item = await projectBoardListItem(board, signal);
@@ -405,6 +461,7 @@ export function boardRoutes({
         patchFields.feedbackSessionId = cleanFb;
       }
       const updated = store.patch(matched.boardId, patchFields);
+      dropBoardSnapshotCache(matched.boardId);
       const closed = new AbortController();
       const abort = () => closed.abort();
       res.once("close", abort);
@@ -423,6 +480,7 @@ export function boardRoutes({
       if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
       checkExpectedGateway(url.searchParams.get("expectedGatewayId"));
       const removed = store.remove(matched.boardId);
+      dropBoardSnapshotCache(matched.boardId);
       getMedia().revokeBoard(matched.boardId);
       if (!removed) throw new HttpError(404, "BOARD_NOT_FOUND", "找不到这个项目看板");
       res.setHeader("Cache-Control", "no-store");
@@ -439,8 +497,17 @@ export function boardRoutes({
       res.once("close", abort);
       try {
         const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
-        const snap = await buildBoardSnapshot(board, { subPath, signal, includeContent: true });
+        const snap = await buildBoardSnapshot(board, { subPath, signal });
         const validator = `"${snap.contentRevision}"`;
+        // Avoid JSON.stringify of large HTML payloads when If-None-Match already matches.
+        if (req.headers["if-none-match"] && snap.read.entry.byteLength >= 1024) {
+          const useGzip = gzipAccepted(req.headers["accept-encoding"]);
+          const etag = etagForValidator(validator, useGzip);
+          if (matchesEtag(req.headers["if-none-match"], etag)) {
+            sendNotModified(res, etag, { varies: true, alwaysVary: true });
+            return true;
+          }
+        }
         const payload = {
           ok: true,
           gatewayId,
@@ -464,13 +531,6 @@ export function boardRoutes({
           ...(snap.read.embeddedAssets.length ? { embeddedAssets: snap.read.embeddedAssets } : {}),
           ...(snap.embeddedMedia.length ? { embeddedMedia: snap.embeddedMedia } : {}),
         };
-        const varies = Buffer.byteLength(JSON.stringify(payload), "utf8") >= 1024;
-        const useGzip = varies && gzipAccepted(req.headers["accept-encoding"]);
-        const etag = useGzip ? etagForValidator(validator, true) : validator;
-        if (req.headers["if-none-match"] && matchesEtag(req.headers["if-none-match"], etag)) {
-          sendNotModified(res, etag, { varies, alwaysVary: true });
-          return true;
-        }
         json(res, 200, payload, { validator, alwaysVary: true });
         return true;
       } finally {

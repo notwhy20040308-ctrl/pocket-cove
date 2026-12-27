@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -548,10 +549,23 @@ private fun MermaidFullscreenLightboxDialog(
         }
     }
 
+    DisposableEffect(Unit) {
+        ActiveChildLightboxTracker.onOpen()
+        onDispose {
+            ActiveChildLightboxTracker.onClose()
+        }
+    }
+
+    val safeDismiss: () -> Unit = {
+        ActiveChildLightboxTracker.markDismissing()
+        onDismiss()
+    }
+
     PocketDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = safeDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        DialogBackPressInterceptor(enabled = true, onBack = safeDismiss)
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             if (window != null) {

@@ -259,6 +259,7 @@ internal data class ProjectBoardSummary(
 internal data class ProjectBoardCachedSnapshot(
     val scopeKey: String,
     val boardId: String,
+    val bindingGeneration: Int = 1,
     val subPath: String,
     val etag: String,
     val contentRevision: String,
@@ -273,7 +274,8 @@ internal sealed interface ProjectBoardDocumentResult {
         val contentRevision: String,
         val mtimeMs: Long,
         val payload: MarkdownDocPayload,
-        val rawBodyJson: String,
+        val rawEmbeddedMediaJson: String = "",
+        val rawEmbeddedAssetsJson: String = "",
         val boardTitle: String,
         val bindingGeneration: Int,
     ) : ProjectBoardDocumentResult

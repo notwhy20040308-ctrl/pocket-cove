@@ -400,19 +400,38 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         res.once("close", abort);
         try {
           const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
-          const doc = await timed("document", () => documents.resolveDocumentTarget(
-            key,
-            { messageId, refIndex, rev, subPath },
-            signal
-          ));
-          const item = await media.resolveDocumentMedia(key, {
-            session: doc.session,
-            workspace: doc.workspace,
-            messageId,
-            documentFile: doc.reviewFile,
-            rawTarget,
-            includeDocRoots: doc.isTempReport !== true,
-          }, signal);
+          const isInlineVirtualTarget = rawTarget.trim().replace(/^\.\//, "").toLowerCase().startsWith("__pocket_inline/");
+          let item;
+          if (isInlineVirtualTarget) {
+            const docRes = await timed("document", () => documents.readDocument(
+              key,
+              { messageId, refIndex, rev, subPath },
+              signal
+            ));
+            item = await media.resolveDocumentMedia(key, {
+              session: docRes.session,
+              workspace: docRes.workspace,
+              messageId,
+              documentFile: docRes.reviewFile,
+              rawTarget,
+              includeDocRoots: docRes.isTempReport !== true,
+              inlineImages: docRes.inlineImages ?? [],
+            }, signal);
+          } else {
+            const doc = await timed("document", () => documents.resolveDocumentTarget(
+              key,
+              { messageId, refIndex, rev, subPath },
+              signal
+            ));
+            item = await media.resolveDocumentMedia(key, {
+              session: doc.session,
+              workspace: doc.workspace,
+              messageId,
+              documentFile: doc.reviewFile,
+              rawTarget,
+              includeDocRoots: doc.isTempReport !== true,
+            }, signal);
+          }
           if (!item) throw new HttpError(404, "MEDIA_NOT_FOUND", "图片不可用");
           res.setHeader("Cache-Control", "no-store");
           json(res, 200, { ok: true, media: item });

@@ -362,7 +362,7 @@ export function normalizeHtmlRelativePageTarget(rawTarget) {
 export function extractHtmlImageRefs(
   content,
   documentFile,
-  { maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES, allowParent = false } = {}
+  { maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES, allowParent = false, includeScriptLiterals = true } = {}
 ) {
   if (typeof content !== "string" || !content || typeof documentFile !== "string" || !documentFile.trim()) {
     return [];
@@ -409,11 +409,13 @@ export function extractHtmlImageRefs(
     if (out.length >= maxImages) return out;
   }
 
-  // 3. Quoted relative media filenames/paths inside inline scripts/JSON galleries
-  const quotedMediaRe = /["']([^"'\r\n<>]{1,512}?\.(?:png|jpe?g|webp|gif|bmp|mp4|mp3)(?:[?#][^"'\r\n<>]{0,128})?)["']/gi;
-  for (const m of content.matchAll(quotedMediaRe)) {
-    tryAdd(m[1] ?? "");
-    if (out.length >= maxImages) return out;
+  // 3. Quoted relative media filenames/paths inside inline scripts/JSON galleries (opt-in; static callers skip to avoid probing bogus JSON literals)
+  if (includeScriptLiterals) {
+    const quotedMediaRe = /["']([^"'\r\n<>]{1,512}?\.(?:png|jpe?g|webp|gif|bmp|mp4|mp3)(?:[?#][^"'\r\n<>]{0,128})?)["']/gi;
+    for (const m of content.matchAll(quotedMediaRe)) {
+      tryAdd(m[1] ?? "");
+      if (out.length >= maxImages) return out;
+    }
   }
 
   return out;
@@ -476,7 +478,10 @@ export function extractHtmlTextAssetRefs(content, documentFile, { maxAssets = MA
   return out;
 }
 
-const INLINE_IMAGE_DATA_URI_RE = /data:image\/(png|jpe?g|webp|gif|bmp)\s*;\s*base64\s*,([A-Za-z0-9+/=\s]{1024,})/gi;
+const INLINE_MEDIA_DATA_URI_EXACT_RE =
+  /^data:(image\/(png|jpe?g|webp|gif|bmp)|video\/(mp4)|audio\/(mpeg|mp3))\s*;\s*base64\s*,([A-Za-z0-9+/=\s]{256,})$/i;
+const MEDIA_TAG_NAME_RE = /^(img|video|audio|source)$/i;
+const MEDIA_ATTR_RE = /\b(src|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 
 function isValidInlineImageMagic(bytes, ext) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 16) return false;
@@ -499,49 +504,156 @@ function isValidInlineImageMagic(bytes, ext) {
   return false;
 }
 
+function isValidInlineMp4Magic(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 16) return false;
+  const boxSize = bytes.readUInt32BE(0);
+  if (boxSize !== 0 && boxSize !== 1 && (boxSize < 16 || boxSize > bytes.length)) return false;
+  return bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70; // "ftyp"
+}
+
+function isValidInlineMp3Magic(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 16) return false;
+  if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return true; // "ID3"
+  const limit = Math.min(bytes.length - 4, 4096);
+  for (let i = 0; i <= limit; i++) {
+    if (bytes[i] !== 0xff) continue;
+    const b1 = bytes[i + 1];
+    const b2 = bytes[i + 2];
+    if ((b1 & 0xe0) !== 0xe0) continue;
+    const versionBits = (b1 >> 3) & 0x03;
+    const layerBits = (b1 >> 1) & 0x03;
+    const bitrateBits = (b2 >> 4) & 0x0f;
+    const sampleRateBits = (b2 >> 2) & 0x03;
+    if (versionBits !== 1 && layerBits !== 0 && bitrateBits !== 0x0f && sampleRateBits !== 0x03) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findTagEnd(html, start) {
+  let quote = 0;
+  for (let i = start; i < html.length; i++) {
+    const ch = html.charCodeAt(i);
+    if (quote) {
+      if (ch === quote) quote = 0;
+    } else if (ch === 34 || ch === 39) {
+      quote = ch;
+    } else if (ch === 62) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function findClosingRawTag(html, lowerHtml, tagName, fromIndex) {
+  const needle = `</${tagName}`;
+  let idx = lowerHtml.indexOf(needle, fromIndex);
+  while (idx >= 0) {
+    const after = idx + needle.length;
+    const nextCh = lowerHtml.charCodeAt(after);
+    if (nextCh === 62 || nextCh === 32 || nextCh === 9 || nextCh === 10 || nextCh === 13 || nextCh === 47) {
+      const end = html.indexOf(">", after);
+      return end >= 0 ? end + 1 : html.length;
+    }
+    idx = lowerHtml.indexOf(needle, after);
+  }
+  return html.length;
+}
+
 /**
- * Replaces large inline `data:image/...;base64,...` blobs inside self-contained HTML
- * reports with compact same-origin virtual paths (`__pocket_inline/<hash>.<ext>`) so
- * HTML markup stays well below the 512 KiB text cap while images stream lazily
- * through the existing rich-media WebP & cache pipeline.
+ * Replaces large inline `data:image/...`, `data:video/mp4`, and `data:audio/mpeg|mp3`
+ * attributes inside real HTML media tags (`<img>`, `<video>`, `<audio>`, `<source>`) with
+ * compact same-origin virtual paths (`__pocket_inline/<hash>.<ext>`), skipping `<script>`,
+ * `<style>`, `<template>`, and comments so script literals and prose stay untouched.
  */
 export function externalizeHtmlInlineImages(
   rawHtml,
   {
     maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES,
+    maxAv = 16,
     minBase64Chars = 1024,
+    minAvBase64Chars = 256,
     maxImageBytes = 8 * 1024 * 1024,
+    maxAvBytes = 12 * 1024 * 1024,
     maxTotalBytes = 32 * 1024 * 1024,
+    includeAudioVideo = true,
   } = {}
 ) {
-  if (typeof rawHtml !== "string" || rawHtml.length < minBase64Chars || !/data:image\//i.test(rawHtml)) {
+  if (typeof rawHtml !== "string" || rawHtml.length < Math.min(minBase64Chars, minAvBase64Chars)) {
     return { html: rawHtml, inlineImages: [] };
   }
+  if (!/data:(?:image|video|audio)\//i.test(rawHtml)) {
+    return { html: rawHtml, inlineImages: [] };
+  }
+
   const inlineImages = [];
   const byTarget = new Map();
+  let imageCount = 0;
+  let avCount = 0;
   let totalBytes = 0;
 
-  const html = rawHtml.replace(INLINE_IMAGE_DATA_URI_RE, (match, rawFmt, rawB64) => {
-    const cleanB64 = rawB64.replace(/\s+/g, "");
-    if (cleanB64.length < minBase64Chars) return match;
-    const estBytes = Math.floor((cleanB64.length * 3) / 4);
-    if (estBytes > maxImageBytes) return match;
-    const fmt = String(rawFmt).toLowerCase();
-    const ext = fmt === "jpeg" ? "jpg" : fmt;
-    const bytes = Buffer.from(cleanB64, "base64");
-    if (bytes.length < 16 || bytes.length > maxImageBytes || !isValidInlineImageMagic(bytes, ext)) {
-      return match;
+  const tryExternalizeValue = (tagName, attrName, rawValue) => {
+    const trimmed = rawValue.trim();
+    if (!trimmed.startsWith("data:") && !trimmed.startsWith("DATA:")) return null;
+    const m = INLINE_MEDIA_DATA_URI_EXACT_RE.exec(trimmed);
+    if (!m) return null;
+    const imgFmt = m[2];
+    const vidFmt = m[3];
+    const audFmt = m[4];
+    const cleanB64 = m[5].replace(/\s+/g, "");
+
+    let kind;
+    let ext;
+    let maxBytes;
+    if (imgFmt) {
+      if (cleanB64.length < minBase64Chars) return null;
+      kind = "image";
+      ext = imgFmt.toLowerCase() === "jpeg" ? "jpg" : imgFmt.toLowerCase();
+      maxBytes = maxImageBytes;
+    } else if (vidFmt) {
+      if (!includeAudioVideo || attrName === "poster" || tagName === "img") return null;
+      if (cleanB64.length < minAvBase64Chars) return null;
+      kind = "video";
+      ext = "mp4";
+      maxBytes = maxAvBytes;
+    } else if (audFmt) {
+      if (!includeAudioVideo || attrName === "poster" || tagName === "img") return null;
+      if (cleanB64.length < minAvBase64Chars) return null;
+      kind = "audio";
+      ext = "mp3";
+      maxBytes = maxAvBytes;
+    } else {
+      return null;
     }
+
+    const estBytes = Math.floor((cleanB64.length * 3) / 4);
+    if (estBytes > maxBytes) return null;
+    const bytes = Buffer.from(cleanB64, "base64");
+    if (bytes.length < 16 || bytes.length > maxBytes) return null;
+    const validMagic = kind === "image"
+      ? isValidInlineImageMagic(bytes, ext)
+      : kind === "video"
+        ? isValidInlineMp4Magic(bytes)
+        : isValidInlineMp3Magic(bytes);
+    if (!validMagic) return null;
+
     const digest = createHash("sha256").update(bytes).digest("hex");
     const target = `${INLINE_HTML_MEDIA_PREFIX}${digest.slice(0, 16)}.${ext}`;
     if (byTarget.has(target)) return target;
-    if (inlineImages.length >= maxImages || totalBytes + bytes.length > maxTotalBytes) {
-      return match;
-    }
+
+    if (kind === "image" && imageCount >= maxImages) return null;
+    if (kind !== "image" && avCount >= maxAv) return null;
+    if (totalBytes + bytes.length > maxTotalBytes) return null;
+
     totalBytes += bytes.length;
+    if (kind === "image") imageCount++;
+    else avCount++;
+    const idx = inlineImages.length + 1;
     const entry = {
       target,
-      label: `inline-${String(inlineImages.length + 1).padStart(2, "0")}.${ext}`,
+      kind,
+      label: `inline-${String(idx).padStart(2, "0")}.${ext}`,
       ext,
       digest,
       bytes,
@@ -549,7 +661,60 @@ export function externalizeHtmlInlineImages(
     byTarget.set(target, entry);
     inlineImages.push(entry);
     return target;
-  });
+  };
 
-  return { html, inlineImages };
+  const lower = rawHtml.toLowerCase();
+  const out = [];
+  let cursor = 0;
+  let i = 0;
+  while (i < rawHtml.length) {
+    const lt = rawHtml.indexOf("<", i);
+    if (lt < 0) break;
+    if (lower.startsWith("<!--", lt)) {
+      const endComment = rawHtml.indexOf("-->", lt + 4);
+      i = endComment >= 0 ? endComment + 3 : rawHtml.length;
+      continue;
+    }
+    const nameMatch = /^<([a-z][a-z0-9-]*)(?=[\s/>])/i.exec(rawHtml.slice(lt, lt + 24));
+    if (!nameMatch) {
+      i = lt + 1;
+      continue;
+    }
+    const tagName = nameMatch[1].toLowerCase();
+    const tagEnd = findTagEnd(rawHtml, lt + nameMatch[0].length);
+    if (tagEnd < 0) break;
+
+    if (tagName === "script" || tagName === "style" || tagName === "template") {
+      i = findClosingRawTag(rawHtml, lower, tagName, tagEnd + 1);
+      continue;
+    }
+
+    if (MEDIA_TAG_NAME_RE.test(tagName)) {
+      const tagStr = rawHtml.slice(lt, tagEnd + 1);
+      if (/data:(?:image|video|audio)\//i.test(tagStr)) {
+        let changed = false;
+        const rewrittenTag = tagStr.replace(MEDIA_ATTR_RE, (full, attrName, dq, sq, bare) => {
+          const val = dq ?? sq ?? bare ?? "";
+          const replaced = tryExternalizeValue(tagName, attrName.toLowerCase(), val);
+          if (!replaced) return full;
+          changed = true;
+          const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : '"';
+          return `${attrName}=${quote}${replaced}${quote}`;
+        });
+        if (changed) {
+          out.push(rawHtml.slice(cursor, lt), rewrittenTag);
+          cursor = tagEnd + 1;
+        }
+      }
+    }
+    i = tagEnd + 1;
+  }
+
+  if (!out.length) {
+    return { html: rawHtml, inlineImages };
+  }
+  out.push(rawHtml.slice(cursor));
+  return { html: out.join(""), inlineImages };
 }
+
+export const externalizeHtmlInlineMedia = externalizeHtmlInlineImages;

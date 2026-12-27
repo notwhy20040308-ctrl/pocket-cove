@@ -8,7 +8,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.format.Formatter
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -106,6 +108,32 @@ internal tailrec fun Context.findHostActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findHostActivity()
     else -> null
+}
+
+internal object ActiveChildLightboxTracker {
+    private val openCount = AtomicInteger(0)
+
+    @Volatile
+    private var lastDismissElapsedMs: Long = 0L
+
+    fun onOpen() {
+        openCount.incrementAndGet()
+    }
+
+    fun markDismissing() {
+        lastDismissElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    fun onClose() {
+        lastDismissElapsedMs = SystemClock.elapsedRealtime()
+        openCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+    }
+
+    fun isOpenOrRecentlyDismissed(windowMs: Long = 280L): Boolean {
+        if (openCount.get() > 0) return true
+        val elapsed = SystemClock.elapsedRealtime() - lastDismissElapsedMs
+        return lastDismissElapsedMs > 0L && elapsed in 0L..windowMs
+    }
 }
 
 internal object LightboxOrientationRegistry {
@@ -522,7 +550,20 @@ internal fun ImmersiveRichMediaGalleryDialog(item: OpenedRichMediaImage, resourc
         }
     }
 
-    PocketDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    DisposableEffect(Unit) {
+        ActiveChildLightboxTracker.onOpen()
+        onDispose {
+            ActiveChildLightboxTracker.onClose()
+        }
+    }
+
+    val safeDismiss: () -> Unit = {
+        ActiveChildLightboxTracker.markDismissing()
+        onDismiss()
+    }
+
+    PocketDialog(onDismissRequest = safeDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DialogBackPressInterceptor(enabled = true, onBack = safeDismiss)
         ProvideAppLanguageLocals {
             val (isLandscape, toggleLandscape) = rememberLightboxOrientationController()
             val title = currentRef.label.ifBlank { stringResource(if (currentIsVideo) R.string.rich_media_clip else R.string.attachment_image_preview_title) }

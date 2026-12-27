@@ -1405,7 +1405,7 @@
     <string name="project_board_sheet_subtitle">跨会话固定展示 · 打开即看最新成果</string>
     <string name="project_board_updated_at">更新于 %1$s</string>
     <string name="project_board_offline_snapshot">离线快照 · %1$s</string>
-    <string name="project_board_offline_partial_media">离线快照 · %1$s · 部分媒体未缓存</string>
+    <string name="project_board_offline_partial_media">离线快照 · %1$s · 部分媒体联网后播放</string>
     <string name="project_board_checking_update">正在核对更新…</string>
     <string name="project_board_already_latest">已是最新</string>
     <string name="project_board_new_version_pill">有新版（%1$s）· 点击查看</string>

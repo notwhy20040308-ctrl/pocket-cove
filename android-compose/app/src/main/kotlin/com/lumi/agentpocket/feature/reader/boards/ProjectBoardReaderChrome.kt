@@ -52,9 +52,46 @@ internal data class PendingProjectBoardUpdate(
     val contentRevision: String,
     val mtimeMs: Long,
     val payload: MarkdownDocPayload,
-    val prepared: PreparedSourceDocument,
+    val prepared: PreparedSourceDocument? = null,
     val boardTitle: String,
 )
+
+private const val CLOSE_HTML_OVERLAY_JS = """
+(function() {
+  try {
+    if (typeof window.__pocketCloseTopOverlay === 'function') {
+      return window.__pocketCloseTopOverlay() ? 'true' : 'false';
+    }
+    var dialogs = document.querySelectorAll('dialog[open]');
+    if (dialogs && dialogs.length > 0) {
+      var top = dialogs[dialogs.length - 1];
+      if (typeof top.close === 'function') top.close();
+      else top.removeAttribute('open');
+      return 'true';
+    }
+  } catch (e) {}
+  return 'false';
+})();
+"""
+
+internal suspend fun tryCloseHtmlOverlayInWebView(webView: WebView?): Boolean {
+    if (webView == null) return false
+    val rawResult = withTimeoutOrNull(220L) {
+        withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine<String?> { cont ->
+                runCatching {
+                    webView.evaluateJavascript(CLOSE_HTML_OVERLAY_JS) { value ->
+                        if (cont.isActive) cont.resume(value)
+                    }
+                }.onFailure {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
+    } ?: return false
+    val cleaned = rawResult.trim().trim('"')
+    return cleaned.equals("true", ignoreCase = true)
+}
 
 internal data class ExtractedWebViewBoardContext(
     val anchorTitle: String = "",

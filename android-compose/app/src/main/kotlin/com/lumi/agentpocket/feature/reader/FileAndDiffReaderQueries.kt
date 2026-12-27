@@ -388,7 +388,11 @@ internal fun parseMarkdownDocResponse(
         ?: (response.opt("content") as? String)
         ?: return null
     val truncated = docObj.optBoolean("truncated", false)
-    val revision = docObj.optString("revision").ifBlank { docObj.optString("rev") }
+    val revision = docObj.optString("revision")
+        .ifBlank { docObj.optString("rev") }
+        .ifBlank { docObj.optString("contentRevision") }
+        .ifBlank { response.optString("contentRevision") }
+        .trim()
     val sourceKind = normalizeMarkdownSourceKind(docObj.optString("sourceKind"))
     val rawDocKind = docObj.optString("docKind").trim()
         .ifBlank { response.optString("docKind").trim() }

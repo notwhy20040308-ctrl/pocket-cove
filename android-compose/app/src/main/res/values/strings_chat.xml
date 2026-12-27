@@ -1405,7 +1405,7 @@
     <string name="project_board_sheet_subtitle">Always-fresh HTML progress boards across sessions</string>
     <string name="project_board_updated_at">Updated %1$s</string>
     <string name="project_board_offline_snapshot">Offline snapshot · %1$s</string>
-    <string name="project_board_offline_partial_media">Offline snapshot · %1$s · Some media uncached</string>
+    <string name="project_board_offline_partial_media">Offline snapshot · %1$s · Some media needs network</string>
     <string name="project_board_checking_update">Checking for updates…</string>
     <string name="project_board_already_latest">Already up to date</string>
     <string name="project_board_new_version_pill">New version (%1$s) · Tap to view</string>

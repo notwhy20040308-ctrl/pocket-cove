@@ -1,5 +1,8 @@
 package com.lumi.agentpocket
 
+import java.io.File
+import java.io.InputStream
+import java.io.RandomAccessFile
 import java.net.URI
 import java.net.URLDecoder
 import java.util.Locale
@@ -270,8 +273,94 @@ private val CORS_SCRIPT_HEADERS = mapOf(
 
 internal val DOCUMENT_ASSET_HEADERS = mapOf(
     "X-Content-Type-Options" to "nosniff",
-    "Cache-Control" to "private, max-age=300",
+    "Cache-Control" to "no-store",
 )
+
+internal sealed interface LocalByteRangeResult {
+    data object None : LocalByteRangeResult
+    data class Satisfiable(val start: Long, val end: Long) : LocalByteRangeResult {
+        val length: Long get() = end - start + 1L
+    }
+    data object Unsatisfiable : LocalByteRangeResult
+}
+
+internal fun parseLocalByteRange(rangeHeader: String?, totalBytes: Long): LocalByteRangeResult {
+    if (totalBytes <= 0L) return LocalByteRangeResult.Unsatisfiable
+    val raw = rangeHeader?.trim().orEmpty()
+    if (raw.isEmpty()) return LocalByteRangeResult.None
+    if (!raw.startsWith("bytes=", ignoreCase = true)) return LocalByteRangeResult.Unsatisfiable
+    val spec = raw.substring(6).trim()
+    if (spec.isEmpty() || spec.contains(',')) return LocalByteRangeResult.Unsatisfiable
+    val dashIdx = spec.indexOf('-')
+    if (dashIdx < 0 || spec.indexOf('-', dashIdx + 1) >= 0) return LocalByteRangeResult.Unsatisfiable
+    val startPart = spec.substring(0, dashIdx).trim()
+    val endPart = spec.substring(dashIdx + 1).trim()
+    if (startPart.isEmpty() && endPart.isEmpty()) return LocalByteRangeResult.Unsatisfiable
+
+    if (startPart.isEmpty()) {
+        val suffix = endPart.toLongOrNull() ?: return LocalByteRangeResult.Unsatisfiable
+        if (suffix <= 0L) return LocalByteRangeResult.Unsatisfiable
+        val start = (totalBytes - suffix).coerceAtLeast(0L)
+        return LocalByteRangeResult.Satisfiable(start = start, end = totalBytes - 1L)
+    }
+
+    val start = startPart.toLongOrNull() ?: return LocalByteRangeResult.Unsatisfiable
+    if (start < 0L || start >= totalBytes) return LocalByteRangeResult.Unsatisfiable
+    val end = if (endPart.isEmpty()) {
+        totalBytes - 1L
+    } else {
+        val parsedEnd = endPart.toLongOrNull() ?: return LocalByteRangeResult.Unsatisfiable
+        if (parsedEnd < start) return LocalByteRangeResult.Unsatisfiable
+        parsedEnd.coerceAtMost(totalBytes - 1L)
+    }
+    return LocalByteRangeResult.Satisfiable(start = start, end = end)
+}
+
+internal class BoundedRandomAccessInputStream(
+    file: File,
+    start: Long,
+    length: Long,
+) : InputStream() {
+    private val raf = RandomAccessFile(file, "r")
+    private var remaining = length.coerceAtLeast(0L)
+    private var closed = false
+
+    init {
+        try {
+            if (start > 0L) raf.seek(start)
+        } catch (t: Throwable) {
+            runCatching { raf.close() }
+            throw t
+        }
+    }
+
+    override fun read(): Int {
+        if (closed || remaining <= 0L) return -1
+        val b = raf.read()
+        if (b >= 0) remaining--
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (closed || remaining <= 0L) return -1
+        if (len <= 0) return 0
+        val toRead = minOf(len.toLong(), remaining).toInt()
+        val n = raf.read(b, off, toRead)
+        if (n > 0) remaining -= n.toLong()
+        return n
+    }
+
+    override fun available(): Int =
+        if (closed || remaining <= 0L) 0 else remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    override fun close() {
+        if (!closed) {
+            closed = true
+            remaining = 0L
+            raf.close()
+        }
+    }
+}
 
 private val FORBIDDEN_ENCODED_PATH_REGEX = Regex("""%(?:00|2e|2f|5c)""", RegexOption.IGNORE_CASE)
 private val DYNAMIC_HTML_IMAGE_EXTS = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
@@ -633,7 +722,15 @@ private fun sanitizeCssHex(raw: String, fallback: String): String {
     return if (HEX_COLOR_REGEX.matches(trimmed)) trimmed else fallback
 }
 
+private val LOADING_ATTR_REGEX = Regex("""\bloading\s*=""", RegexOption.IGNORE_CASE)
+private const val HEAD_META_SCAN_LIMIT = 16 * 1024
+
 private fun rewriteKnownCdnUrls(rawHtml: String): String {
+    if (!rawHtml.contains("http://", ignoreCase = true) &&
+        !rawHtml.contains("https://", ignoreCase = true)
+    ) {
+        return rawHtml
+    }
     val rewritten = URL_CANDIDATE_REGEX.replace(rawHtml) { match ->
         val candidate = match.value
         when (classifySupportedCdnUrl(candidate)) {
@@ -643,9 +740,145 @@ private fun rewriteKnownCdnUrls(rawHtml: String): String {
             null -> candidate
         }
     }
+    if (!rewritten.contains(REPORT_SANDBOX_HOST, ignoreCase = true)) {
+        return rewritten
+    }
     return REWRITTEN_SCRIPT_TAG_REGEX.replace(rewritten) { match ->
         INTEGRITY_ATTR_REGEX.replace(match.value, "")
     }
+}
+
+private fun stripViewportAndCspMetaInHead(html: String): String {
+    val headEndIdx = html.indexOf("</head>", ignoreCase = true)
+    val scanEnd = when {
+        headEndIdx in 0..HEAD_META_SCAN_LIMIT -> headEndIdx + 7
+        else -> minOf(html.length, HEAD_META_SCAN_LIMIT)
+    }
+    val prefix = html.substring(0, scanEnd)
+    if (!prefix.contains("<meta", ignoreCase = true)) return html
+    val cleanedPrefix = CSP_META_TAG_REGEX.replace(
+        VIEWPORT_META_TAG_REGEX.replace(prefix, ""),
+        "",
+    )
+    return if (cleanedPrefix.length == prefix.length && cleanedPrefix == prefix) {
+        html
+    } else {
+        cleanedPrefix + html.substring(scanEnd)
+    }
+}
+
+private fun isTagBoundary(html: String, index: Int): Boolean {
+    if (index >= html.length) return true
+    val ch = html[index]
+    return ch.isWhitespace() || ch == '>' || ch == '/'
+}
+
+private fun findRawTextCloseTagEnd(html: String, fromIndex: Int, tagName: String): Int {
+    val needle = "</$tagName"
+    var idx = fromIndex
+    while (idx < html.length) {
+        val found = html.indexOf(needle, idx, ignoreCase = true)
+        if (found < 0) return html.length
+        var end = found + needle.length
+        while (end < html.length && html[end].isWhitespace()) end++
+        if (end < html.length && html[end] == '>') return end + 1
+        idx = found + 2
+    }
+    return html.length
+}
+
+/**
+ * Adds `loading="lazy"` to real offscreen `<img>` tags (index >= [eagerCount]) that do not already
+ * declare an explicit `loading=` attribute. Strictly skips comments, `<script>`, `<style>`, and
+ * `<template>` blocks without full-document regex matching.
+ */
+internal fun injectLazyLoadingForOffscreenImages(
+    html: String,
+    eagerCount: Int = 2,
+): String {
+    if (!html.contains("<img", ignoreCase = true)) return html
+    val n = html.length
+    val out = StringBuilder(n + 128)
+    var i = 0
+    var imgSeen = 0
+    var mutated = false
+
+    while (i < n) {
+        val lt = html.indexOf('<', i)
+        if (lt < 0) {
+            if (mutated) out.append(html, i, n)
+            break
+        }
+        if (lt > i) out.append(html, i, lt)
+
+        // HTML comment
+        if (html.startsWith("<!--", lt)) {
+            val endComment = html.indexOf("-->", lt + 4)
+            val next = if (endComment >= 0) endComment + 3 else n
+            out.append(html, lt, next)
+            i = next
+            continue
+        }
+
+        // Raw-text / inert containers (<script>, <style>, <template>)
+        val rawTag = when {
+            html.regionMatches(lt + 1, "script", 0, 6, ignoreCase = true) && isTagBoundary(html, lt + 7) -> "script"
+            html.regionMatches(lt + 1, "style", 0, 5, ignoreCase = true) && isTagBoundary(html, lt + 6) -> "style"
+            html.regionMatches(lt + 1, "template", 0, 8, ignoreCase = true) && isTagBoundary(html, lt + 9) -> "template"
+            else -> null
+        }
+        if (rawTag != null) {
+            val openEnd = html.indexOf('>', lt + 1 + rawTag.length)
+            if (openEnd < 0) {
+                out.append(html, lt, n)
+                break
+            }
+            val blockEnd = findRawTextCloseTagEnd(html, openEnd + 1, rawTag)
+            out.append(html, lt, blockEnd)
+            i = blockEnd
+            continue
+        }
+
+        // Real <img> element
+        if (html.regionMatches(lt + 1, "img", 0, 3, ignoreCase = true) && isTagBoundary(html, lt + 4)) {
+            var pos = lt + 4
+            var quote = '\u0000'
+            while (pos < n) {
+                val ch = html[pos]
+                if (quote != '\u0000') {
+                    if (ch == quote) quote = '\u0000'
+                } else if (ch == '"' || ch == '\'') {
+                    quote = ch
+                } else if (ch == '>') {
+                    break
+                }
+                pos++
+            }
+            if (pos >= n) {
+                out.append(html, lt, n)
+                break
+            }
+            val tagEnd = pos + 1
+            val tag = html.substring(lt, tagEnd)
+            imgSeen++
+            if (imgSeen > eagerCount && !LOADING_ATTR_REGEX.containsMatchIn(tag)) {
+                mutated = true
+                val insertPos = if (tag.length >= 2 && tag[tag.length - 2] == '/') tag.length - 2 else tag.length - 1
+                out.append(tag, 0, insertPos)
+                out.append(""" loading="lazy"""")
+                out.append(tag, insertPos, tag.length)
+            } else {
+                out.append(tag)
+            }
+            i = tagEnd
+            continue
+        }
+
+        out.append('<')
+        i = lt + 1
+    }
+
+    return if (mutated) out.toString() else html
 }
 
 internal fun prepareHtmlReportDocument(
@@ -662,9 +895,8 @@ internal fun prepareHtmlReportDocument(
     val safeInk = sanitizeCssHex(inkPrimaryHex, if (night) "#e2e8f0" else "#0f172a")
     val safeAccent = sanitizeCssHex(accentHex, "#188668")
 
-    val rewritten = CSP_META_TAG_REGEX.replace(
-        VIEWPORT_META_TAG_REGEX.replace(rewriteKnownCdnUrls(rawHtml), ""),
-        "",
+    val rewritten = injectLazyLoadingForOffscreenImages(
+        stripViewportAndCspMetaInHead(rewriteKnownCdnUrls(rawHtml)),
     )
     val viewportTag = when (viewportMode) {
         HtmlReportViewportMode.MOBILE_FIT ->

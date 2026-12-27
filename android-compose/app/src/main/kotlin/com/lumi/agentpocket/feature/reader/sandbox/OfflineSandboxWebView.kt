@@ -56,13 +56,15 @@ private class OfflineSandboxWebViewClient(
     private val allowedDocumentMediaProvider: () -> Set<String>,
     private val allowDynamicDocumentMediaProvider: () -> Boolean,
     private val allowDocumentPageNavigationProvider: () -> Boolean,
-    private val onLoadDocumentAsset: ((String) -> WebResourceResponse?)?,
+    private val onLoadDocumentAsset: ((String, String?) -> WebResourceResponse?)?,
     private val onOpenDocumentMedia: ((String) -> Unit)?,
     private val onOpenDocumentPage: ((String) -> Unit)?,
     private val onExternalLinkClick: ((String) -> Unit)?,
+    private val onPageFinished: (() -> Unit)?,
     private val onRenderFailure: () -> Unit,
 ) : WebViewClient() {
     private val failureReported = AtomicBoolean(false)
+    private val pageFinishedReported = AtomicBoolean(false)
 
     private fun reportFailureOnce() {
         if (failureReported.compareAndSet(false, true)) {
@@ -140,9 +142,19 @@ private class OfflineSandboxWebViewClient(
                 decision.responseHeaders,
                 decision.scriptBody.byteInputStream(Charsets.UTF_8),
             )
-            is SandboxRequestDecision.ServeDocumentAsset ->
-                onLoadDocumentAsset?.invoke(decision.relativeTarget) ?: notFoundSandboxResponse()
+            is SandboxRequestDecision.ServeDocumentAsset -> {
+                val rangeHeader = request.requestHeaders?.entries
+                    ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
+                    ?.value
+                onLoadDocumentAsset?.invoke(decision.relativeTarget, rangeHeader) ?: notFoundSandboxResponse()
+            }
             is SandboxRequestDecision.DenyForbidden -> forbiddenSandboxResponse()
+        }
+    }
+
+    override fun onPageFinished(view: WebView, url: String?) {
+        if (!failureReported.get() && !url.isNullOrBlank() && pageFinishedReported.compareAndSet(false, true)) {
+            onPageFinished?.invoke()
         }
     }
 
@@ -192,13 +204,14 @@ internal fun OfflineSandboxWebView(
     allowedDocumentAssets: Set<String> = emptySet(),
     allowedDocumentMedia: Set<String> = emptySet(),
     allowDynamicDocumentMedia: Boolean = false,
-    onLoadDocumentAsset: ((String) -> WebResourceResponse?)? = null,
+    onLoadDocumentAsset: ((String, String?) -> WebResourceResponse?)? = null,
     onOpenDocumentMedia: ((String) -> Unit)? = null,
     onOpenDocumentPage: ((String) -> Unit)? = null,
     onExternalLinkClick: ((String) -> Unit)? = null,
     interactiveTouch: Boolean = true,
     mermaidCallbacks: MermaidSandboxCallbacks? = null,
     onWebViewChanged: ((WebView?) -> Unit)? = null,
+    onPageFinished: (() -> Unit)? = null,
     onRenderFailure: () -> Unit,
 ) {
     val currentAllowedAssets by rememberUpdatedState(allowedDocumentAssets)
@@ -210,6 +223,7 @@ internal fun OfflineSandboxWebView(
     val currentExternalClick by rememberUpdatedState(onExternalLinkClick)
     val currentMermaidCallbacks by rememberUpdatedState(mermaidCallbacks)
     val currentWebViewChanged by rememberUpdatedState(onWebViewChanged)
+    val currentPageFinished by rememberUpdatedState(onPageFinished)
     val currentRenderFailure by rememberUpdatedState(onRenderFailure)
     val clampedTextZoom = textZoomPercent.coerceIn(70, 160)
     val entryUrl = when (profile) {
@@ -258,10 +272,11 @@ internal fun OfflineSandboxWebView(
                         allowedDocumentMediaProvider = { currentAllowedMedia },
                         allowDynamicDocumentMediaProvider = { currentAllowDynamicMedia },
                         allowDocumentPageNavigationProvider = { currentOpenDocumentPage != null },
-                        onLoadDocumentAsset = { target -> currentLoadDocumentAsset?.invoke(target) },
+                        onLoadDocumentAsset = { target, range -> currentLoadDocumentAsset?.invoke(target, range) },
                         onOpenDocumentMedia = { target -> currentOpenDocumentMedia?.invoke(target) },
                         onOpenDocumentPage = { target -> currentOpenDocumentPage?.invoke(target) },
                         onExternalLinkClick = { href -> currentExternalClick?.invoke(href) },
+                        onPageFinished = { currentPageFinished?.invoke() },
                         onRenderFailure = { currentRenderFailure() },
                     )
                     loadUrl(entryUrl)

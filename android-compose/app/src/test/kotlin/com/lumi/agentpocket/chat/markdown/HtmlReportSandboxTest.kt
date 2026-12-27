@@ -1148,4 +1148,64 @@ class HtmlReportSandboxTest {
         assertTrue(buildMarkdownDocPath(req).contains("subPath=moon.html"))
         assertTrue(buildDocumentMediaPath(req, "frames/moon-1-1.png").contains("subPath=moon.html"))
     }
+
+    @Test
+    fun parseLocalByteRangeAndBoundedStreamSupport206Clamping416AndNoStore() {
+        assertEquals("no-store", DOCUMENT_ASSET_HEADERS["Cache-Control"])
+        assertEquals(LocalByteRangeResult.None, parseLocalByteRange(null, 100L))
+        assertEquals(LocalByteRangeResult.None, parseLocalByteRange("", 100L))
+        assertEquals(LocalByteRangeResult.Satisfiable(0L, 15L), parseLocalByteRange("bytes=0-15", 100L))
+        assertEquals(LocalByteRangeResult.Satisfiable(90L, 99L), parseLocalByteRange("bytes=90-", 100L))
+        assertEquals(LocalByteRangeResult.Satisfiable(92L, 99L), parseLocalByteRange("bytes=-8", 100L))
+        assertEquals(LocalByteRangeResult.Satisfiable(0L, 99L), parseLocalByteRange("bytes=-999", 100L))
+        assertEquals(LocalByteRangeResult.Satisfiable(80L, 99L), parseLocalByteRange("bytes=80-9999", 100L))
+
+        assertEquals(LocalByteRangeResult.Unsatisfiable, parseLocalByteRange("bytes=100-120", 100L))
+        assertEquals(LocalByteRangeResult.Unsatisfiable, parseLocalByteRange("bytes=50-40", 100L))
+        assertEquals(LocalByteRangeResult.Unsatisfiable, parseLocalByteRange("bytes=-0", 100L))
+        assertEquals(LocalByteRangeResult.Unsatisfiable, parseLocalByteRange("bytes=0-1,2-3", 100L))
+        assertEquals(LocalByteRangeResult.Unsatisfiable, parseLocalByteRange("items=0-10", 100L))
+
+        val tmp = java.nio.file.Files.createTempFile("local-range-", ".bin").toFile()
+        try {
+            tmp.writeBytes((0 until 64).map { it.toByte() }.toByteArray())
+            val slice = BoundedRandomAccessInputStream(tmp, start = 10L, length = 12L).use { it.readBytes() }
+            assertEquals(12, slice.size)
+            assertEquals(10.toByte(), slice.first())
+            assertEquals(21.toByte(), slice.last())
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun injectLazyLoadingForOffscreenImagesSkipsScriptStyleTemplateAndPreservesExplicitLoading() {
+        val raw = """
+            <!doctype html>
+            <html>
+            <head>
+              <style>.x::after { content: "<img src='fake.png'>"; }</style>
+            </head>
+            <body>
+              <!-- <img src="comment.png"> -->
+              <img src="cover1.webp" alt="1">
+              <img src="cover2.webp" alt="2">
+              <img src="card3.webp" alt="3">
+              <img src="card4.webp" loading="eager" alt="4">
+              <img src="card5.webp" />
+              <template><img src="tpl.webp"></template>
+              <script>const html = '<img src="js.webp">';</script>
+            </body>
+            </html>
+        """.trimIndent()
+        val out = injectLazyLoadingForOffscreenImages(raw, eagerCount = 2)
+        assertTrue(out.contains("""<img src="cover1.webp" alt="1">"""))
+        assertTrue(out.contains("""<img src="cover2.webp" alt="2">"""))
+        assertTrue(out.contains("""<img src="card3.webp" alt="3" loading="lazy">"""))
+        assertTrue(out.contains("""<img src="card4.webp" loading="eager" alt="4">"""))
+        assertTrue(out.contains("""<img src="card5.webp"  loading="lazy"/>""") || out.contains("""<img src="card5.webp" loading="lazy"/>"""))
+        assertTrue(out.contains("""<template><img src="tpl.webp"></template>"""))
+        assertTrue(out.contains("""const html = '<img src="js.webp">';"""))
+        assertTrue(out.contains("""<!-- <img src="comment.png"> -->"""))
+    }
 }

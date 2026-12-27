@@ -144,11 +144,15 @@ export function imageStorage({
   }
   async function inspectFiles(session, roots, paths, signal, { documentMedia = false } = {}) {
     const found = new Map();
-    for (let start = 0; start < paths.length;) {
+    if (!paths.length) return found;
+    const stats = await Promise.all(paths.map((file) => stat(file).then((info) => (info.isFile() ? file : null), () => null)));
+    const existing = stats.filter(Boolean);
+    if (!existing.length) return found;
+    for (let start = 0; start < existing.length;) {
       const files = [];
       let headerSize = Buffer.byteLength(JSON.stringify({ session, roots, ...(documentMedia ? { document_media: true } : {}) })) + 100;
-      while (start < paths.length && files.length < 32) {
-        const file = paths[start];
+      while (start < existing.length && files.length < 32) {
+        const file = existing[start];
         const item = { file, hint: hints.get(JSON.stringify([session, file]))?.identity };
         const size = Buffer.byteLength(JSON.stringify(item)) + 1;
         if (headerSize + size >= 65000 && files.length) break;

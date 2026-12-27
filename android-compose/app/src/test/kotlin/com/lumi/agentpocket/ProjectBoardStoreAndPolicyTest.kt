@@ -23,20 +23,6 @@ class ProjectBoardStoreAndPolicyTest {
         }
     }
 
-    private fun sampleDocJson(html: String, truncated: Boolean = false, rev: String = "rev-1"): String =
-        JSONObject().apply {
-            put("ok", true)
-            put("docKind", "html")
-            put("file", "index.html")
-            put("displayPath", "Releases/Board/index.html")
-            put("title", "项目成果看板")
-            put("content", html)
-            put("truncated", truncated)
-            put("revision", rev)
-            put("contentRevision", rev)
-            put("mtimeMs", 1_735_300_000_000L)
-        }.toString()
-
     private fun samplePayload(html: String, truncated: Boolean = false, rev: String = "rev-1"): MarkdownDocPayload =
         MarkdownDocPayload(
             fileName = "index.html",
@@ -82,9 +68,10 @@ class ProjectBoardStoreAndPolicyTest {
                 contentRevision = "rev-v1",
                 mtimeMs = 1_735_300_000_000L,
                 payload = samplePayload(goodHtml, truncated = false, rev = "rev-v1"),
-                rawBodyJson = sampleDocJson(goodHtml, truncated = false, rev = "rev-v1"),
+                bindingGeneration = 2,
             )
             assertTrue(wroteGood)
+            assertEquals("rev-v1", cache.readCachedRevision(scopeA, boardId))
 
             // Cross-host / null scope MUST NOT read scopeA's snapshot
             assertNull(cache.read(null, boardId))
@@ -93,7 +80,23 @@ class ProjectBoardStoreAndPolicyTest {
             val hitA = cache.read(scopeA, boardId)
             assertNotNull(hitA)
             assertEquals("rev-v1", hitA!!.contentRevision)
+            assertEquals(2, hitA.bindingGeneration)
             assertTrue(hitA.payload.content.contains("Good V1"))
+
+            // Revocation fence returning false MUST abort write and preserve existing generation
+            val blockedByFence = cache.writeIfValid(
+                scope = scopeA,
+                boardId = boardId,
+                subPath = "",
+                etag = "\"etag-v2\"",
+                contentRevision = "rev-v2",
+                mtimeMs = 1_735_300_020_000L,
+                payload = samplePayload("<!doctype html><html><body><h1>Blocked</h1></body></html>", rev = "rev-v2"),
+                bindingGeneration = 3,
+                shouldCommit = { false },
+            )
+            assertFalse(blockedByFence)
+            assertEquals("rev-v1", cache.read(scopeA, boardId)?.contentRevision)
 
             // Truncated incoming update MUST NOT overwrite good snapshot (P-7YN)
             val truncHtml = "<!doctype html><html><body><h1>Partial"
@@ -105,7 +108,6 @@ class ProjectBoardStoreAndPolicyTest {
                 contentRevision = "rev-v2",
                 mtimeMs = 1_735_300_050_000L,
                 payload = samplePayload(truncHtml, truncated = true, rev = "rev-v2"),
-                rawBodyJson = sampleDocJson(truncHtml, truncated = true, rev = "rev-v2"),
             )
             assertFalse(wroteTrunc)
             val preserved = cache.read(scopeA, boardId)
@@ -113,12 +115,36 @@ class ProjectBoardStoreAndPolicyTest {
             assertEquals("rev-v1", preserved!!.contentRevision)
             assertTrue(preserved.payload.content.contains("Good V1"))
 
-            // Explicit revocation deletes snapshot immediately
+            // Corrupting the immutable HTML file fails SHA-256 integrity verification cleanly
+            val htmlFiles = dir.listFiles().orEmpty().filter { it.name.endsWith(".html") }
+            assertEquals(1, htmlFiles.size)
+            htmlFiles.first().writeText("<!doctype html><html><body><h1>Tampered</h1></body></html>")
+            assertNull(cache.read(scopeA, boardId))
+
+            // Explicit revocation deletes all manifests and HTML generations immediately
             cache.deleteBoard(scopeA, boardId)
             assertNull(cache.read(scopeA, boardId))
+            assertTrue(dir.listFiles().orEmpty().isEmpty())
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun parseMarkdownDocResponseReadsTopLevelContentRevisionForProjectBoards() {
+        val boardResponse = JSONObject().apply {
+            put("ok", true)
+            put("docKind", "html")
+            put("title", "项目成果看板")
+            put("displayPath", "Releases/Board/index.html")
+            put("content", "<!doctype html><html><body>board</body></html>")
+            put("contentRevision", "rev_board_top_99")
+            put("bindingGeneration", 4)
+        }
+        val parsed = parseMarkdownDocResponse(boardResponse, "index.html")
+        assertNotNull(parsed)
+        assertEquals("rev_board_top_99", parsed!!.revision)
+        assertTrue(parsed.isHtml)
     }
 
     @Test

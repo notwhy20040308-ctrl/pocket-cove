@@ -148,18 +148,28 @@ internal suspend fun fetchProjectBoardDocument(
             )
         val boardMeta = body.optJSONObject("board")
         val contentRevision = body.optString("contentRevision", "")
+            .ifBlank { boardMeta?.optString("contentRevision", "").orEmpty() }
             .ifBlank { payload.revision }
             .trim()
-        val mtimeMs = body.optLong("mtimeMs", 0L).coerceAtLeast(0L)
-        val boardTitle = boardMeta?.optString("title", "")?.trim().orEmpty()
+        val mtimeMs = body.optLong("mtimeMs", boardMeta?.optLong("mtimeMs", 0L) ?: 0L).coerceAtLeast(0L)
+        val boardTitle = body.optString("title", "").trim()
+            .ifBlank { boardMeta?.optString("title", "")?.trim().orEmpty() }
             .ifBlank { payload.title }
-        val generation = boardMeta?.optInt("bindingGeneration", 1)?.coerceAtLeast(1) ?: 1
+        val generation = (
+            if (body.has("bindingGeneration")) body.optInt("bindingGeneration", 1)
+            else boardMeta?.optInt("bindingGeneration", 1) ?: 1
+            ).coerceAtLeast(1)
+        val rawMediaJson = (body.optJSONArray("embeddedMedia") ?: body.optJSONObject("document")?.optJSONArray("embeddedMedia"))
+            ?.toString().orEmpty()
+        val rawAssetsJson = (body.optJSONArray("embeddedAssets") ?: body.optJSONObject("document")?.optJSONArray("embeddedAssets"))
+            ?.toString().orEmpty()
         ProjectBoardDocumentResult.Updated(
             etag = res.etag.trim().ifBlank { contentRevision },
             contentRevision = contentRevision,
             mtimeMs = mtimeMs,
             payload = payload,
-            rawBodyJson = body.toString(),
+            rawEmbeddedMediaJson = rawMediaJson,
+            rawEmbeddedAssetsJson = rawAssetsJson,
             boardTitle = boardTitle,
             bindingGeneration = generation,
         )

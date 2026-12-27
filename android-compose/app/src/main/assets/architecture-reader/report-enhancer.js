@@ -559,6 +559,59 @@
     }
   }
 
+  function closeNativeDialogsAndModals() {
+    const dialogs = [...document.querySelectorAll("dialog[open]")];
+    if (dialogs.length > 0) {
+      const top = dialogs[dialogs.length - 1];
+      try {
+        if (typeof top.close === "function") top.close();
+        else top.removeAttribute("open");
+      } catch (_) {
+        top.removeAttribute("open");
+      }
+      return true;
+    }
+    const candidates = document.querySelectorAll(
+      '[role="dialog"][aria-modal="true"], .lightbox.open, .modal.open, .viewer.open'
+    );
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const el = candidates[i];
+      if (!el || el.classList.contains("pk-hidden")) continue;
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") continue;
+      } catch (_) {}
+      const closeBtn = el.querySelector(
+        '[data-close], .close, .btn-close, button[aria-label*="close" i], button[aria-label*="关闭"]'
+      );
+      if (closeBtn && typeof closeBtn.click === "function") {
+        closeBtn.click();
+      } else {
+        el.classList.remove("open");
+        el.style.display = "none";
+      }
+      return true;
+    }
+    return false;
+  }
+
+  let activeCloseLightbox = null;
+  let activeCloseToc = null;
+
+  window.__pocketCloseTopOverlay = function () {
+    const lb = document.getElementById("pk-lb");
+    if (lb && !lb.classList.contains("pk-hidden") && typeof activeCloseLightbox === "function") {
+      activeCloseLightbox();
+      return true;
+    }
+    const drawer = document.getElementById("pk-toc-drawer");
+    if (drawer && !drawer.classList.contains("pk-hidden") && typeof activeCloseToc === "function") {
+      activeCloseToc();
+      return true;
+    }
+    return closeNativeDialogsAndModals();
+  };
+
   function boot() {
     if (!document.body) return;
     injectEnhancerStyles();
@@ -566,6 +619,13 @@
     wrapWideTables();
     setupTocDrawer();
     const lightbox = setupLightbox();
+    activeCloseLightbox = lightbox && lightbox.close ? lightbox.close : null;
+    activeCloseToc = () => {
+      const bd = document.getElementById("pk-toc-backdrop");
+      const dr = document.getElementById("pk-toc-drawer");
+      if (bd) bd.classList.add("pk-hidden");
+      if (dr) dr.classList.add("pk-hidden");
+    };
     enhanceDiagrams(lightbox);
 
     let timer = 0;

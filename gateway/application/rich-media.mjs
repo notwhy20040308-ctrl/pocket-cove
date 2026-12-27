@@ -1,6 +1,7 @@
 import { referencedNodes } from "./session-references.mjs";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { posix, win32 } from "node:path";
+import { Readable } from "node:stream";
 import { incompleteMediaSource, nativeGeneratedImageSlots, nativeMediaScope, nativeUserImageSlots, requiresNativeMediaScope, richMessageSource, toolMediaSlots } from "../contracts/rich-media-source.mjs";
 import { HttpError } from "../shared/common.mjs";
 import { extractHtmlImageRefs, extractMarkdownImageRefs, normalizeHtmlDocumentMediaTarget, resolveLocalImageFile } from "../shared/markdown-embedded-media.mjs";
@@ -8,9 +9,18 @@ import { imageStorage } from "../storage/rich-media.mjs";
 import { richNodes, safeDisplay, streamingText } from "./rich-text.mjs";
 
 const lifetime = 15 * 60_000;
+const MAX_ACTIVE_INLINE_BYTES = 64 * 1024 * 1024;
+const MAX_INLINE_META_CACHE = 256;
 const missing = () => new HttpError(404, "MEDIA_NOT_FOUND", "图片不可用");
 const gone = () => new HttpError(410, "MEDIA_GONE", "请刷新这条消息");
 const hash = text => createHash("sha256").update(text).digest("hex");
+function chunkedBufferStream(buf, chunkSize = 65536) {
+  return Readable.from((function* () {
+    for (let offset = 0; offset < buf.length; offset += chunkSize) {
+      yield buf.subarray(offset, Math.min(offset + chunkSize, buf.length));
+    }
+  })());
+}
 function clipRange(range, total) {
   if (!range) return { start:0, end:total - 1, partial:false };
   const match = /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -34,14 +44,99 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
   const grants = new Map();
   const userAttachments = new Map();
   const messages = new Map();
+  const inlineMetadataCache = new Map();
+  const inlineBytesByDigest = new Map();
+  const inlineStates = new Set();
+  let activeInlineBytes = 0;
   const revision = value => createHmac("sha256", appKey).update(JSON.stringify([gatewayId, "image-webp-v1", ...value])).digest("hex");
+  function retainInlineGrant(state, grant, digest, bytes) {
+    grant.inlineDigest = digest;
+    grant.inlineBytes = bytes;
+    const entry = inlineBytesByDigest.get(digest);
+    if (entry) {
+      entry.refCount += 1;
+    } else {
+      inlineBytesByDigest.set(digest, { size: bytes.length, refCount: 1 });
+      activeInlineBytes += bytes.length;
+    }
+    inlineStates.delete(state);
+    inlineStates.add(state);
+  }
+  function releaseInlineGrant(grant) {
+    const digest = grant.inlineDigest;
+    if (!digest) return;
+    grant.inlineDigest = undefined;
+    grant.inlineBytes = undefined;
+    const entry = inlineBytesByDigest.get(digest);
+    if (!entry) return;
+    entry.refCount -= 1;
+    if (entry.refCount <= 0) {
+      inlineBytesByDigest.delete(digest);
+      activeInlineBytes = Math.max(0, activeInlineBytes - entry.size);
+    }
+  }
+  function evictInlineStatesIfNeeded(protectedState) {
+    while (activeInlineBytes > MAX_ACTIVE_INLINE_BYTES) {
+      let oldest;
+      for (const candidate of inlineStates) {
+        if (candidate !== protectedState) {
+          oldest = candidate;
+          break;
+        }
+      }
+      if (!oldest) break;
+      revoke(oldest);
+    }
+  }
+  async function inspectInlineMediaEntry(img, request, identity, deadline, signal) {
+    if (img.kind === "video") {
+      return { kind: "video", variants: ["clip"], sizeBytes: img.bytes.length };
+    }
+    if (img.kind === "audio") {
+      return { kind: "audio", variants: ["audio"], sizeBytes: img.bytes.length };
+    }
+    const metaKey = `${img.digest}\0${img.ext}`;
+    const cached = inlineMetadataCache.get(metaKey);
+    if (cached) {
+      inlineMetadataCache.delete(metaKey);
+      inlineMetadataCache.set(metaKey, cached);
+      return { ...cached };
+    }
+    if (storage.inspect) {
+      try {
+        const { identity: checked, ...details } = await storage.inspect(
+          { ...request, bytes: img.bytes, identity },
+          deadline
+        );
+        if (checked !== identity) return null;
+        inlineMetadataCache.set(metaKey, details);
+        if (inlineMetadataCache.size > MAX_INLINE_META_CACHE) {
+          inlineMetadataCache.delete(inlineMetadataCache.keys().next().value);
+        }
+        return { ...details };
+      } catch {
+        signal?.throwIfAborted();
+        return null;
+      }
+    }
+    return { kind: "image", variants: ["thumb", "full"], sizeBytes: img.bytes.length };
+  }
   function dropGrant(grant) {
     grants.delete(grant.id);
     if (grant.attachmentId) userAttachments.delete(grant.attachmentId);
+    releaseInlineGrant(grant);
   }
   function revoke(state) {
     for (const grant of state.files.values()) dropGrant(grant);
     messages.delete(state.key);
+    inlineStates.delete(state);
+  }
+  function hasActiveGrants(mediaIds) {
+    if (!Array.isArray(mediaIds)) return true;
+    for (const id of mediaIds) {
+      if (id && !grants.has(id)) return false;
+    }
+    return true;
   }
   function sweep() {
     const now = clock();
@@ -410,22 +505,8 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
         if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
           if (grant) dropGrant(grant);
           const request = { session: key, roots: allowed, mime: img.ext };
-          let preview;
-          if (storage.inspect) {
-            try {
-              const { identity: checked, ...details } = await storage.inspect(
-                { ...request, bytes: img.bytes, identity },
-                deadline
-              );
-              if (checked !== identity) return null;
-              preview = details;
-            } catch {
-              signal?.throwIfAborted();
-              return null;
-            }
-          } else {
-            preview = { variants: ["thumb", "full"], sizeBytes: img.bytes.length };
-          }
+          const preview = await inspectInlineMediaEntry(img, request, identity, deadline, signal);
+          if (!preview) return null;
           if (messages.get(stateKey) !== state || state.until <= clock()) return null;
           grant = {
             id: randomBytes(16).toString("base64url"),
@@ -435,20 +516,23 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
             includeDocRoots,
             source,
             request,
-            inlineBytes: img.bytes,
             identity,
             preview,
             tags: new Map(),
             until: state.until,
             revision: revision(["document-inline", key, normalizedDoc, slot, identity]),
           };
+          retainInlineGrant(state, grant, img.digest, img.bytes);
           state.files.set(slot, grant);
           grants.set(grant.id, grant);
+        } else {
+          inlineStates.delete(state);
+          inlineStates.add(state);
         }
         const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
         return {
           target: img.target,
-          kind: publicPreview.kind || "image",
+          kind: publicPreview.kind || img.kind || "image",
           label: img.label,
           ...publicPreview,
           mediaId: grant.id,
@@ -456,6 +540,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           expiresAt: new Date(grant.until).toISOString(),
         };
       }));
+      evictInlineStatesIfNeeded(state);
       for (const entry of inlineResults) {
         if (entry) results.push(entry);
       }
@@ -467,20 +552,84 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
 
   async function resolveDocumentMedia(
     key,
-    { session, workspace, messageId, documentFile, rawTarget, includeDocRoots = false },
+    { session, workspace, messageId, documentFile, rawTarget, inlineImages = [], includeDocRoots = false },
     signal
   ) {
     if (!readable(key, session) || typeof documentFile !== "string" || !documentFile.trim()) return null;
-    const cleanTarget = normalizeHtmlDocumentMediaTarget(rawTarget);
-    if (!cleanTarget) return null;
-    const resolved = resolveLocalImageFile(cleanTarget, documentFile, { allowVideo: true });
-    if (!resolved) return null;
+    const trimmedTarget = typeof rawTarget === "string" ? rawTarget.trim() : "";
+    const normalizedDoc = documentFile.replaceAll("/", "\\").toLowerCase();
     const allowed = includeDocRoots && documentMediaRootsFor
       ? documentMediaRootsFor(key, workspace)
       : rootsFor(key, workspace);
+
+    // Re-sign externalized inline media (`__pocket_inline/...`) strictly from the authorized document's inline manifest; never fall back to disk.
+    const lowerTarget = trimmedTarget.replace(/^\.\//, "").toLowerCase();
+    if (lowerTarget.startsWith("__pocket_inline/")) {
+      const matched = (Array.isArray(inlineImages) ? inlineImages : []).find(
+        img => img && typeof img.target === "string" && img.target.toLowerCase() === lowerTarget && Buffer.isBuffer(img.bytes)
+      );
+      if (!matched) return null;
+      const stateKey = JSON.stringify(["document-inline-asset", key, normalizedDoc, lowerTarget]);
+      const identity = `result-${matched.digest}`;
+      const source = hash(JSON.stringify([allowed, lowerTarget, matched.digest]));
+      let state = messages.get(stateKey);
+      if (state && (state.until <= clock() || state.source !== source)) {
+        revoke(state);
+        state = undefined;
+      }
+      if (!state) {
+        state = { key: stateKey, until: clock() + lifetime, files: new Map(), source, isDynamicAsset: true };
+        messages.set(stateKey, state);
+      }
+      const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+      const request = { session: key, roots: allowed, mime: matched.ext };
+      const preview = await inspectInlineMediaEntry(matched, request, identity, deadline, signal);
+      if (!preview) return null;
+      if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+      const slot = `inline:${lowerTarget}`;
+      let grant = state.files.get(slot);
+      if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+        if (grant) dropGrant(grant);
+        grant = {
+          id: randomBytes(16).toString("base64url"),
+          key,
+          messageId,
+          documentFile: normalizedDoc || "document",
+          includeDocRoots,
+          source,
+          request,
+          identity,
+          preview,
+          tags: new Map(),
+          until: state.until,
+          revision: revision(["document-inline", key, normalizedDoc, slot, identity]),
+        };
+        retainInlineGrant(state, grant, matched.digest, matched.bytes);
+        state.files.set(slot, grant);
+        grants.set(grant.id, grant);
+      } else {
+        inlineStates.delete(state);
+        inlineStates.add(state);
+      }
+      evictInlineStatesIfNeeded(state);
+      const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
+      return {
+        target: matched.target,
+        kind: publicPreview.kind || matched.kind || "image",
+        label: matched.label,
+        ...publicPreview,
+        mediaId: grant.id,
+        revision: grant.revision,
+        expiresAt: new Date(grant.until).toISOString(),
+      };
+    }
+
+    const cleanTarget = normalizeHtmlDocumentMediaTarget(trimmedTarget);
+    if (!cleanTarget) return null;
+    const resolved = resolveLocalImageFile(cleanTarget, documentFile, { allowVideo: true });
+    if (!resolved) return null;
     if (!allowed.length || !isAllowedFile(allowed, resolved.file)) return null;
 
-    const normalizedDoc = documentFile.replaceAll("/", "\\").toLowerCase();
     const slot = resolved.file.replaceAll("/", "\\").toLowerCase();
     const stateKey = JSON.stringify(["document-asset", key, normalizedDoc, slot]);
     const source = hash(JSON.stringify([allowed, resolved.file]));
@@ -554,16 +703,16 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     signal
   ) {
     if (!boardId || !Array.isArray(allowedRoots) || !allowedRoots.length || typeof content !== "string") {
-      return { items: [], mediaDigest: "" };
+      return { items: [], mediaDigest: "", hasExternalFiles: false };
     }
     const boardKey = `board:${boardId}`;
-    const extracted = extractHtmlImageRefs(content, documentFile, { allowParent: true });
+    const extracted = extractHtmlImageRefs(content, documentFile, { allowParent: true, includeScriptLiterals: false });
     const eligible = extracted.filter(item => isAllowedFile(allowedRoots, item.file));
     const validInline = Array.isArray(inlineImages)
       ? inlineImages.filter(img => img && typeof img.target === "string" && typeof img.ext === "string" &&
           typeof img.digest === "string" && Buffer.isBuffer(img.bytes) && img.bytes.length > 0)
       : [];
-    if (!eligible.length && !validInline.length) return { items: [], mediaDigest: "" };
+    if (!eligible.length && !validInline.length) return { items: [], mediaDigest: "", hasExternalFiles: false };
 
     const normalizedDoc = typeof documentFile === "string" ? documentFile.replaceAll("/", "\\").toLowerCase() : "";
     const stateKey = JSON.stringify(["board-doc", boardId, bindingGeneration, subPath, normalizedDoc]);
@@ -649,22 +798,8 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
         if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
           if (grant) dropGrant(grant);
           const request = { session: boardKey, roots: allowedRoots, mime: img.ext };
-          let preview;
-          if (storage.inspect) {
-            try {
-              const { identity: checked, ...details } = await storage.inspect(
-                { ...request, bytes: img.bytes, identity },
-                deadline
-              );
-              if (checked !== identity) return null;
-              preview = details;
-            } catch {
-              signal?.throwIfAborted();
-              return null;
-            }
-          } else {
-            preview = { variants: ["thumb", "full"], sizeBytes: img.bytes.length };
-          }
+          const preview = await inspectInlineMediaEntry(img, request, identity, deadline, signal);
+          if (!preview) return null;
           if (messages.get(stateKey) !== state || state.until <= clock()) return null;
           grant = {
             id: randomBytes(16).toString("base64url"),
@@ -675,20 +810,23 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
             documentFile: normalizedDoc || "board",
             source,
             request,
-            inlineBytes: img.bytes,
             identity,
             preview,
             tags: new Map(),
             until: state.until,
             revision: revision(["board-inline", boardId, bindingGeneration, subPath, slot, identity]),
           };
+          retainInlineGrant(state, grant, img.digest, img.bytes);
           state.files.set(slot, grant);
           grants.set(grant.id, grant);
+        } else {
+          inlineStates.delete(state);
+          inlineStates.add(state);
         }
         const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
         return {
           target: img.target,
-          kind: publicPreview.kind || "image",
+          kind: publicPreview.kind || img.kind || "image",
           label: img.label,
           ...publicPreview,
           mediaId: grant.id,
@@ -696,6 +834,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           expiresAt: new Date(grant.until).toISOString(),
         };
       }));
+      evictInlineStatesIfNeeded(state);
       for (const entry of inlineResults) {
         if (entry) results.push(entry);
       }
@@ -705,7 +844,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     const mediaDigest = results.length
       ? hash(JSON.stringify(results.map(item => [item.target, item.revision]))).slice(0, 24)
       : "";
-    return { items: results, mediaDigest };
+    return { items: results, mediaDigest, hasExternalFiles: eligible.length > 0 };
   }
 
   async function resolveBoardMedia(
@@ -741,19 +880,8 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       }
       const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
       const request = { session: boardKey, roots: allowedRoots, mime: matched.ext };
-      let preview;
-      if (storage.inspect) {
-        try {
-          const { identity: checked, ...details } = await storage.inspect({ ...request, bytes: matched.bytes, identity }, deadline);
-          if (checked !== identity) return null;
-          preview = details;
-        } catch {
-          signal?.throwIfAborted();
-          return null;
-        }
-      } else {
-        preview = { variants: ["thumb", "full"], sizeBytes: matched.bytes.length };
-      }
+      const preview = await inspectInlineMediaEntry(matched, request, identity, deadline, signal);
+      if (!preview) return null;
       if (messages.get(stateKey) !== state || state.until <= clock()) return null;
       const slot = `inline:${lowerTarget}`;
       let grant = state.files.get(slot);
@@ -768,20 +896,24 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           documentFile: normalizedDoc,
           source,
           request,
-          inlineBytes: matched.bytes,
           identity,
           preview,
           tags: new Map(),
           until: state.until,
           revision: revision(["board-inline", boardId, bindingGeneration, subPath, slot, identity]),
         };
+        retainInlineGrant(state, grant, matched.digest, matched.bytes);
         state.files.set(slot, grant);
         grants.set(grant.id, grant);
+      } else {
+        inlineStates.delete(state);
+        inlineStates.add(state);
       }
-      const { transcode: _transcode, ...publicPreview } = preview;
+      evictInlineStatesIfNeeded(state);
+      const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
       return {
         target: matched.target,
-        kind: publicPreview.kind || "image",
+        kind: publicPreview.kind || matched.kind || "image",
         label: matched.label,
         ...publicPreview,
         mediaId: grant.id,
@@ -974,24 +1106,31 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     if (grant.until <= clock()) throw gone();
     if (variant === "clip" || variant === "audio") {
       let etag = '"' + revision([variant, grant.identity]) + '"';
-      let total = grant.preview.sizeBytes;
+      let total = Buffer.isBuffer(evidence) ? evidence.length : grant.preview.sizeBytes;
       let prepared;
       let span;
       let stream;
       try {
-        if (variant === "clip" && grant.preview.transcode && storage.prepareClip) {
-          prepared = await storage.prepareClip({ ...request, identity: grant.identity, durationMs: grant.preview.durationMs }, signal);
-          etag = '"' + revision(["clip", prepared.profile, grant.identity]) + '"';
-          total = prepared.size;
-        }
-        span = clipRange(!ifRange || ifRange === etag ? range : undefined, total);
-        if (span && validator !== etag) {
-          const openDirect = variant === "audio" ? (storage.openAudio ?? storage.openClip) : storage.openClip;
-          stream = prepared
-            ? storage.openPreparedClip(prepared.file, span.start, span.end)
-            : await openDirect({ ...request, identity:grant.identity, start:span.start, end:span.end }, signal);
-        } else if (!prepared) {
-          await storage.probe({ ...request, identity:grant.identity }, signal);
+        if (Buffer.isBuffer(evidence)) {
+          span = clipRange(!ifRange || ifRange === etag ? range : undefined, total);
+          if (span && validator !== etag) {
+            stream = chunkedBufferStream(evidence.subarray(span.start, span.end + 1));
+          }
+        } else {
+          if (variant === "clip" && grant.preview.transcode && storage.prepareClip) {
+            prepared = await storage.prepareClip({ ...request, identity: grant.identity, durationMs: grant.preview.durationMs }, signal);
+            etag = '"' + revision(["clip", prepared.profile, grant.identity]) + '"';
+            total = prepared.size;
+          }
+          span = clipRange(!ifRange || ifRange === etag ? range : undefined, total);
+          if (span && validator !== etag) {
+            const openDirect = variant === "audio" ? (storage.openAudio ?? storage.openClip) : storage.openClip;
+            stream = prepared
+              ? storage.openPreparedClip(prepared.file, span.start, span.end)
+              : await openDirect({ ...request, identity:grant.identity, start:span.start, end:span.end }, signal);
+          } else if (!prepared) {
+            await storage.probe({ ...request, identity:grant.identity }, signal);
+          }
         }
       } catch (error) {
         if (signal?.aborted || error.status === 429) throw error;
@@ -1025,7 +1164,8 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     return { bytes, etag,
       seconds: Math.floor((grant.until - clock()) / 1000) };
   }
-  return { project, projectActivity, projectDocumentMedia, resolveDocumentMedia, projectBoardMedia, resolveBoardMedia, revokeBoard, userAttachment, read, close() {
+  return { project, projectActivity, projectDocumentMedia, resolveDocumentMedia, projectBoardMedia, resolveBoardMedia, revokeBoard, hasActiveGrants, userAttachment, read, close() {
     clearInterval(timer); messages.clear(); grants.clear(); userAttachments.clear();
+    inlineMetadataCache.clear(); inlineBytesByDigest.clear(); inlineStates.clear(); activeInlineBytes = 0;
   } };
 }

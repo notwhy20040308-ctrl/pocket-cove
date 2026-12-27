@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,6 +51,8 @@ internal fun composeColorToRgbHex(color: Color): String {
     return String.format(Locale.US, "#%06x", rgb)
 }
 
+private const val SYNC_HTML_PREPARE_THRESHOLD_CHARS = 32 * 1024
+
 private fun readFileHeaderBytes(file: File, maxBytes: Int = 16): ByteArray = runCatching {
     FileInputStream(file).use { input ->
         val buf = ByteArray(maxBytes)
@@ -57,6 +60,38 @@ private fun readFileHeaderBytes(file: File, maxBytes: Int = 16): ByteArray = run
         if (count > 0) buf.copyOf(count) else ByteArray(0)
     }
 }.getOrDefault(ByteArray(0))
+
+private fun buildLocalFileWebResourceResponse(
+    file: File,
+    mime: String,
+    rangeHeader: String?,
+): WebResourceResponse? {
+    val total = file.length()
+    if (!file.isFile || total <= 0L) return null
+    val baseHeaders = LinkedHashMap<String, String>(5).apply {
+        putAll(DOCUMENT_ASSET_HEADERS)
+        put("Accept-Ranges", "bytes")
+    }
+    return when (val parsed = parseLocalByteRange(rangeHeader, total)) {
+        LocalByteRangeResult.None -> {
+            val stream = runCatching { FileInputStream(file) }.getOrNull() ?: return null
+            baseHeaders["Content-Length"] = total.toString()
+            WebResourceResponse(mime, null, 200, "OK", baseHeaders, stream)
+        }
+        is LocalByteRangeResult.Satisfiable -> {
+            val stream = runCatching {
+                BoundedRandomAccessInputStream(file, parsed.start, parsed.length)
+            }.getOrNull() ?: return null
+            baseHeaders["Content-Range"] = "bytes ${parsed.start}-${parsed.end}/$total"
+            baseHeaders["Content-Length"] = parsed.length.toString()
+            WebResourceResponse(mime, null, 206, "Partial Content", baseHeaders, stream)
+        }
+        LocalByteRangeResult.Unsatisfiable -> {
+            baseHeaders["Content-Range"] = "bytes */$total"
+            WebResourceResponse("text/plain", "UTF-8", 416, "Range Not Satisfiable", baseHeaders, null)
+        }
+    }
+}
 
 internal class DocumentDynamicMediaResolver(
     private val fetchRef: suspend (String) -> PocketModels.RichMediaRef?,
@@ -123,6 +158,7 @@ internal fun ReaderHtmlViewport(
     mediaHost: MarkdownRichMediaHost? = null,
     onOpenDocumentPage: ((String) -> Unit)? = null,
     onWebViewChanged: ((WebView?) -> Unit)? = null,
+    onContentRendered: (() -> Unit)? = null,
     onMediaAssetMissing: ((String) -> Unit)? = null,
     onRetry: () -> Unit = {},
 ) {
@@ -131,7 +167,8 @@ internal fun ReaderHtmlViewport(
     val currentOnMediaAssetMissing by rememberUpdatedState(onMediaAssetMissing)
     val coroutineScope = rememberCoroutineScope()
     val mainDocumentUrl = remember(displayPath) { buildHtmlReportMainUrl(displayPath) }
-    val assetLoadPermits = remember(stableKey, mainDocumentUrl) { Semaphore(3) }
+    val imageLoadPermits = remember(stableKey, mainDocumentUrl) { Semaphore(3) }
+    val avLoadPermits = remember(stableKey, mainDocumentUrl) { Semaphore(2) }
     val allowedDocumentAssets = remember(embeddedAssets, mediaHost) {
         buildSet {
             addAll(embeddedAssets.keys)
@@ -157,15 +194,35 @@ internal fun ReaderHtmlViewport(
     val surfaceBgHex = remember(opaqueSurface) { composeColorToRgbHex(opaqueSurface) }
     val accentHex = remember(uiTokens.colors.accent) { composeColorToRgbHex(uiTokens.colors.accent) }
     val inkPrimaryHex = remember(uiTokens.colors.inkPrimary) { composeColorToRgbHex(uiTokens.colors.inkPrimary) }
-    val preparedHtml = remember(rawHtml, uiTokens.night, accentHex, surfaceBgHex, inkPrimaryHex, viewportMode) {
-        prepareHtmlReportDocument(
-            rawHtml = rawHtml,
-            night = uiTokens.night,
-            accentHex = accentHex,
-            surfaceBgHex = surfaceBgHex,
-            inkPrimaryHex = inkPrimaryHex,
-            viewportMode = viewportMode,
-        )
+    val preparedHtmlSync = remember(rawHtml, uiTokens.night, accentHex, surfaceBgHex, inkPrimaryHex, viewportMode) {
+        if (rawHtml.length <= SYNC_HTML_PREPARE_THRESHOLD_CHARS) {
+            prepareHtmlReportDocument(
+                rawHtml = rawHtml,
+                night = uiTokens.night,
+                accentHex = accentHex,
+                surfaceBgHex = surfaceBgHex,
+                inkPrimaryHex = inkPrimaryHex,
+                viewportMode = viewportMode,
+            )
+        } else {
+            null
+        }
+    }
+    val preparedHtml by produceState<String?>(
+        initialValue = preparedHtmlSync,
+        key1 = rawHtml,
+        key2 = "${uiTokens.night}:$accentHex:$surfaceBgHex:$inkPrimaryHex:${viewportMode.name}",
+    ) {
+        value = preparedHtmlSync ?: withContext(Dispatchers.Default) {
+            prepareHtmlReportDocument(
+                rawHtml = rawHtml,
+                night = uiTokens.night,
+                accentHex = accentHex,
+                surfaceBgHex = surfaceBgHex,
+                inkPrimaryHex = inkPrimaryHex,
+                viewportMode = viewportMode,
+            )
+        }
     }
 
     var viewportState by remember(stableKey) {
@@ -247,14 +304,16 @@ internal fun ReaderHtmlViewport(
             }
         } else {
             val isDesktopPanorama = viewportMode == HtmlReportViewportMode.DESKTOP_PANORAMA
+            val readyHtml = preparedHtml
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
+                if (readyHtml != null) {
                 OfflineSandboxWebView(
                     profile = SandboxProfile.HTML_REPORT,
-                    documentHtml = preparedHtml,
+                    documentHtml = readyHtml,
                     stableKey = "$stableKey:$mainDocumentUrl:${uiTokens.night}:$surfaceBgHex:$accentHex:${viewportMode.name}:#${viewportState.attempt}",
                     backgroundColorArgb = opaqueSurface.toArgb(),
                     modifier = Modifier.fillMaxSize(),
@@ -266,7 +325,7 @@ internal fun ReaderHtmlViewport(
                     allowedDocumentAssets = allowedDocumentAssets,
                     allowedDocumentMedia = allowedDocumentMedia,
                     allowDynamicDocumentMedia = allowDynamicDocumentMedia,
-                    onLoadDocumentAsset = { relativeTarget ->
+                    onLoadDocumentAsset = { relativeTarget, rangeHeader ->
                         val assetKey = relativeTarget.lowercase(Locale.ROOT)
                         val textAsset = currentEmbeddedAssets[assetKey]
                         if (textAsset != null) {
@@ -289,14 +348,17 @@ internal fun ReaderHtmlViewport(
                                         val dynamicResolver = host.resolveDynamicTarget
                                         var ref = staticRef ?: dynamicResolver?.invoke(relativeTarget, false)
                                         if (ref == null) return@runBlocking null
-                                        suspend fun fetchMediaFile(targetRef: PocketModels.RichMediaRef): RichMediaOutcome? =
-                                            assetLoadPermits.withPermit {
+                                        suspend fun fetchMediaFile(targetRef: PocketModels.RichMediaRef): RichMediaOutcome? {
+                                            val isAv = targetRef.isPlayableClip() || targetRef.isPlayableAudio()
+                                            val permits = if (isAv) avLoadPermits else imageLoadPermits
+                                            return permits.withPermit {
                                                 when {
                                                     targetRef.isPlayableClip() -> host.resources.richMediaClipFile(host.documentKey, targetRef)
                                                     targetRef.isPlayableAudio() -> host.resources.richMediaAudioFile(host.documentKey, targetRef)
                                                     else -> host.resources.richMediaFullFile(host.documentKey, targetRef)
                                                 }
                                             }
+                                        }
                                         var outcome = fetchMediaFile(ref)
                                         if (dynamicResolver != null &&
                                             (outcome is RichMediaOutcome.GoneOrNotFound || outcome is RichMediaOutcome.Expired)
@@ -318,19 +380,7 @@ internal fun ReaderHtmlViewport(
                                     null
                                 } else {
                                     val mime = detectCachedMediaMimeType(readFileHeaderBytes(file), assetKey)
-                                    val stream = runCatching { FileInputStream(file) }.getOrNull()
-                                    if (stream == null) {
-                                        null
-                                    } else {
-                                        WebResourceResponse(
-                                            mime,
-                                            null,
-                                            200,
-                                            "OK",
-                                            DOCUMENT_ASSET_HEADERS,
-                                            stream,
-                                        )
-                                    }
+                                    buildLocalFileWebResourceResponse(file, mime, rangeHeader)
                                 }
                             }
                         }
@@ -372,6 +422,7 @@ internal fun ReaderHtmlViewport(
                     onOpenDocumentPage = onOpenDocumentPage,
                     onExternalLinkClick = onOpenExternalLink,
                     onWebViewChanged = onWebViewChanged,
+                    onPageFinished = onContentRendered,
                     onRenderFailure = {
                         viewportState = reduceHtmlSandboxViewportState(
                             current = viewportState,
@@ -379,6 +430,7 @@ internal fun ReaderHtmlViewport(
                         ).state
                     },
                 )
+                }
                 if (immersiveFullscreen && onExitFullscreen != null) {
                     PocketButton(
                         text = stringResource(R.string.chat_reader_html_exit_fullscreen),
