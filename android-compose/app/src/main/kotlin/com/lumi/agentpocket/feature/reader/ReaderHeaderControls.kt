@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,6 +105,13 @@ internal fun ReaderFloatingTopBar(
     onCycleHtmlTextZoom: () -> Unit,
     onEnterHtmlFullscreen: () -> Unit,
     deltaBadgeText: String?,
+    statusSubtitleOverride: String? = null,
+    onRefreshBoard: (() -> Unit)? = null,
+    isRefreshingBoard: Boolean = false,
+    canPinAsBoard: Boolean = false,
+    isPinnedAsBoard: Boolean = false,
+    boardPinBusy: Boolean = false,
+    onTogglePinAsBoard: (() -> Unit)? = null,
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -115,8 +123,10 @@ internal fun ReaderFloatingTopBar(
         label = "readerReadingProgress",
     )
 
-    val displaySubtitle = remember(showHeadingSubtitle, activeHeadingTitle, parentDirSubtitle) {
-        if (showHeadingSubtitle && !activeHeadingTitle.isNullOrBlank()) {
+    val displaySubtitle = remember(statusSubtitleOverride, showHeadingSubtitle, activeHeadingTitle, parentDirSubtitle) {
+        if (!statusSubtitleOverride.isNullOrBlank()) {
+            statusSubtitleOverride
+        } else if (showHeadingSubtitle && !activeHeadingTitle.isNullOrBlank()) {
             activeHeadingTitle
         } else {
             parentDirSubtitle.ifBlank { activeHeadingTitle.orEmpty() }
@@ -237,6 +247,24 @@ internal fun ReaderFloatingTopBar(
                     )
                 }
 
+                // 2.5 Refresh live board button
+                if (onRefreshBoard != null) {
+                    ReaderTopBarIconButton(
+                        contentDescription = stringResource(R.string.project_board_refresh_desc),
+                        active = isRefreshingBoard,
+                        activeTint = skinTokens.colors.accent,
+                        enabled = !isRefreshingBoard,
+                        onClick = onRefreshBoard,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = if (isRefreshingBoard) skinTokens.colors.accent else tokens.inkPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+
                 // 3. More options overflow button (···)
                 ReaderMoreOptionsButton(
                     tokens = tokens,
@@ -267,6 +295,10 @@ internal fun ReaderFloatingTopBar(
                     onCycleHtmlTextZoom = onCycleHtmlTextZoom,
                     onEnterHtmlFullscreen = onEnterHtmlFullscreen,
                     deltaBadgeText = deltaBadgeText,
+                    canPinAsBoard = canPinAsBoard,
+                    isPinnedAsBoard = isPinnedAsBoard,
+                    boardPinBusy = boardPinBusy,
+                    onTogglePinAsBoard = onTogglePinAsBoard,
                 )
 
                 // 4. Close icon button (×)
@@ -442,6 +474,10 @@ private fun ReaderMoreOptionsButton(
     onCycleHtmlTextZoom: () -> Unit,
     onEnterHtmlFullscreen: () -> Unit,
     deltaBadgeText: String?,
+    canPinAsBoard: Boolean = false,
+    isPinnedAsBoard: Boolean = false,
+    boardPinBusy: Boolean = false,
+    onTogglePinAsBoard: (() -> Unit)? = null,
 ) {
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
@@ -516,6 +552,26 @@ private fun ReaderMoreOptionsButton(
                         onEnterHtmlFullscreen()
                     },
                 )
+                if (canPinAsBoard && onTogglePinAsBoard != null) {
+                    PocketDropdownMenuItem(
+                        text = stringResource(
+                            if (isPinnedAsBoard) R.string.project_board_unpin_action
+                            else R.string.project_board_pin_action,
+                        ),
+                        enabled = !boardPinBusy,
+                        selected = isPinnedAsBoard,
+                        leadingIcon = { tint ->
+                            ProjectBoardGridIcon(
+                                tint = tint,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            onTogglePinAsBoard()
+                        },
+                    )
+                }
                 surfaceProvider.ChromeDivider(skinTokens)
             }
 

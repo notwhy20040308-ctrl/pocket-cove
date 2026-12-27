@@ -259,10 +259,23 @@ internal class RichMediaClient(
         }
     }.getOrNull()
 
-    fun cacheKeyFor(sessionId: String, ref: PocketModels.RichMediaRef, variant: RichMediaVariant): RichMediaCacheKey =
-        RichMediaCacheKey(
-            gatewayScope = scopeProvider().ifBlank { "default" },
-            authScope = authScopeProvider().ifBlank { "default" },
+    private fun resolveStrictBoardScope(sessionId: String): Pair<String, String>? {
+        val gw = scopeProvider().trim()
+        val auth = authScopeProvider().trim()
+        if (extractBoardIdFromMediaScope(sessionId) != null) {
+            if (gw.isEmpty() || gw == "default" || auth.isEmpty() || auth == "default") return null
+            return gw to auth
+        }
+        return gw.ifBlank { "default" } to auth.ifBlank { "default" }
+    }
+
+    fun cacheKeyFor(sessionId: String, ref: PocketModels.RichMediaRef, variant: RichMediaVariant): RichMediaCacheKey {
+        val gw = scopeProvider().trim()
+        val auth = authScopeProvider().trim()
+        val isBoard = extractBoardIdFromMediaScope(sessionId) != null
+        return RichMediaCacheKey(
+            gatewayScope = if (isBoard) gw else gw.ifBlank { "default" },
+            authScope = if (isBoard) auth else auth.ifBlank { "default" },
             sessionId = sessionId,
             revision = ref.revision,
             variant = variant,
@@ -274,13 +287,14 @@ internal class RichMediaClient(
                 RichMediaCacheKey.DEFAULT_ENCODING_VERSION
             }
         )
+    }
 
     fun openClip(sessionId: String, ref: PocketModels.RichMediaRef): ClipRangeReader {
         require(sessionId.isNotBlank() && ref.isPlayableClip)
-        val auth = authScopeProvider()
-        val gateway = scopeProvider()
+        val (gateway, auth) = resolveStrictBoardScope(sessionId)
+            ?: throw IllegalStateException("看板媒体作用域未就绪")
         return ClipRangeReader(transport, buildMediaPath(sessionId, ref.mediaId, RichMediaVariant.CLIP)) {
-            !ref.isExpired(clock()) && auth == authScopeProvider() && gateway == scopeProvider()
+            !ref.isExpired(clock()) && auth == authScopeProvider().trim() && gateway == scopeProvider().trim()
         }
     }
 
@@ -453,6 +467,9 @@ internal class RichMediaClient(
     ): RichMediaOutcome {
         if (!ref.supportsVariant(variant) || sessionId.isBlank()) {
             return RichMediaOutcome.Failed("无效的图片引用")
+        }
+        if (resolveStrictBoardScope(sessionId) == null) {
+            return RichMediaOutcome.Failed("看板媒体作用域未就绪")
         }
         val key = cacheKeyFor(sessionId, ref, variant)
 
@@ -798,6 +815,7 @@ internal class RichMediaClient(
     }
 
     private fun triggerRefreshOnce(sessionId: String, messageId: String, ref: PocketModels.RichMediaRef): Boolean {
+        if (extractBoardIdFromMediaScope(sessionId) != null) return false
         val guardKey = "$sessionId|$messageId|${ref.mediaId}|${ref.revision}"
         if (!refreshedOnceKeys.add(guardKey)) return false
         return onSourceMessageRefresh(sessionId, guardKey)
@@ -873,6 +891,10 @@ internal class RichMediaClient(
         internal fun buildMediaPath(sessionId: String, mediaId: String, variant: RichMediaVariant): String {
             require(sessionId.isNotBlank()) { "sessionId 不能为空" }
             require(PocketModels.RichMediaRef.isValidMediaId(mediaId)) { "mediaId 格式无效" }
+            val boardId = extractBoardIdFromMediaScope(sessionId)
+            if (boardId != null) {
+                return "/api/workbench/boards/$boardId/media/$mediaId/${variant.wire}"
+            }
             return "/api/agents/sessions/${encodeUriComponent(sessionId)}/media/$mediaId/${variant.wire}"
         }
     }

@@ -53,10 +53,11 @@ function scheduledTaskUpdates(readTasks) {
 }
 
 export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
-    lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown, hidden }) {
+    lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown, hidden, confirmBoard }) {
   const media = richMedia({ gatewayId, appKey: config.appKey,
     rootsFor: (key, workspace) => mediaRoots(config, key, workspace),
     documentMediaRootsFor: (key, workspace) => documentMediaRoots(config, key, workspace, documentRoots(config, key, workspace)),
+    confirmBoard,
     storage: imageStorage({ previewCacheDir: config.stateDir ? join(config.stateDir, "rich-media-previews") : undefined }),
     toolResultAllowed:key => !Object.hasOwn(config.richMediaRoots ?? {}, key) || mediaRoots(config, key).length > 0,
     sessionTargetAllowed: key => Boolean(registry.parse(key)),
@@ -680,5 +681,5 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     if (asset) return downloadMedia(media, asset, req, res, shutdown);
     return files.download(id, req, res);
   }
-  return { handle, downloadAttachment };
+  return { handle, downloadAttachment, media, documents };
 }

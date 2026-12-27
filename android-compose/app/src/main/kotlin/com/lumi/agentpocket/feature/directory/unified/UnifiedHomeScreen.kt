@@ -24,10 +24,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -141,6 +144,11 @@ internal fun UnifiedHomeScreen(
     val activePlatform = route.takeIf { it.startsWith("platform:") }?.removePrefix("platform:")
 
     val projectActions = LocalProjectActions.current
+    val boardHost = LocalProjectBoardHost.current
+    val boardState = boardHost?.controller?.uiState?.collectAsStateWithLifecycle()?.value
+    val homeBoards = if (state.offlineDemoMode) emptyList() else boardState?.boards.orEmpty()
+    var showBoardsSwitcher by remember { mutableStateOf(false) }
+    val homeCoroutineScope = rememberCoroutineScope()
     LaunchedEffect(route) { projectActions?.select?.invoke(if (route == "unassigned") "" else null) }
     val haptics = LocalHapticFeedback.current
     val reduceMotion = rememberSystemReduceMotion()
@@ -283,6 +291,7 @@ internal fun UnifiedHomeScreen(
                                         hasUpdateBanner,
                                         hasPendingBanner,
                                         state.offlineDemoMode,
+                                        homeBoards.isNotEmpty(),
                                         state.hasMoreSessions,
                                         state.globalChanges,
                                     ) {
@@ -292,6 +301,7 @@ internal fun UnifiedHomeScreen(
                                             globalChanges = state.globalChanges,
                                             hasPendingBanner = hasPendingBanner,
                                             hasOfflineDemoPill = state.offlineDemoMode,
+                                            hasProjectBoards = homeBoards.isNotEmpty(),
                                             hasMoreSessions = state.hasMoreSessions,
                                         )
                                     }
@@ -313,7 +323,10 @@ internal fun UnifiedHomeScreen(
                                     val pullState = rememberPullToRefreshState()
                                     PullToRefreshBox(
                                         isRefreshing = loading,
-                                        onRefresh = onRefresh,
+                                        onRefresh = {
+                                            boardHost?.controller?.refreshBoards(force = true)
+                                            onRefresh()
+                                        },
                                         state = pullState,
                                         indicator = {
                                             PullToRefreshDefaults.Indicator(
@@ -401,7 +414,8 @@ internal fun UnifiedHomeScreen(
                                             }
                                             homeSectionOrder.forEach { section ->
                                                 when (section) {
-                                                    HomeLayoutSection.SESSIONS -> item(key = "home_sessions_tabs") {
+                                                    HomeLayoutSection.SESSIONS -> {
+                                                        item(key = "home_sessions_tabs") {
                                                         val openArchivedFromHome: (() -> Unit)? =
                                                             if (!offline && !state.offlineDemoMode) {
                                                                 {
@@ -500,6 +514,19 @@ internal fun UnifiedHomeScreen(
                                                                         )
                                                                     }
                                                                 }
+                                                            }
+                                                        }
+                                                        }
+                                                        if (homeBoards.isNotEmpty() && boardHost != null) {
+                                                            item(key = "home_project_boards") {
+                                                                HomeProjectBoardStrip(
+                                                                    boards = homeBoards,
+                                                                    hasUnread = { board -> boardState?.hasUnread(board) == true },
+                                                                    richMediaClient = boardHost.richMediaClient,
+                                                                    onOpenBoard = { board -> boardHost.onOpenBoard(board) },
+                                                                    onOpenAllBoards = { showBoardsSwitcher = true },
+                                                                    modifier = Modifier.testTag("home_section_project_boards"),
+                                                                )
                                                             }
                                                         }
                                                     }
@@ -633,6 +660,7 @@ internal fun UnifiedHomeScreen(
                     if (route == "recent" && showArchivedInRecent) {
                         archivedRefreshNonce++
                     } else {
+                        boardHost?.controller?.refreshBoards(force = true)
                         onRefresh()
                         activePlatform?.let { onLoadPlatformSessions(it, true) }
                     }
@@ -662,6 +690,24 @@ internal fun UnifiedHomeScreen(
                     onClose = ::closeQuick,
                     onOpenSession = onOpenSession,
                     tokens = tokens,
+                )
+            }
+
+            if (showBoardsSwitcher && boardHost != null && homeBoards.isNotEmpty()) {
+                ProjectBoardsSwitcherSheet(
+                    boards = homeBoards,
+                    hasUnread = { board -> boardState?.hasUnread(board) == true },
+                    richMediaClient = boardHost.richMediaClient,
+                    onOpenBoard = { board ->
+                        showBoardsSwitcher = false
+                        boardHost.onOpenBoard(board)
+                    },
+                    onUnbindBoard = { board ->
+                        homeCoroutineScope.launch {
+                            boardHost.controller.unbindBoard(board.boardId)
+                        }
+                    },
+                    onDismiss = { showBoardsSwitcher = false },
                 )
             }
         },

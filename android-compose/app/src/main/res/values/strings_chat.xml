@@ -1399,4 +1399,28 @@
     <string name="chat_chrome_density_bottom_l3_short">Expanded</string>
     <string name="chat_chrome_density_apply_all">Apply to all chats</string>
     <string name="chat_chrome_density_apply_all_toast">Applied current bar layout to all chats</string>
+    <!-- Project Live Board -->
+    <string name="project_board_all_count">All %1$d</string>
+    <string name="project_board_sheet_title">Project Live Boards</string>
+    <string name="project_board_sheet_subtitle">Always-fresh HTML progress boards across sessions</string>
+    <string name="project_board_updated_at">Updated %1$s</string>
+    <string name="project_board_offline_snapshot">Offline snapshot · %1$s</string>
+    <string name="project_board_offline_partial_media">Offline snapshot · %1$s · Some media uncached</string>
+    <string name="project_board_checking_update">Checking for updates…</string>
+    <string name="project_board_already_latest">Already up to date</string>
+    <string name="project_board_new_version_pill">New version (%1$s) · Tap to view</string>
+    <string name="project_board_new_version_pill_plain">New version available · Tap to view</string>
+    <string name="project_board_truncated_keep_snapshot">Board file is too large or mid-write; kept previous snapshot (prefer relative media links)</string>
+    <string name="project_board_revoked_detail">This board was unpinned or is no longer permitted by the gateway</string>
+    <string name="project_board_unavailable_badge">Unavailable</string>
+    <string name="project_board_pin_action">Pin as Project Board</string>
+    <string name="project_board_unpin_action">Unpin Project Board</string>
+    <string name="project_board_pinned_toast">Pinned to Home &amp; Project Hub: %1$s</string>
+    <string name="project_board_unpinned_toast">Unpinned project board</string>
+    <string name="project_board_pin_failed_toast">Could not pin board: %1$s</string>
+    <string name="project_board_refresh_desc">Check board updates</string>
+    <string name="project_board_feedback_coordinator">To Coordinator</string>
+    <string name="project_board_feedback_source">To Source Chat</string>
+    <string name="project_board_feedback_desc">Return to chat with board feedback draft</string>
+    <string name="project_board_feedback_draft_ready">Feedback draft prepared (not sent)</string>
 </resources>

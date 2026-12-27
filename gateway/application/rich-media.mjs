@@ -29,7 +29,7 @@ const formal = (m, key) => m?.role === "assistant" && m.status === "final" &&
   (!m.meta?.phase || m.meta.phase === "final_answer" || m.meta.phase === "commentary") &&
   !m.truncated && typeof m.id === "string" && typeof m.text === "string";
 
-export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, documentMediaRootsFor, toolResultAllowed = () => true,
+export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, documentMediaRootsFor, confirmBoard, toolResultAllowed = () => true,
     sessionTargetAllowed = () => false, peer, clock = Date.now, storage = imageStorage(), hidden }) {
   const grants = new Map();
   const userAttachments = new Map();
@@ -548,6 +548,322 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     };
   }
 
+  async function projectBoardMedia(
+    { boardId, bindingGeneration, subPath = "", allowedRoots },
+    { documentFile, content, inlineImages = [] },
+    signal
+  ) {
+    if (!boardId || !Array.isArray(allowedRoots) || !allowedRoots.length || typeof content !== "string") {
+      return { items: [], mediaDigest: "" };
+    }
+    const boardKey = `board:${boardId}`;
+    const extracted = extractHtmlImageRefs(content, documentFile, { allowParent: true });
+    const eligible = extracted.filter(item => isAllowedFile(allowedRoots, item.file));
+    const validInline = Array.isArray(inlineImages)
+      ? inlineImages.filter(img => img && typeof img.target === "string" && typeof img.ext === "string" &&
+          typeof img.digest === "string" && Buffer.isBuffer(img.bytes) && img.bytes.length > 0)
+      : [];
+    if (!eligible.length && !validInline.length) return { items: [], mediaDigest: "" };
+
+    const normalizedDoc = typeof documentFile === "string" ? documentFile.replaceAll("/", "\\").toLowerCase() : "";
+    const stateKey = JSON.stringify(["board-doc", boardId, bindingGeneration, subPath, normalizedDoc]);
+    const uniqueFiles = [...new Set(eligible.map(item => item.file))];
+    const inlineSig = validInline.map(img => [img.target, img.digest]);
+    const source = hash(JSON.stringify([bindingGeneration, allowedRoots, uniqueFiles, inlineSig]));
+    let state = messages.get(stateKey);
+    if (state && (state.until <= clock() || state.source !== source)) {
+      revoke(state);
+      state = undefined;
+    }
+    if (!state) {
+      state = { key: stateKey, boardId, bindingGeneration, until: clock() + lifetime, files: new Map(), source };
+      messages.set(stateKey, state);
+    }
+
+    const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+    let batch;
+    const probed = new Map();
+    if (uniqueFiles.length > 1 && storage.inspectFiles) {
+      batch = await storage.inspectFiles(boardKey, allowedRoots, uniqueFiles, deadline, { documentMedia: true }).catch(() => new Map());
+    }
+
+    const results = [];
+    for (const item of eligible) {
+      if (deadline.aborted) break;
+      const request = { session: boardKey, roots: allowedRoots, file: item.file, document_media: true };
+      let metadata = batch ? batch.get(item.file) : probed.get(item.file);
+      if (batch && !metadata) continue;
+      if (!metadata) {
+        try {
+          metadata = storage.inspect
+            ? await storage.inspect(request, deadline)
+            : { identity: await storage.probe(request, deadline) };
+        } catch {
+          signal?.throwIfAborted();
+          continue;
+        }
+        probed.set(item.file, metadata);
+      }
+      if (messages.get(stateKey) !== state || state.until <= clock()) break;
+      const { identity, ...preview } = metadata;
+      const slot = item.file.replaceAll("/", "\\").toLowerCase();
+      let grant = state.files.get(slot);
+      if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+        if (grant) dropGrant(grant);
+        grant = {
+          id: randomBytes(16).toString("base64url"),
+          key: boardKey,
+          boardId,
+          bindingGeneration,
+          subPath,
+          documentFile: normalizedDoc || "board",
+          source,
+          request,
+          identity,
+          preview,
+          tags: new Map(),
+          until: state.until,
+          revision: revision(["board", boardId, bindingGeneration, subPath, slot, identity]),
+        };
+        state.files.set(slot, grant);
+        grants.set(grant.id, grant);
+      }
+      const { transcode: _transcode, ...publicPreview } = preview;
+      results.push({
+        target: item.target,
+        kind: publicPreview.kind || (/\.mp3$/i.test(item.file) ? "audio" : /\.mp4$/i.test(item.file) ? "video" : "image"),
+        label: item.label,
+        ...publicPreview,
+        mediaId: grant.id,
+        revision: grant.revision,
+        expiresAt: new Date(grant.until).toISOString(),
+      });
+    }
+
+    if (validInline.length) {
+      const inlineResults = await Promise.all(validInline.map(async (img) => {
+        if (deadline.aborted) return null;
+        const slot = `inline:${img.target.toLowerCase()}`;
+        const identity = `result-${img.digest}`;
+        let grant = state.files.get(slot);
+        if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+          if (grant) dropGrant(grant);
+          const request = { session: boardKey, roots: allowedRoots, mime: img.ext };
+          let preview;
+          if (storage.inspect) {
+            try {
+              const { identity: checked, ...details } = await storage.inspect(
+                { ...request, bytes: img.bytes, identity },
+                deadline
+              );
+              if (checked !== identity) return null;
+              preview = details;
+            } catch {
+              signal?.throwIfAborted();
+              return null;
+            }
+          } else {
+            preview = { variants: ["thumb", "full"], sizeBytes: img.bytes.length };
+          }
+          if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+          grant = {
+            id: randomBytes(16).toString("base64url"),
+            key: boardKey,
+            boardId,
+            bindingGeneration,
+            subPath,
+            documentFile: normalizedDoc || "board",
+            source,
+            request,
+            inlineBytes: img.bytes,
+            identity,
+            preview,
+            tags: new Map(),
+            until: state.until,
+            revision: revision(["board-inline", boardId, bindingGeneration, subPath, slot, identity]),
+          };
+          state.files.set(slot, grant);
+          grants.set(grant.id, grant);
+        }
+        const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
+        return {
+          target: img.target,
+          kind: publicPreview.kind || "image",
+          label: img.label,
+          ...publicPreview,
+          mediaId: grant.id,
+          revision: grant.revision,
+          expiresAt: new Date(grant.until).toISOString(),
+        };
+      }));
+      for (const entry of inlineResults) {
+        if (entry) results.push(entry);
+      }
+    }
+
+    if (!state.files.size && messages.get(stateKey) === state) revoke(state);
+    const mediaDigest = results.length
+      ? hash(JSON.stringify(results.map(item => [item.target, item.revision]))).slice(0, 24)
+      : "";
+    return { items: results, mediaDigest };
+  }
+
+  async function resolveBoardMedia(
+    { boardId, bindingGeneration, subPath = "", allowedRoots },
+    { documentFile, rawTarget, inlineImages = [] },
+    signal
+  ) {
+    if (!boardId || !Array.isArray(allowedRoots) || !allowedRoots.length || typeof documentFile !== "string" || !documentFile.trim()) {
+      return null;
+    }
+    const boardKey = `board:${boardId}`;
+    const trimmedTarget = typeof rawTarget === "string" ? rawTarget.trim() : "";
+    const normalizedDoc = documentFile.replaceAll("/", "\\").toLowerCase();
+
+    // Support silent re-sign for externalized inline images (`__pocket_inline/...`) after grant expiry/restart.
+    const lowerTarget = trimmedTarget.replace(/^\.\//, "").toLowerCase();
+    if (lowerTarget.startsWith("__pocket_inline/")) {
+      const matched = (Array.isArray(inlineImages) ? inlineImages : []).find(
+        img => img && typeof img.target === "string" && img.target.toLowerCase() === lowerTarget && Buffer.isBuffer(img.bytes)
+      );
+      if (!matched) return null;
+      const stateKey = JSON.stringify(["board-inline-asset", boardId, bindingGeneration, subPath, normalizedDoc, lowerTarget]);
+      const identity = `result-${matched.digest}`;
+      const source = hash(JSON.stringify([bindingGeneration, allowedRoots, lowerTarget, matched.digest]));
+      let state = messages.get(stateKey);
+      if (state && (state.until <= clock() || state.source !== source)) {
+        revoke(state);
+        state = undefined;
+      }
+      if (!state) {
+        state = { key: stateKey, boardId, bindingGeneration, until: clock() + lifetime, files: new Map(), source, isDynamicAsset: true };
+        messages.set(stateKey, state);
+      }
+      const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+      const request = { session: boardKey, roots: allowedRoots, mime: matched.ext };
+      let preview;
+      if (storage.inspect) {
+        try {
+          const { identity: checked, ...details } = await storage.inspect({ ...request, bytes: matched.bytes, identity }, deadline);
+          if (checked !== identity) return null;
+          preview = details;
+        } catch {
+          signal?.throwIfAborted();
+          return null;
+        }
+      } else {
+        preview = { variants: ["thumb", "full"], sizeBytes: matched.bytes.length };
+      }
+      if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+      const slot = `inline:${lowerTarget}`;
+      let grant = state.files.get(slot);
+      if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+        if (grant) dropGrant(grant);
+        grant = {
+          id: randomBytes(16).toString("base64url"),
+          key: boardKey,
+          boardId,
+          bindingGeneration,
+          subPath,
+          documentFile: normalizedDoc,
+          source,
+          request,
+          inlineBytes: matched.bytes,
+          identity,
+          preview,
+          tags: new Map(),
+          until: state.until,
+          revision: revision(["board-inline", boardId, bindingGeneration, subPath, slot, identity]),
+        };
+        state.files.set(slot, grant);
+        grants.set(grant.id, grant);
+      }
+      const { transcode: _transcode, ...publicPreview } = preview;
+      return {
+        target: matched.target,
+        kind: publicPreview.kind || "image",
+        label: matched.label,
+        ...publicPreview,
+        mediaId: grant.id,
+        revision: grant.revision,
+        expiresAt: new Date(grant.until).toISOString(),
+      };
+    }
+
+    const cleanTarget = normalizeHtmlDocumentMediaTarget(trimmedTarget);
+    if (!cleanTarget) return null;
+    const resolved = resolveLocalImageFile(cleanTarget, documentFile, { allowVideo: true });
+    if (!resolved || !isAllowedFile(allowedRoots, resolved.file)) return null;
+
+    const slot = resolved.file.replaceAll("/", "\\").toLowerCase();
+    const stateKey = JSON.stringify(["board-asset", boardId, bindingGeneration, subPath, normalizedDoc, slot]);
+    const source = hash(JSON.stringify([bindingGeneration, allowedRoots, resolved.file]));
+    let state = messages.get(stateKey);
+    if (state && (state.until <= clock() || state.source !== source)) {
+      revoke(state);
+      state = undefined;
+    }
+    if (!state) {
+      state = { key: stateKey, boardId, bindingGeneration, until: clock() + lifetime, files: new Map(), source, isDynamicAsset: true };
+      messages.set(stateKey, state);
+    }
+    const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+    const request = { session: boardKey, roots: allowedRoots, file: resolved.file, document_media: true };
+    let metadata;
+    try {
+      metadata = storage.inspect
+        ? await storage.inspect(request, deadline)
+        : { identity: await storage.probe(request, deadline) };
+    } catch {
+      signal?.throwIfAborted();
+      if (!state.files.size && messages.get(stateKey) === state) revoke(state);
+      return null;
+    }
+    if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+    const { identity, ...preview } = metadata;
+    let grant = state.files.get(slot);
+    if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+      if (grant) dropGrant(grant);
+      grant = {
+        id: randomBytes(16).toString("base64url"),
+        key: boardKey,
+        boardId,
+        bindingGeneration,
+        subPath,
+        documentFile: normalizedDoc,
+        source,
+        request,
+        identity,
+        preview,
+        tags: new Map(),
+        until: state.until,
+        revision: revision(["board", boardId, bindingGeneration, subPath, slot, identity]),
+      };
+      state.files.set(slot, grant);
+      grants.set(grant.id, grant);
+    }
+    const { transcode: _transcode, ...publicPreview } = preview;
+    return {
+      target: cleanTarget,
+      kind: publicPreview.kind || (/\.mp3$/i.test(resolved.file) ? "audio" : /\.mp4$/i.test(resolved.file) ? "video" : "image"),
+      label: resolved.fileName,
+      ...publicPreview,
+      mediaId: grant.id,
+      revision: grant.revision,
+      expiresAt: new Date(grant.until).toISOString(),
+    };
+  }
+
+  function revokeBoard(boardId) {
+    if (!boardId) return;
+    for (const state of [...messages.values()]) {
+      if (state.boardId === boardId) revoke(state);
+    }
+    for (const grant of [...grants.values()]) {
+      if (grant.boardId === boardId) dropGrant(grant);
+    }
+  }
+
   function matches(grant, message, provisional) {
     if (provisional) throw new Error("Source repair pending");
     return message?.id === grant.messageId && formal(message, grant.key) && sourceVersion(message) === grant.source;
@@ -621,6 +937,20 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     let reader;
     async function requireSource(preflight = false) {
       if (grants.get(id) !== grant) throw missing();
+      if (grant.boardId) {
+        let valid = false;
+        try {
+          valid = Boolean(confirmBoard && await confirmBoard(grant));
+        } catch (error) {
+          signal?.throwIfAborted();
+          dropGrant(grant);
+          throw missing();
+        }
+        signal?.throwIfAborted();
+        if (valid && grants.get(id) === grant) return grant.inlineBytes ?? true;
+        dropGrant(grant);
+        throw missing();
+      }
       let valid;
       try {
         reader ??= peer(key);
@@ -695,7 +1025,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     return { bytes, etag,
       seconds: Math.floor((grant.until - clock()) / 1000) };
   }
-  return { project, projectActivity, projectDocumentMedia, resolveDocumentMedia, userAttachment, read, close() {
+  return { project, projectActivity, projectDocumentMedia, resolveDocumentMedia, projectBoardMedia, resolveBoardMedia, revokeBoard, userAttachment, read, close() {
     clearInterval(timer); messages.clear(); grants.clear(); userAttachments.clear();
   } };
 }

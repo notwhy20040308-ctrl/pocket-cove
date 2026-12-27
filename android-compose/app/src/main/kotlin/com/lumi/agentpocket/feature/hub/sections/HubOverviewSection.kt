@@ -36,6 +36,7 @@ internal fun HubOverviewSection(
     night: Boolean,
     theme: UiSkinTokens,
     coordinatorStrip: (@Composable () -> Unit)? = null,
+    boardStrip: (@Composable () -> Unit)? = null,
     issueCard: @Composable (BacklogModels.IssueItem, Boolean, HubGroupPosition) -> Unit,
     ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition) -> Unit,
     openIssues: (String) -> Unit,
@@ -78,6 +79,12 @@ internal fun HubOverviewSection(
         if (coordinatorStrip != null) {
             item("coordinator_strip") {
                 coordinatorStrip()
+            }
+        }
+
+        if (boardStrip != null) {
+            item("project_board_strip") {
+                boardStrip()
             }
         }
 

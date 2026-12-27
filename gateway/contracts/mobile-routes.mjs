@@ -82,11 +82,73 @@ export function mediaDownload(target) {
     return { key: decodeURIComponent(match[1]), id: match[3], variant: match[4] };
   }
 }
+export const boardsPath = "/api/workbench/boards";
+const boardIdPattern = /^brd_[a-f0-9]{16}$/;
+const boardMediaRoute = /^\/api\/workbench\/boards\/(brd_[a-f0-9]{16})\/media\/([A-Za-z0-9_-]{22})\/(thumb|full|poster|clip|lossless|audio)$/;
+export function boardMediaDownload(target) {
+  const match = boardMediaRoute.exec(target);
+  if (match) {
+    return { boardId: match[1], id: match[2], variant: match[3] };
+  }
+}
+export function matchBoardRoute(method, target) {
+  if (typeof target !== "string" || target.length > 3000 || target.includes("#")) return;
+  const [path, query] = target.split(/\?(.*)/s);
+  if (path === boardsPath) {
+    if (query !== undefined) return;
+    if (method === "GET") return { action: "list" };
+    if (method === "POST") return { action: "bind" };
+    return;
+  }
+  if (!path.startsWith(boardsPath + "/")) return;
+  const mediaHit = boardMediaRoute.exec(path);
+  if (mediaHit) {
+    if (method === "GET" && query === undefined) {
+      return { action: "media-download", boardId: mediaHit[1], mediaId: mediaHit[2], variant: mediaHit[3] };
+    }
+    return;
+  }
+  const rest = path.slice(boardsPath.length + 1).split("/");
+  const [boardId, sub, ...extra] = rest;
+  if (!boardIdPattern.test(boardId ?? "") || extra.length) return;
+  if (sub === undefined) {
+    if (method === "PATCH" && query === undefined) return { action: "patch", boardId };
+    if (method === "DELETE") {
+      if (query !== undefined) {
+        const params = new URLSearchParams(query);
+        for (const key of params.keys()) {
+          if (key !== "expectedGatewayId" || params.getAll(key).length !== 1) return;
+        }
+      }
+      return { action: "delete", boardId };
+    }
+    return;
+  }
+  if (method !== "GET") return;
+  if (sub === "document") {
+    if (query !== undefined) {
+      const params = new URLSearchParams(query);
+      for (const key of params.keys()) {
+        if (key !== "subPath" || params.getAll(key).length !== 1) return;
+      }
+    }
+    return { action: "document", boardId };
+  }
+  if (sub === "media") {
+    if (query === undefined) return;
+    const params = new URLSearchParams(query);
+    if (!params.get("target")) return;
+    for (const key of params.keys()) {
+      if ((key !== "target" && key !== "subPath") || params.getAll(key).length !== 1) return;
+    }
+    return { action: "media-resolve", boardId };
+  }
+}
 export function downloadProfile(target) {
   if (apkPath.test(target) || deltaPath.test(target)) return "package";
   if (attachmentDownload(target)) return "attachment";
   if (browserRoute(target)?.resource === "frame") return "artifact";
-  const variant = mediaDownload(target)?.variant;
+  const variant = mediaDownload(target)?.variant ?? boardMediaDownload(target)?.variant;
   return variant ? mediaDownloadProfiles[variant] ?? null : null;
 }
 export const binaryDownload = (target) => downloadProfile(target) !== null;
@@ -272,6 +334,9 @@ export function matchWorkbenchRoute(method, target) {
   if (method === "GET" && workbenchDirectReads.has(path)) {
     return { area: path.slice(workbenchRoot.length + 1), kind: "direct", proxy: false };
   }
+  if (matchBoardRoute(method, target)) {
+    return { area: "boards", kind: "direct", proxy: false };
+  }
   if (method !== "GET" && query !== undefined) return;
   const [area, item, action, ...extra] = path.slice(workbenchRoot.length + 1).split("/");
   if (extra.length) return;
@@ -320,6 +385,7 @@ export function matchWorkbenchRoute(method, target) {
 export function requestLimit(method, target) {
   const path = target.split("?", 1)[0];
   if (method === "POST" && target === performanceReportsPath) return performanceReportLimit;
+  if ((method === "POST" || method === "PATCH") && matchBoardRoute(method, target)) return modelSettingsMaxRequest;
   if (["answer", "dismiss"].includes(pendingRoute(method, target)?.action)) return answerLimit;
   const action = matchSessionPath(path)?.action;
   if ((method === "PATCH" || method === "POST") && action) return sessionActions.get(action)?.limit ?? maxRequest;
@@ -366,6 +432,10 @@ const readWirePaths = [
     pattern: mediaRoute.source.replace("(thumb|full|poster|clip|lossless|audio)", variant),
     kind: "download/" + profile,
   })),
+  ...Object.entries(mediaDownloadProfiles).map(([variant, profile]) => ({
+    pattern: boardMediaRoute.source.replace("(thumb|full|poster|clip|lossless|audio)", variant),
+    kind: "download/" + profile,
+  })),
 ];
 export const mobileWireRoutes = Object.freeze([
   ...directWirePaths,
@@ -374,6 +444,11 @@ export const mobileWireRoutes = Object.freeze([
 
 export function permitted(method, target) {
   if (typeof target === "string" && groupAction(method, target)) return true;
+  if (method === "DELETE") {
+    return typeof target === "string" && target.length <= 3000 &&
+      /^\/api\/[!#$&'()*+,./0-9:;=?@A-Z_%~-]+$/i.test(target) && !target.includes("#") &&
+      Boolean(matchBoardRoute(method, target));
+  }
   if (!["GET", "POST", "PATCH"].includes(method)) return false;
   if (typeof target !== "string" || target.length > 3000 || !/^\/api\/[!#$&'()*+,./0-9:;=?@A-Z_%~-]+$/i.test(target)
     || target.includes("#")) return false;

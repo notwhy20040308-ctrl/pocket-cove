@@ -1399,4 +1399,28 @@
     <string name="chat_chrome_density_bottom_l3_short">展开</string>
     <string name="chat_chrome_density_apply_all">以当前样式覆盖全部会话</string>
     <string name="chat_chrome_density_apply_all_toast">已将当前栏位样式覆盖到全部会话</string>
+    <!-- Project Live Board -->
+    <string name="project_board_all_count">全部 %1$d</string>
+    <string name="project_board_sheet_title">项目实时看板</string>
+    <string name="project_board_sheet_subtitle">跨会话固定展示 · 打开即看最新成果</string>
+    <string name="project_board_updated_at">更新于 %1$s</string>
+    <string name="project_board_offline_snapshot">离线快照 · %1$s</string>
+    <string name="project_board_offline_partial_media">离线快照 · %1$s · 部分媒体未缓存</string>
+    <string name="project_board_checking_update">正在核对更新…</string>
+    <string name="project_board_already_latest">已是最新</string>
+    <string name="project_board_new_version_pill">有新版（%1$s）· 点击查看</string>
+    <string name="project_board_new_version_pill_plain">有新版 · 点击查看</string>
+    <string name="project_board_truncated_keep_snapshot">看板文件过大或写入中，已保留上次完整快照（建议改用相对媒体路径）</string>
+    <string name="project_board_revoked_detail">该看板已被取消固定或当前网关未开放此目录</string>
+    <string name="project_board_unavailable_badge">暂不可读</string>
+    <string name="project_board_pin_action">固定为项目看板</string>
+    <string name="project_board_unpin_action">取消固定看板</string>
+    <string name="project_board_pinned_toast">已固定到首页与项目页：%1$s</string>
+    <string name="project_board_unpinned_toast">已取消固定该项目看板</string>
+    <string name="project_board_pin_failed_toast">固定看板失败：%1$s</string>
+    <string name="project_board_refresh_desc">刷新看板内容</string>
+    <string name="project_board_feedback_coordinator">回主统筹</string>
+    <string name="project_board_feedback_source">回来源会话</string>
+    <string name="project_board_feedback_desc">带着当前看板位置回到对话并预填草稿</string>
+    <string name="project_board_feedback_draft_ready">已带入看板反馈草稿（未自动发送）</string>
 </resources>

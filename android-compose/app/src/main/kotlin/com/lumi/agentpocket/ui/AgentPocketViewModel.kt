@@ -843,6 +843,13 @@ class AgentPocketViewModel private constructor(
     fun updateIdeaStatus(ideaId: String, nextStatus: String) = hubActions.updateIdeaStatus(ideaId, nextStatus)
     fun updateIdea(ideaId: String, title: String, notes: String, tags: String, status: String) = hubActions.updateIdea(ideaId, title, notes, tags, status)
     fun discussIdea(idea: BacklogModels.IdeaItem, origin: HandoffOrigin): String? = handoffs.discussIdea(idea, origin)
+    fun prefillBoardFeedback(
+        boardId: String,
+        projectId: String,
+        targetSessionId: String,
+        snippet: String,
+        origin: HandoffOrigin,
+    ): String? = handoffs.prefillBoardFeedback(boardId, projectId, targetSessionId, snippet, origin)
     fun promoteIdeaToIssue(idea: BacklogModels.IdeaItem) = hubActions.promoteIdeaToIssue(idea)
     fun settleMission(missionId: String, memberIds: List<String>? = null, archiveSession: Boolean = false) {
         if (archiveSession && !_state.value.offlineDemoMode) {

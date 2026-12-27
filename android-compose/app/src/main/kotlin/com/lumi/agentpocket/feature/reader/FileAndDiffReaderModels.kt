@@ -172,6 +172,19 @@ internal sealed interface ReaderSheetRequest {
         val rev: String = "",
         val subPath: String = "",
     ) : ReaderSheetRequest
+
+    data class ProjectBoard(
+        val boardId: String,
+        val projectId: String,
+        val boardTitle: String,
+        val sourceSessionId: String,
+        val feedbackSessionId: String,
+        override val fileName: String,
+        val displayPath: String = "",
+        val subPath: String = "",
+    ) : ReaderSheetRequest {
+        override val sessionId: String get() = boardMediaScopeId(boardId)
+    }
 }
 
 private val HUNK_HEADER_REGEX = Regex("""^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@.*$""")

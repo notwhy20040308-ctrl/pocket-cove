@@ -31,11 +31,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -357,7 +360,15 @@ internal fun ColumnScope.HubPageContent(
     ) { page ->
         pages.SaveableStateProvider(page.tabIndex) {
             when (page) {
-                HubPage.Overview -> HubOverviewSection(
+                HubPage.Overview -> {
+                    val boardHost = LocalProjectBoardHost.current
+                    val boardState = boardHost?.controller?.uiState?.collectAsState()?.value
+                    val projectBoards = remember(boardState?.boards, host.selectedProject, hub.coordinators) {
+                        boardState?.boardsForProject(host.selectedProject, hub.coordinators).orEmpty()
+                    }
+                    var showHubBoardsSheet by remember { mutableStateOf(false) }
+                    val hubBoardScope = rememberCoroutineScope()
+                    HubOverviewSection(
                     overview = resolveOverview(),
                     summary = summary,
                     night = night,
@@ -389,6 +400,19 @@ internal fun ColumnScope.HubPageContent(
                             }
                         )
                     },
+                    boardStrip = if (projectBoards.isNotEmpty() && boardHost != null) {
+                        {
+                            HubProjectBoardStrip(
+                                boards = projectBoards,
+                                hasUnread = { b -> boardState?.hasUnread(b) == true },
+                                richMediaClient = boardHost.richMediaClient,
+                                onOpenBoard = { b -> boardHost.onOpenBoard(b) },
+                                onOpenAllBoards = { showHubBoardsSheet = true },
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     issueCard = issueCard,
                     ideaCard = ideaCard,
                     openIssues = { filter ->
@@ -405,7 +429,25 @@ internal fun ColumnScope.HubPageContent(
                     } else {
                         null
                     },
-                )
+                    )
+                    if (showHubBoardsSheet && boardHost != null && projectBoards.isNotEmpty()) {
+                        ProjectBoardsSwitcherSheet(
+                            boards = projectBoards,
+                            hasUnread = { b -> boardState?.hasUnread(b) == true },
+                            richMediaClient = boardHost.richMediaClient,
+                            onOpenBoard = { b ->
+                                showHubBoardsSheet = false
+                                boardHost.onOpenBoard(b)
+                            },
+                            onUnbindBoard = { b ->
+                                hubBoardScope.launch {
+                                    boardHost.controller.unbindBoard(b.boardId)
+                                }
+                            },
+                            onDismiss = { showHubBoardsSheet = false },
+                        )
+                    }
+                }
                 HubPage.Issues -> IssuesAndBatchesTab(
                     issues = hub.issues,
                     batches = hub.batches,

@@ -450,6 +450,7 @@ internal suspend fun readReviewHistory(
         val route = when (request) {
             is ReaderSheetRequest.MessageMarkdownDoc -> buildMarkdownDocPath(request)
             is ReaderSheetRequest.ToolChildDiff -> buildToolChildDiffPath(request)
+            is ReaderSheetRequest.ProjectBoard -> return@withContext ReviewHistory(emptyList(), null)
         }
         val body = PocketHttp.requestWithEtag(ctx, store, "$route&review=history" + (before?.let { "&before=$it" } ?: ""), null).body
             ?: throw IOException("History unavailable")

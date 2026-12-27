@@ -98,4 +98,18 @@ internal class PocketHandoffActions(
         val snippet = ProjectCoordinatorStore.formatIdeaHandoffDraft(idea)
         return bringHandoff(idea.id, idea.project, snippet, target, origin)
     }
+
+    fun prefillBoardFeedback(
+        boardId: String,
+        projectId: String,
+        targetSessionId: String,
+        snippet: String,
+        origin: HandoffOrigin,
+    ): String? {
+        val target = handoffTarget(targetSessionId)
+        if (target == null) return appContext.localizedString(R.string.vm_err_no_coordinator)
+        val cleanSnippet = snippet.trim()
+        if (cleanSnippet.isEmpty()) return null
+        return bringHandoff(boardId, projectId, cleanSnippet, target, origin)
+    }
 }

@@ -238,6 +238,72 @@ export function documentRoots(config, sessionKey, workspace, opts = {}) {
   return dedupeRoots(combined, pathOpts);
 }
 
+/**
+ * Resolves strictly project-scoped allowed roots for a persistent Project Live Board.
+ * Respects global `config.documentRoots` disable/narrowing and registered workspace checks,
+ * while strictly excluding session-private directories (e.g. `antigravityBrain`) and temp report dirs.
+ */
+export function boardDocumentRoots(config, workspace, opts = {}) {
+  const pathOpts = {
+    platform: opts?.platform ?? process.platform,
+    home: opts?.home ?? safeHomedir(),
+  };
+  const raw = typeof config?.documentRoots === "function"
+    ? config.documentRoots("board:project", workspace)
+    : config?.documentRoots;
+
+  if (Array.isArray(raw) && !raw.length) return [];
+
+  const { workspaceRoot, pairedRoots } = matchedWorkspaceRoots(config ?? {}, workspace, pathOpts);
+  const shared = Array.isArray(config?.extraDocumentRoots) ? config.extraDocumentRoots : [];
+  const candidatePool = [];
+  if (workspaceRoot) candidatePool.push(workspaceRoot);
+  if (pairedRoots.length) candidatePool.push(...pairedRoots);
+  if (!workspaceRoot && shared.length) {
+    // Allow explicit extraDocumentRoots only when workspace itself lives inside one of them.
+    const candidateWorkspace = pathOpts.platform === "win32" ? stripWinExtendedDrive(workspace) : workspace;
+    if (isValidAbsolutePath(candidateWorkspace, pathOpts)) {
+      const normalizedWs = normalizeDocumentPath(candidateWorkspace, pathOpts);
+      for (const root of dedupeRoots(shared, pathOpts)) {
+        if (isSameOrInside(root, normalizedWs, pathOpts)) candidatePool.push(normalizedWs);
+      }
+    }
+  }
+  const baseRoots = dedupeRoots(candidatePool, pathOpts);
+  if (!baseRoots.length) return [];
+
+  if (Array.isArray(raw)) {
+    const configured = dedupeRoots(raw, pathOpts);
+    const narrowed = [];
+    for (const base of baseRoots) {
+      for (const root of configured) {
+        if (isSameOrInside(base, root, pathOpts)) narrowed.push(root);
+        else if (isSameOrInside(root, base, pathOpts)) narrowed.push(base);
+      }
+    }
+    return dedupeRoots(narrowed, pathOpts);
+  }
+  return baseRoots;
+}
+
+export function isSessionPrivateDocumentPath(filePath, config, opts = {}) {
+  const pathOpts = {
+    platform: opts?.platform ?? process.platform,
+    home: opts?.home ?? safeHomedir(),
+  };
+  if (!isValidAbsolutePath(filePath, pathOpts)) return true;
+  const normalized = normalizeDocumentPath(filePath, pathOpts);
+  const brain = config?.antigravityBrain;
+  if (isValidAbsolutePath(brain, pathOpts) && isSameOrInside(normalizeDocumentPath(brain, pathOpts), normalized, pathOpts)) {
+    return true;
+  }
+  const tempDir = tempReportRoot(config, pathOpts);
+  if (tempDir && isSameOrInside(tempDir, normalized, pathOpts)) {
+    return true;
+  }
+  return false;
+}
+
 function isStrictlyInsideNormalized(baseKey, candidateKey, sepCode) {
   return (
     candidateKey.length > baseKey.length + 1 &&

@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.lumi.agentpocket.core.theme.LocalSessionNavigationController
 import com.lumi.agentpocket.ui.components.controls.PocketSurface
 import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
@@ -103,6 +108,7 @@ internal fun FileAndDiffReaderSheet(
     val dock = if (dockInChat) LocalShellAuxiliaryDock.current else null
     val splitCodeHost = LocalPadSplitCodeHost.current
     val starredHost = LocalStarredDocumentHost.current
+    val boardHost = LocalProjectBoardHost.current
     val navController = LocalSessionNavigationController.current
     val toolChatResources = LocalToolChatResources.current
     val sessionResourcesFactory = LocalSessionResourcesFactory.current
@@ -114,6 +120,7 @@ internal fun FileAndDiffReaderSheet(
             CompositionLocalProvider(
                 LocalPadSplitCodeHost provides splitCodeHost,
                 LocalStarredDocumentHost provides starredHost,
+                LocalProjectBoardHost provides boardHost,
                 LocalSessionNavigationController provides navController,
                 LocalToolChatResources provides toolChatResources,
                 LocalSessionResourcesFactory provides sessionResourcesFactory,
@@ -174,11 +181,13 @@ internal fun FileAndDiffReaderContent(
     val skinTokens = LocalUiSkinTokens.current
     val splitCodeHost = LocalPadSplitCodeHost.current
     val starredHost = LocalStarredDocumentHost.current
+    val boardHost = LocalProjectBoardHost.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val navController = LocalSessionNavigationController.current
     val tokens = rememberReaderSheetTokens()
 
     var activeRequest by remember(request) { mutableStateOf(request) }
-    var htmlPageBackStack by remember(request) { mutableStateOf<List<ReaderSheetRequest.MessageMarkdownDoc>>(emptyList()) }
+    var htmlPageBackStack by remember(request) { mutableStateOf<List<ReaderSheetRequest>>(emptyList()) }
     val onDockToRightSplit: (() -> Unit)? = splitCodeHost?.let { host ->
         {
             host.openInRightSplit(activeRequest)
@@ -194,6 +203,7 @@ internal fun FileAndDiffReaderContent(
         inheritedSessionResources ?: sessionResourcesFactory?.invoke(activeRequest.sessionId)
     }
     val activeMarkdownRequest = activeRequest as? ReaderSheetRequest.MessageMarkdownDoc
+    val activeBoardRequest = activeRequest as? ReaderSheetRequest.ProjectBoard
     var selectedEvent by remember(activeRequest) { mutableStateOf<String?>(null) }
     var historyOpen by remember(activeRequest) { mutableStateOf(false) }
     var anchor by remember(activeRequest) { mutableStateOf<ReaderVersion?>(null) }
@@ -205,11 +215,33 @@ internal fun FileAndDiffReaderContent(
     var viewMode by remember(activeRequest) {
         mutableStateOf(
             when (activeRequest) {
-                is ReaderSheetRequest.MessageMarkdownDoc -> DocumentViewMode.RENDERED
+                is ReaderSheetRequest.MessageMarkdownDoc,
+                is ReaderSheetRequest.ProjectBoard -> DocumentViewMode.RENDERED
                 is ReaderSheetRequest.ToolChildDiff -> DocumentViewMode.RAW
             },
         )
     }
+    // Project Live Board runtime sync & offline state
+    var boardEtag by remember(activeRequest) { mutableStateOf<String?>(null) }
+    var boardDisplayedRevision by remember(activeRequest) { mutableStateOf("") }
+    var boardMtimeMs by remember(activeRequest) { mutableStateOf(0L) }
+    var boardTitleOverride by remember(activeRequest) { mutableStateOf("") }
+    var boardOfflineSnapshot by remember(activeRequest) { mutableStateOf(false) }
+    var boardMissingOfflineMedia by remember(activeRequest) { mutableStateOf(false) }
+    var boardChecking by remember(activeRequest) { mutableStateOf(false) }
+    var boardLastCheckedMs by remember(activeRequest) { mutableStateOf(0L) }
+    var pendingBoardUpdate by remember(activeRequest) { mutableStateOf<PendingProjectBoardUpdate?>(null) }
+    var boardWebViewRef by remember(activeRequest) { mutableStateOf<WebView?>(null) }
+    var boardPinBusy by remember(activeRequest) { mutableStateOf(false) }
+    val boardListState = boardHost?.controller?.uiState?.collectAsStateWithLifecycle()?.value
+
+    val alreadyLatestToast = stringResource(R.string.project_board_already_latest)
+    val truncatedKeepToast = stringResource(R.string.project_board_truncated_keep_snapshot)
+    val boardRevokedDetail = stringResource(R.string.project_board_revoked_detail)
+    val boardPinnedToastFmt = stringResource(R.string.project_board_pinned_toast)
+    val boardUnpinnedToast = stringResource(R.string.project_board_unpinned_toast)
+    val boardPinFailedFmt = stringResource(R.string.project_board_pin_failed_toast)
+    val boardFeedbackDraftToast = stringResource(R.string.project_board_feedback_draft_ready)
     var wrapLines by remember(activeRequest) { mutableStateOf(true) }
     var justCopied by remember(activeRequest) { mutableStateOf(false) }
 
@@ -236,11 +268,155 @@ internal fun FileAndDiffReaderContent(
         }
     }
 
+    suspend fun syncProjectBoard(req: ReaderSheetRequest.ProjectBoard, manual: Boolean) {
+        if (boardChecking) return
+        val controller = boardHost?.controller
+        val requestScope = controller?.currentScope()
+        boardChecking = true
+        try {
+            val ifNoneMatch = boardEtag?.takeIf { it.isNotBlank() }
+            val res = withContext(Dispatchers.IO) {
+                PocketStore(ctx.applicationContext).use { store ->
+                    fetchProjectBoardDocument(
+                        context = ctx.applicationContext,
+                        store = store,
+                        boardId = req.boardId,
+                        subPath = req.subPath,
+                        fallbackFileName = req.fileName,
+                        ifNoneMatch = ifNoneMatch,
+                    )
+                }
+            }
+            val latestScope = controller?.currentScope()
+            if (requestScope != null && (latestScope == null || latestScope.storageKey != requestScope.storageKey)) {
+                return
+            }
+            boardLastCheckedMs = System.currentTimeMillis()
+            when (res) {
+                ProjectBoardDocumentResult.NotModified -> {
+                    boardOfflineSnapshot = false
+                    if (boardDisplayedRevision.isNotBlank()) {
+                        controller?.markDisplayed(req.boardId, boardDisplayedRevision)
+                    }
+                    if (manual) {
+                        onToast(alreadyLatestToast)
+                    }
+                }
+                is ProjectBoardDocumentResult.Updated -> {
+                    val alreadyShowing = loadState is ReaderLoadState.MarkdownLoaded
+                    if (res.payload.truncated && alreadyShowing) {
+                        boardOfflineSnapshot = false
+                        onToast(truncatedKeepToast)
+                        return
+                    }
+                    if (controller != null && requestScope != null) {
+                        withContext(Dispatchers.IO) {
+                            controller.diskCache.writeIfValid(
+                                scope = requestScope,
+                                boardId = req.boardId,
+                                subPath = req.subPath,
+                                etag = res.etag,
+                                contentRevision = res.contentRevision,
+                                mtimeMs = res.mtimeMs,
+                                payload = res.payload,
+                                rawBodyJson = res.rawBodyJson,
+                            )
+                        }
+                    }
+                    val prepared = withContext(Dispatchers.Default) {
+                        prepareSourceDocument(res.payload.content)
+                    }
+                    boardEtag = res.etag.ifBlank { boardEtag }
+                    boardOfflineSnapshot = false
+                    if (!alreadyShowing || res.contentRevision == boardDisplayedRevision) {
+                        boardDisplayedRevision = res.contentRevision
+                        boardMtimeMs = res.mtimeMs
+                        if (res.boardTitle.isNotBlank()) boardTitleOverride = res.boardTitle
+                        boardMissingOfflineMedia = false
+                        pendingBoardUpdate = null
+                        loadState = ReaderLoadState.MarkdownLoaded(
+                            payload = res.payload,
+                            prepared = prepared,
+                            markdownChunks = emptyList(),
+                            headings = emptyList(),
+                        )
+                        controller?.markDisplayed(req.boardId, res.contentRevision)
+                    } else {
+                        pendingBoardUpdate = PendingProjectBoardUpdate(
+                            etag = res.etag,
+                            contentRevision = res.contentRevision,
+                            mtimeMs = res.mtimeMs,
+                            payload = res.payload,
+                            prepared = prepared,
+                            boardTitle = res.boardTitle,
+                        )
+                    }
+                }
+                is ProjectBoardDocumentResult.Revoked -> {
+                    pendingBoardUpdate = null
+                    boardOfflineSnapshot = false
+                    controller?.handleRevoked(req.boardId)
+                    loadState = ReaderLoadState.Failed(
+                        reason = ReaderUnavailableReason.NOT_FOUND_OR_UNSUPPORTED,
+                        isDiff = false,
+                        detail = res.detail.ifBlank { boardRevokedDetail },
+                        errorCode = res.code,
+                    )
+                }
+                is ProjectBoardDocumentResult.Unavailable -> {
+                    if (loadState is ReaderLoadState.MarkdownLoaded) {
+                        boardOfflineSnapshot = true
+                    } else {
+                        loadState = ReaderLoadState.Failed(
+                            reason = res.reason,
+                            isDiff = false,
+                            detail = res.detail,
+                            errorCode = res.errorCode,
+                        )
+                    }
+                }
+            }
+        } finally {
+            boardChecking = false
+        }
+    }
+
     LaunchedEffect(activeRequest, reloadNonce, selectedEvent) {
+        val req = activeRequest
+        if (req is ReaderSheetRequest.ProjectBoard) {
+            localDiffState = MarkdownLocalDiffState.Idle
+            anchor = null
+            pendingBoardUpdate = null
+            boardMissingOfflineMedia = false
+            val controller = boardHost?.controller
+            val cached = withContext(Dispatchers.IO) {
+                val scope = controller?.currentScope()
+                controller?.diskCache?.read(scope, req.boardId, req.subPath, req.fileName)
+            }
+            if (cached != null) {
+                val prepared = withContext(Dispatchers.Default) {
+                    prepareSourceDocument(cached.payload.content)
+                }
+                boardEtag = cached.etag.ifBlank { null }
+                boardDisplayedRevision = cached.contentRevision
+                boardMtimeMs = cached.mtimeMs
+                boardOfflineSnapshot = true
+                loadState = ReaderLoadState.MarkdownLoaded(
+                    payload = cached.payload,
+                    prepared = prepared,
+                    markdownChunks = emptyList(),
+                    headings = emptyList(),
+                )
+            } else {
+                loadState = ReaderLoadState.Loading
+            }
+            syncProjectBoard(req, manual = false)
+            return@LaunchedEffect
+        }
         loadState = ReaderLoadState.Loading
         localDiffState = MarkdownLocalDiffState.Idle
         if (selectedEvent == null) anchor = null
-        loadState = when (val req = activeRequest) {
+        loadState = when (req) {
             is ReaderSheetRequest.ToolChildDiff -> {
                 when (val res = fetchToolChildDiff(ctx.applicationContext, req, selectedEvent)) {
                     is DiffFetchResult.Success -> {
@@ -303,6 +479,21 @@ internal fun FileAndDiffReaderContent(
                         errorCode = res.errorCode,
                     )
                 }
+            }
+            is ReaderSheetRequest.ProjectBoard -> loadState
+        }
+    }
+
+    // Coalesced foreground RESUMED live sync (ON_RESUME + 30s interval, zero polling while backgrounded)
+    LaunchedEffect(activeBoardRequest, lifecycleOwner) {
+        val req = activeBoardRequest ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (boardLastCheckedMs > 0L && System.currentTimeMillis() - boardLastCheckedMs >= 5_000L) {
+                syncProjectBoard(req, manual = false)
+            }
+            while (true) {
+                delay(30_000L)
+                syncProjectBoard(req, manual = false)
             }
         }
     }
@@ -424,15 +615,24 @@ internal fun FileAndDiffReaderContent(
         when (val s = loadState) {
             is ReaderLoadState.DiffLoaded -> s.payload.displayPath.ifBlank { s.payload.fileName }.ifBlank { activeRequest.fileName }
             is ReaderLoadState.MarkdownLoaded -> s.payload.displayPath.ifBlank { s.payload.fileName }.ifBlank { activeRequest.fileName }
-            else -> (activeRequest as? ReaderSheetRequest.MessageMarkdownDoc)?.fallbackPath?.ifBlank { activeRequest.fileName }
-                ?: activeRequest.fileName
+            else -> when (val req = activeRequest) {
+                is ReaderSheetRequest.MessageMarkdownDoc -> req.fallbackPath.ifBlank { req.fileName }
+                is ReaderSheetRequest.ProjectBoard -> req.displayPath.ifBlank { req.fileName }
+                is ReaderSheetRequest.ToolChildDiff -> req.fileName
+            }
         }
     }
 
-    val headerFileName = remember(rawDisplayPath, activeRequest, loadState) {
-        val candidate = when (val s = loadState) {
-            is ReaderLoadState.MarkdownLoaded -> s.payload.title.ifBlank { extractFileBasename(rawDisplayPath) }
-            else -> extractFileBasename(rawDisplayPath)
+    val headerFileName = remember(rawDisplayPath, activeRequest, loadState, boardTitleOverride) {
+        val candidate = when (val req = activeRequest) {
+            is ReaderSheetRequest.ProjectBoard -> boardTitleOverride
+                .ifBlank { req.boardTitle }
+                .ifBlank { (loadState as? ReaderLoadState.MarkdownLoaded)?.payload?.title.orEmpty() }
+                .ifBlank { extractFileBasename(rawDisplayPath) }
+            else -> when (val s = loadState) {
+                is ReaderLoadState.MarkdownLoaded -> s.payload.title.ifBlank { extractFileBasename(rawDisplayPath) }
+                else -> extractFileBasename(rawDisplayPath)
+            }
         }
         candidate.ifBlank { rawDisplayPath }
     }
@@ -573,8 +773,60 @@ internal fun FileAndDiffReaderContent(
         }
     }
 
+    val currentBoardSummary = remember(activeBoardRequest, boardListState, boardTitleOverride, boardMtimeMs, boardDisplayedRevision) {
+        val req = activeBoardRequest ?: return@remember null
+        boardListState?.boards?.firstOrNull { it.boardId == req.boardId }
+            ?: ProjectBoardSummary(
+                boardId = req.boardId,
+                projectId = req.projectId,
+                title = boardTitleOverride.ifBlank { req.boardTitle },
+                displayPath = req.displayPath,
+                sourceSessionId = req.sourceSessionId,
+                feedbackSessionId = req.feedbackSessionId,
+                pinned = true,
+                available = true,
+                reason = "",
+                truncated = false,
+                mtimeMs = boardMtimeMs,
+                byteLength = 0L,
+                contentRevision = boardDisplayedRevision,
+                bindingGeneration = 1,
+                coverMedia = null,
+                updatedAtMs = boardMtimeMs,
+            )
+    }
+    val matchedBoardForDoc = remember(activeMarkdownRequest, rawDisplayPath, boardListState) {
+        if (activeMarkdownRequest == null) null
+        else boardHost?.controller?.findBoardByDisplayPath(rawDisplayPath)
+    }
+    val canPinAsBoard = boardHost != null && (
+        activeBoardRequest != null ||
+            (activeMarkdownRequest != null && isHtmlDocument && !isReaderDemoSession(activeMarkdownRequest.sessionId))
+        )
+    val isPinnedAsBoard = activeBoardRequest != null || matchedBoardForDoc != null
+    val boardFeedbackTarget = remember(currentBoardSummary, boardHost) {
+        currentBoardSummary?.let { boardHost?.resolveFeedbackTarget?.invoke(it) }
+    }
+    val boardStatusSubtitle = if (activeBoardRequest != null) {
+        val ts = formatBoardShortTimestamp(boardMtimeMs)
+        when {
+            boardChecking && loadState !is ReaderLoadState.MarkdownLoaded ->
+                stringResource(R.string.project_board_checking_update)
+            boardOfflineSnapshot && boardMissingOfflineMedia && ts.isNotEmpty() ->
+                stringResource(R.string.project_board_offline_partial_media, ts)
+            boardOfflineSnapshot && ts.isNotEmpty() ->
+                stringResource(R.string.project_board_offline_snapshot, ts)
+            ts.isNotEmpty() ->
+                stringResource(R.string.project_board_updated_at, ts)
+            else -> null
+        }
+    } else {
+        null
+    }
+
     val canShowBottomDock = !htmlImmersiveNow && (
-        starredHost != null ||
+        activeBoardRequest != null ||
+            starredHost != null ||
             plannerJumpTarget != null ||
             effectiveReviewFeedback != null
         )
@@ -698,14 +950,31 @@ internal fun FileAndDiffReaderContent(
                             payload.revision,
                             payload.isHtml,
                         ) {
-                            if (payload.isHtml && activeMarkdownRequest != null && !isReaderDemoSession(activeRequest.sessionId)) {
-                                DocumentDynamicMediaResolver(
-                                    fetchRef = { relativeTarget ->
-                                        fetchDocumentMediaRef(ctx.applicationContext, activeMarkdownRequest, relativeTarget)
-                                    },
-                                )
-                            } else {
-                                null
+                            when {
+                                payload.isHtml && activeBoardRequest != null -> {
+                                    val bReq = activeBoardRequest
+                                    DocumentDynamicMediaResolver(
+                                        fetchRef = { relativeTarget ->
+                                            PocketStore(ctx.applicationContext).use { store ->
+                                                fetchProjectBoardMediaRef(
+                                                    context = ctx.applicationContext,
+                                                    store = store,
+                                                    boardId = bReq.boardId,
+                                                    relativeTarget = relativeTarget,
+                                                    subPath = bReq.subPath,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                payload.isHtml && activeMarkdownRequest != null && !isReaderDemoSession(activeRequest.sessionId) -> {
+                                    DocumentDynamicMediaResolver(
+                                        fetchRef = { relativeTarget ->
+                                            fetchDocumentMediaRef(ctx.applicationContext, activeMarkdownRequest, relativeTarget)
+                                        },
+                                    )
+                                }
+                                else -> null
                             }
                         }
                         val mediaHost = remember(
@@ -732,9 +1001,12 @@ internal fun FileAndDiffReaderContent(
                             }
                         }
                         if (payload.isHtml) {
+                            val activeSubPath = activeMarkdownRequest?.subPath
+                                ?: activeBoardRequest?.subPath
+                                ?: ""
                             ReaderHtmlViewport(
                                 rawHtml = payload.content,
-                                stableKey = "reader-html:${activeRequest.sessionId}:${payload.fileName}:${activeMarkdownRequest?.subPath.orEmpty()}:${payload.revision}:${payload.review?.content.orEmpty()}",
+                                stableKey = "reader-html:${activeRequest.sessionId}:${payload.fileName}:$activeSubPath:${payload.revision}:${payload.review?.content.orEmpty()}",
                                 truncated = payload.truncated,
                                 displayPath = payload.displayPath.ifBlank { payload.fileName },
                                 viewportMode = htmlViewportMode,
@@ -743,25 +1015,59 @@ internal fun FileAndDiffReaderContent(
                                 onExitFullscreen = { htmlImmersiveFullscreen = false },
                                 embeddedAssets = payload.embeddedAssets,
                                 mediaHost = mediaHost,
-                                onOpenDocumentPage = if (activeMarkdownRequest != null && !isReaderDemoSession(activeRequest.sessionId)) {
-                                    { relativeTarget ->
-                                        val nextSubPath = combineHtmlSubPath(
-                                            currentSubPath = activeMarkdownRequest.subPath,
-                                            relativeTarget = relativeTarget,
-                                        )
-                                        if (nextSubPath != null) {
-                                            val nextReq = activeMarkdownRequest.copy(
-                                                subPath = nextSubPath,
-                                                fileName = extractFileBasename(nextSubPath).ifBlank { relativeTarget },
-                                            )
-                                            if (nextReq != activeMarkdownRequest) {
-                                                htmlPageBackStack = (htmlPageBackStack + activeMarkdownRequest).takeLast(12)
-                                                activeRequest = nextReq
-                                            }
+                                onWebViewChanged = if (activeBoardRequest != null) {
+                                    { wv -> boardWebViewRef = wv }
+                                } else {
+                                    null
+                                },
+                                onMediaAssetMissing = if (activeBoardRequest != null) {
+                                    { _ ->
+                                        if (boardOfflineSnapshot) {
+                                            boardMissingOfflineMedia = true
                                         }
                                     }
                                 } else {
                                     null
+                                },
+                                onOpenDocumentPage = when {
+                                    activeBoardRequest != null -> {
+                                        val bReq = activeBoardRequest
+                                        { relativeTarget: String ->
+                                            val nextSubPath = combineHtmlSubPath(
+                                                currentSubPath = bReq.subPath,
+                                                relativeTarget = relativeTarget,
+                                            )
+                                            if (nextSubPath != null) {
+                                                val nextReq = bReq.copy(
+                                                    subPath = normalizeBoardSubPath(nextSubPath),
+                                                    fileName = extractFileBasename(nextSubPath).ifBlank { relativeTarget },
+                                                )
+                                                if (nextReq != bReq) {
+                                                    htmlPageBackStack = (htmlPageBackStack + bReq).takeLast(12)
+                                                    activeRequest = nextReq
+                                                }
+                                            }
+                                        }
+                                    }
+                                    activeMarkdownRequest != null && !isReaderDemoSession(activeRequest.sessionId) -> {
+                                        { relativeTarget: String ->
+                                            val nextSubPath = combineHtmlSubPath(
+                                                currentSubPath = activeMarkdownRequest.subPath,
+                                                relativeTarget = relativeTarget,
+                                            )
+                                            if (nextSubPath != null) {
+                                                val nextReq = activeMarkdownRequest.copy(
+                                                    subPath = nextSubPath,
+                                                    fileName = extractFileBasename(nextSubPath).ifBlank { relativeTarget },
+                                                )
+                                                if (nextReq != activeMarkdownRequest) {
+                                                    htmlPageBackStack = (htmlPageBackStack + activeMarkdownRequest).takeLast(12)
+                                                    activeRequest = nextReq
+                                                }
+                                            }
+                                        }
+                                    }
+                                    else -> null
                                 },
                                 onOpenExternalLink = { href -> SafeExternalLink.openExternalHttpsLink(ctx, href, onToast) },
                                 onSwitchToRaw = {
@@ -1057,6 +1363,53 @@ internal fun FileAndDiffReaderContent(
                         htmlImmersiveFullscreen = true
                     },
                     deltaBadgeText = deltaBadgeText,
+                    statusSubtitleOverride = boardStatusSubtitle,
+                    onRefreshBoard = activeBoardRequest?.let { bReq ->
+                        {
+                            coroutineScope.launch {
+                                syncProjectBoard(bReq, manual = true)
+                            }
+                        }
+                    },
+                    isRefreshingBoard = boardChecking,
+                    canPinAsBoard = canPinAsBoard,
+                    isPinnedAsBoard = isPinnedAsBoard,
+                    boardPinBusy = boardPinBusy,
+                    onTogglePinAsBoard = if (canPinAsBoard && boardHost != null) {
+                        {
+                            coroutineScope.launch {
+                                boardPinBusy = true
+                                try {
+                                    val unbindTargetId = activeBoardRequest?.boardId ?: matchedBoardForDoc?.boardId
+                                    if (unbindTargetId != null) {
+                                        boardHost.controller.unbindBoard(unbindTargetId)
+                                            .onSuccess {
+                                                onToast(boardUnpinnedToast)
+                                                if (activeBoardRequest != null) {
+                                                    onDismiss?.invoke()
+                                                }
+                                            }
+                                            .onFailure { err ->
+                                                onToast(String.format(boardPinFailedFmt, err.message ?: ""))
+                                            }
+                                    } else if (activeMarkdownRequest != null) {
+                                        boardHost.controller.bindFromDocument(
+                                            request = activeMarkdownRequest,
+                                            title = headerFileName,
+                                        ).onSuccess { bound ->
+                                            onToast(String.format(boardPinnedToastFmt, bound.title))
+                                        }.onFailure { err ->
+                                            onToast(String.format(boardPinFailedFmt, err.message ?: ""))
+                                        }
+                                    }
+                                } finally {
+                                    boardPinBusy = false
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     onDismiss = onDismiss.takeIf { !embeddedInDock },
                     modifier = Modifier.onSizeChanged { sz ->
                         if (sz.height > 0 && sz.height != topBarHeightPx) {
@@ -1089,35 +1442,110 @@ internal fun FileAndDiffReaderContent(
                         }
                     }
                 }
+
+                val pendingUpdate = pendingBoardUpdate
+                if (activeBoardRequest != null && pendingUpdate != null) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        ProjectBoardPendingUpdatePill(
+                            visible = true,
+                            mtimeMs = pendingUpdate.mtimeMs,
+                            onApplyUpdate = {
+                                boardEtag = pendingUpdate.etag.ifBlank { boardEtag }
+                                boardDisplayedRevision = pendingUpdate.contentRevision
+                                boardMtimeMs = pendingUpdate.mtimeMs
+                                if (pendingUpdate.boardTitle.isNotBlank()) {
+                                    boardTitleOverride = pendingUpdate.boardTitle
+                                }
+                                boardOfflineSnapshot = false
+                                boardMissingOfflineMedia = false
+                                loadState = ReaderLoadState.MarkdownLoaded(
+                                    payload = pendingUpdate.payload,
+                                    prepared = pendingUpdate.prepared,
+                                    markdownChunks = emptyList(),
+                                    headings = emptyList(),
+                                )
+                                pendingBoardUpdate = null
+                                boardHost?.controller?.markDisplayed(
+                                    activeBoardRequest.boardId,
+                                    pendingUpdate.contentRevision,
+                                )
+                            },
+                        )
+                    }
+                }
             }
         }
 
         // Layer 3: Auto-tucking floating glass/paper bottom pill
         if (canShowBottomDock) {
-            ReaderFloatingBottomDock(
-                visible = bottomDockVisible,
-                fileName = reviewFileName,
-                activeSectionTitle = activeHeadingTitle,
-                tokens = tokens,
-                starredCount = starredRecords.size,
-                onOpenBookmarks = if (starredHost != null) {
-                    { bookmarksSheetOpen = true }
-                } else {
-                    null
-                },
-                plannerSessionTitle = plannerJumpLabel,
-                onJumpToPlanner = plannerJumpTarget?.let { planner ->
-                    { jumpToSession(planner.sessionId) }
-                },
-                onSubmitFeedback = effectiveReviewFeedback,
-                onComposerExpandedChanged = { expanded ->
-                    reviewComposerExpanded = expanded
-                    if (expanded) bottomDockVisible = true
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
-            )
+            if (activeBoardRequest != null) {
+                ProjectBoardFloatingBottomDock(
+                    visible = bottomDockVisible,
+                    feedbackTarget = boardFeedbackTarget,
+                    onJumpFeedback = if (currentBoardSummary != null && boardFeedbackTarget != null && boardHost != null) {
+                        {
+                            coroutineScope.launch {
+                                val extracted = extractBoardFeedbackContextFromWebView(boardWebViewRef)
+                                val fbCtx = BoardFeedbackContext(
+                                    boardTitle = headerFileName,
+                                    projectId = currentBoardSummary.projectId,
+                                    contentRevision = boardDisplayedRevision.ifBlank { currentBoardSummary.contentRevision },
+                                    anchorTitle = extracted.anchorTitle,
+                                    mediaTitle = extracted.mediaTitle,
+                                    mediaTimeSec = extracted.mediaTimeSec,
+                                )
+                                val opened = boardHost.onOpenFeedbackDraft(
+                                    currentBoardSummary,
+                                    boardFeedbackTarget,
+                                    fbCtx,
+                                )
+                                if (opened) {
+                                    onToast(boardFeedbackDraftToast)
+                                    onDismiss?.invoke()
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    onEnterFullscreen = if (isHtmlRenderedActive) {
+                        { htmlImmersiveFullscreen = true }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp),
+                )
+            } else {
+                ReaderFloatingBottomDock(
+                    visible = bottomDockVisible,
+                    fileName = reviewFileName,
+                    activeSectionTitle = activeHeadingTitle,
+                    tokens = tokens,
+                    starredCount = starredRecords.size,
+                    onOpenBookmarks = if (starredHost != null) {
+                        { bookmarksSheetOpen = true }
+                    } else {
+                        null
+                    },
+                    plannerSessionTitle = plannerJumpLabel,
+                    onJumpToPlanner = plannerJumpTarget?.let { planner ->
+                        { jumpToSession(planner.sessionId) }
+                    },
+                    onSubmitFeedback = effectiveReviewFeedback,
+                    onComposerExpandedChanged = { expanded ->
+                        reviewComposerExpanded = expanded
+                        if (expanded) bottomDockVisible = true
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp),
+                )
+            }
         }
 
         // Layer 4: In-place Starred Documents quick-switch modal sheet

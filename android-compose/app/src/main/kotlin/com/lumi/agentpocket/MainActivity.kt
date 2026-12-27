@@ -454,9 +454,31 @@ class MainActivity : ComponentActivity() {
             )
             val homePositionMemory = rememberHomePositionMemory(homeGatewayScope)
             val starredDocStore = remember(activeHostId) { StarredDocumentStore(applicationContext) }
+            val projectBoardController = remember(activeHostId, vm) {
+                ProjectBoardController(
+                    appContext = applicationContext,
+                    store = vm.store,
+                    scope = lifecycleScope,
+                    fallbackGatewayIdProvider = {
+                        runCatching { PocketHttp.knownGatewayId(vm.store, PocketHttp.activeEndpoint(vm.store)) }.getOrDefault("")
+                    },
+                    offlineDemoProvider = { vm.state.value.offlineDemoMode },
+                )
+            }
             LaunchedEffect(activeHostId, dir.connMeta.online, chrome.offlineDemoMode) {
                 val scope = withContext(Dispatchers.IO) { resolveReaderGatewayScope(vm.store) }
                 starredDocStore.bindScope(scope)
+                projectBoardController.bindCurrentScopeFromCache()
+                if (!chrome.offlineDemoMode && dir.connMeta.online) {
+                    projectBoardController.refreshBoards(force = false)
+                }
+            }
+            LaunchedEffect(projectBoardController, lifecycle) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    if (!vm.state.value.offlineDemoMode && vm.state.value.connMeta.online) {
+                        projectBoardController.refreshBoards(force = false, minIntervalMs = 15_000L)
+                    }
+                }
             }
             var showHomeStarredDocsSheet by remember(activeHostId) { mutableStateOf(false) }
             var homeOpenedReaderRequest by remember(activeHostId) { mutableStateOf<ReaderSheetRequest?>(null) }
@@ -681,6 +703,55 @@ class MainActivity : ComponentActivity() {
                                             ?: vm.state.value.platformSessionsByAgent.values.asSequence().flatten()
                                                 .firstOrNull { it.id == sid }?.displayTitle?.takeIf { it.isNotBlank() }
                                             ?: ""
+                                    },
+                                )
+                            },
+                            LocalProjectBoardHost provides remember(projectBoardController, vm, activeHostId) {
+                                ProjectBoardHost(
+                                    controller = projectBoardController,
+                                    richMediaClient = vm.richMediaClient,
+                                    onOpenBoard = { board ->
+                                        val req = board.toReaderRequest()
+                                        if (vm.state.value.activeSession != null) {
+                                            themeHost.continuity.openedReaderRequest.value = req
+                                        } else {
+                                            homeOpenedReaderRequest = req
+                                        }
+                                    },
+                                    resolveFeedbackTarget = { board ->
+                                        val st = vm.state.value
+                                        val localBindings = ProjectCoordinatorStore.readAll(vm.store)
+                                        resolveProjectBoardFeedbackTarget(
+                                            projectId = board.projectId,
+                                            feedbackSessionId = board.feedbackSessionId,
+                                            sourceSessionId = board.sourceSessionId,
+                                            coordinators = st.projectHub.coordinators,
+                                            sessions = st.sessions,
+                                            localBindings = localBindings,
+                                        )
+                                    },
+                                    onOpenFeedbackDraft = { board, target, fbCtx ->
+                                        val snippet = formatBoardFeedbackDraft(fbCtx)
+                                        val origin = HandoffOrigin(
+                                            hubKey = "board:${board.boardId}",
+                                            initialTab = HubPage.Overview.tabIndex,
+                                            previousSessionId = vm.state.value.activeSession?.id,
+                                        )
+                                        val err = vm.prefillBoardFeedback(
+                                            boardId = board.boardId,
+                                            projectId = board.projectId,
+                                            targetSessionId = target.sessionId,
+                                            snippet = snippet,
+                                            origin = origin,
+                                        )
+                                        if (err != null) {
+                                            vm.showToast(err)
+                                            false
+                                        } else {
+                                            homeOpenedReaderRequest = null
+                                            themeHost.continuity.openedReaderRequest.value = null
+                                            true
+                                        }
                                     },
                                 )
                             },

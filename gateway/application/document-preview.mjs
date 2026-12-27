@@ -589,9 +589,70 @@ export function documentPreview({
     };
   }
 
+  async function readHtmlFileForBoard(
+    { filePath, workspace, allowedRoots, subPath },
+    signal
+  ) {
+    if (!Array.isArray(allowedRoots) || !allowedRoots.length) throw forbidden();
+    let resolved = resolveAllowedDocumentPath(filePath, {
+      workspace,
+      roots: allowedRoots,
+      tempReportDir: undefined,
+    });
+    if (resolved.error === "UNSUPPORTED_TYPE") throw unsupportedType();
+    if (resolved.error || resolved.docKind !== "html") {
+      throw resolved.reason === "OUTSIDE_ROOT" ? outsideRoot() : forbidden();
+    }
+    let normalizedSubPath = "";
+    if (subPath !== undefined && subPath !== "") {
+      const cleanSub = normalizeHtmlRelativePageTarget(subPath);
+      if (!cleanSub) throw new HttpError(400, "INVALID_DOCUMENT_SUBPATH", "子页面路径无效");
+      const isWinFile = /^[a-z]:[\\/]/i.test(resolved.file);
+      const baseDir = isWinFile ? win32.dirname(resolved.file) : posix.dirname(resolved.file);
+      const siblingCandidate = isWinFile ? win32.resolve(baseDir, cleanSub) : posix.resolve(baseDir, cleanSub);
+      const subResolved = resolveAllowedDocumentPath(siblingCandidate, {
+        workspace,
+        roots: allowedRoots,
+        tempReportDir: undefined,
+      });
+      if (subResolved.error === "UNSUPPORTED_TYPE") throw unsupportedType();
+      if (subResolved.error || subResolved.docKind !== "html") {
+        throw subResolved.reason === "OUTSIDE_ROOT" ? outsideRoot() : forbidden();
+      }
+      resolved = subResolved;
+      normalizedSubPath = cleanSub;
+    }
+
+    let entry;
+    let inlineImages = [];
+    try {
+      const verified = await readOrVerifyFile(resolved.file, allowedRoots, MAX_HTML_DOCUMENT_BYTES, signal, {
+        topLevelOnly: false,
+        isHtml: true,
+      });
+      entry = verified.entry;
+      inlineImages = verified.inlineImages ?? [];
+    } catch (error) {
+      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") throw fileMissing();
+      throw error;
+    }
+
+    const embeddedAssets = await readHtmlEmbeddedAssets(resolved.file, entry.content, allowedRoots, signal, {
+      topLevelOnly: false,
+    });
+    return {
+      reviewFile: resolved.file,
+      resolved,
+      normalizedSubPath,
+      entry,
+      inlineImages,
+      embeddedAssets,
+    };
+  }
+
   function close() {
     storage.close?.();
   }
 
-  return { projectMessage, projectRefs, resolveDocumentTarget, readDocument, close };
+  return { projectMessage, projectRefs, resolveDocumentTarget, readDocument, readHtmlFileForBoard, close };
 }

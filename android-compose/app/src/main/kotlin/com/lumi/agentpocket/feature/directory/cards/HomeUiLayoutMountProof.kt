@@ -104,6 +104,7 @@ internal fun buildHomeLogicalSectionKeys(
     globalChanges: List<WorkbenchModels.SharedChangeItem> = emptyList(),
     hasPendingBanner: Boolean = false,
     hasOfflineDemoPill: Boolean = false,
+    hasProjectBoards: Boolean = false,
     hasMoreSessions: Boolean = false,
     isSearching: Boolean = false
 ): List<String> = buildList(
@@ -112,6 +113,7 @@ internal fun buildHomeLogicalSectionKeys(
         (if (hasUpdateBanner) 1 else 0) +
         if (isSearching) 1 else (
             homeSectionOrder.size +
+                (if (hasProjectBoards) 1 else 0) +
                 (if (hasMoreSessions) 1 else 0) +
                 (if (globalChanges.isEmpty()) 0 else 1 + globalChanges.size)
             )
@@ -122,7 +124,12 @@ internal fun buildHomeLogicalSectionKeys(
     if (isSearching) {
         add("search_results")
     } else {
-        homeSectionOrder.forEach { add(it.wireId) }
+        homeSectionOrder.forEach { section ->
+            add(section.wireId)
+            if (section == HomeLayoutSection.SESSIONS && hasProjectBoards) {
+                add("project_boards")
+            }
+        }
         if (hasMoreSessions) add("load_more_sessions")
         if (globalChanges.isNotEmpty()) {
             add("global-change-heading")

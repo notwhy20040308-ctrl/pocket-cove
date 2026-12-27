@@ -43,8 +43,9 @@ import { browserBridge } from "../tools/setup/browser-bridge.mjs";
 import { collaborationPath, delegationOperation, handoffPath } from "../contracts/mobile-routes.mjs";
 import { collaboration } from "./collaboration.mjs";
 import { deviceFileRoutes } from "./device-files.mjs";
+import { boardRoutes } from "../bff/board-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.298";
+const gatewayVersion = "0.1.0-coordination.299";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
@@ -107,8 +108,19 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   });
   const projectDirectoryPage = extensions.find(extension => extension.projectDirectoryPage)?.projectDirectoryPage;
   const catalogue = catalogueRoutes({ gatewayId, coordination, topology: sends.topology, accountReaders, telemetry, heatmap, sessionCommands, projectDirectoryPage });
+  let boards;
   const sessionRoute = sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
-    lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown: shutdown.signal, hidden });
+    lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown: shutdown.signal, hidden,
+    confirmBoard: grant => boards?.confirmBoard(grant) ?? false });
+  boards = boardRoutes({
+    config,
+    gatewayId,
+    dbPath: config.stateDir ? join(config.stateDir, "project-boards.sqlite") : ":memory:",
+    projectContext,
+    getDocuments: () => sessionRoute.documents,
+    getMedia: () => sessionRoute.media,
+    shutdown: shutdown.signal,
+  });
   const acceptTransport = mobileTransport(config, gatewayId);
   const joinProbe = createInFlightCoalescer();
   function platformsFor(runtime, options) {
@@ -224,6 +236,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
         return;
       }
       if (!runtime && config.hostMode !== "agentbus" && await deviceFiles(req, res, url)) return;
+      if (!runtime && config.hostMode !== "agentbus" && await boards.handle(req, res, url)) return;
       if (path === missionsPath && req.method === "GET") {
         res.setHeader("X-Pocket-Gateway-Version", gatewayVersion);
       }
@@ -378,6 +391,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       await pending?.close();
       await delivery.settled();
       links.close();
+      boards.close();
       await catalogs.close();
       await files.stopSweep();
       await sends.close();

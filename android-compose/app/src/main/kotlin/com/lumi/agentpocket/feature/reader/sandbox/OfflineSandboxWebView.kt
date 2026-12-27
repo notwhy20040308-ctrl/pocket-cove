@@ -198,6 +198,7 @@ internal fun OfflineSandboxWebView(
     onExternalLinkClick: ((String) -> Unit)? = null,
     interactiveTouch: Boolean = true,
     mermaidCallbacks: MermaidSandboxCallbacks? = null,
+    onWebViewChanged: ((WebView?) -> Unit)? = null,
     onRenderFailure: () -> Unit,
 ) {
     val currentAllowedAssets by rememberUpdatedState(allowedDocumentAssets)
@@ -208,6 +209,7 @@ internal fun OfflineSandboxWebView(
     val currentOpenDocumentPage by rememberUpdatedState(onOpenDocumentPage)
     val currentExternalClick by rememberUpdatedState(onExternalLinkClick)
     val currentMermaidCallbacks by rememberUpdatedState(mermaidCallbacks)
+    val currentWebViewChanged by rememberUpdatedState(onWebViewChanged)
     val currentRenderFailure by rememberUpdatedState(onRenderFailure)
     val clampedTextZoom = textZoomPercent.coerceIn(70, 160)
     val entryUrl = when (profile) {
@@ -263,6 +265,7 @@ internal fun OfflineSandboxWebView(
                         onRenderFailure = { currentRenderFailure() },
                     )
                     loadUrl(entryUrl)
+                    currentWebViewChanged?.invoke(this)
                 }
             },
             update = { webView ->
@@ -272,6 +275,7 @@ internal fun OfflineSandboxWebView(
                 }
             },
             onRelease = { webView ->
+                currentWebViewChanged?.invoke(null)
                 runCatching {
                     if (profile == SandboxProfile.MERMAID_DIAGRAM) {
                         webView.removeJavascriptInterface("PocketMermaidBridge")

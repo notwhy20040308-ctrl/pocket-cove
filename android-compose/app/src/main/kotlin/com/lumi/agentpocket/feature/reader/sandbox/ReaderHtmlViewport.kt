@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import android.webkit.WebResourceResponse
+import android.webkit.WebView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -121,10 +122,13 @@ internal fun ReaderHtmlViewport(
     embeddedAssets: Map<String, HtmlEmbeddedAsset> = emptyMap(),
     mediaHost: MarkdownRichMediaHost? = null,
     onOpenDocumentPage: ((String) -> Unit)? = null,
+    onWebViewChanged: ((WebView?) -> Unit)? = null,
+    onMediaAssetMissing: ((String) -> Unit)? = null,
     onRetry: () -> Unit = {},
 ) {
     val currentEmbeddedAssets by rememberUpdatedState(embeddedAssets)
     val currentMediaHost by rememberUpdatedState(mediaHost)
+    val currentOnMediaAssetMissing by rememberUpdatedState(onMediaAssetMissing)
     val coroutineScope = rememberCoroutineScope()
     val mainDocumentUrl = remember(displayPath) { buildHtmlReportMainUrl(displayPath) }
     val assetLoadPermits = remember(stableKey, mainDocumentUrl) { Semaphore(3) }
@@ -294,8 +298,7 @@ internal fun ReaderHtmlViewport(
                                                 }
                                             }
                                         var outcome = fetchMediaFile(ref)
-                                        if (staticRef == null &&
-                                            dynamicResolver != null &&
+                                        if (dynamicResolver != null &&
                                             (outcome is RichMediaOutcome.GoneOrNotFound || outcome is RichMediaOutcome.Expired)
                                         ) {
                                             val refreshed = dynamicResolver.invoke(relativeTarget, true)
@@ -304,7 +307,11 @@ internal fun ReaderHtmlViewport(
                                                 outcome = fetchMediaFile(refreshed)
                                             }
                                         }
-                                        (outcome as? RichMediaOutcome.Success)?.file
+                                        val resolvedFile = (outcome as? RichMediaOutcome.Success)?.file
+                                        if (resolvedFile == null) {
+                                            currentOnMediaAssetMissing?.invoke(relativeTarget)
+                                        }
+                                        resolvedFile
                                     }
                                 }.getOrNull()
                                 if (file == null || !file.isFile || file.length() <= 0L) {
@@ -345,22 +352,26 @@ internal fun ReaderHtmlViewport(
                                 )
                             )
                         }
-                        if (staticRef != null) {
+                        if (staticRef != null && (!staticRef.isExpired(System.currentTimeMillis()) || host.resolveDynamicTarget == null)) {
                             openLightbox(staticRef)
                         } else {
                             val resolver = host.resolveDynamicTarget ?: return@OfflineSandboxWebView
+                            val forceRefresh = staticRef != null
                             coroutineScope.launch {
                                 val resolved = withContext(Dispatchers.IO) {
-                                    runCatching { resolver.invoke(relativeTarget, false) }.getOrNull()
+                                    runCatching { resolver.invoke(relativeTarget, forceRefresh) }.getOrNull()
                                 }
                                 if (resolved != null) {
                                     openLightbox(resolved)
+                                } else if (staticRef != null) {
+                                    openLightbox(staticRef)
                                 }
                             }
                         }
                     },
                     onOpenDocumentPage = onOpenDocumentPage,
                     onExternalLinkClick = onOpenExternalLink,
+                    onWebViewChanged = onWebViewChanged,
                     onRenderFailure = {
                         viewportState = reduceHtmlSandboxViewportState(
                             current = viewportState,
