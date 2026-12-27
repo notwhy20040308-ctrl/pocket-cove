@@ -32,6 +32,11 @@ final class PocketHttpExchange {
         T run(PocketHttp.Endpoint ep) throws Exception;
     }
 
+    @FunctionalInterface
+    interface FallbackEndpointsSupplier {
+        List<PocketHttp.Endpoint> get(List<PocketHttp.Endpoint> tried) throws Exception;
+    }
+
     private PocketHttpExchange() {}
 
     static <T> T beforeRequest(String method, PocketHttp.RequestStage stage, Callable<T> prepare) throws Exception {
@@ -56,12 +61,42 @@ final class PocketHttpExchange {
             return isAuthenticationStatus(api.status) || "TRANSPORT_IDENTITY_MISMATCH".equals(api.code);
         }
         Throwable cause = error.getCause();
-        return cause instanceof PocketHttp.CleartextNotPermittedException || cause instanceof SSLException ||
-                cause instanceof GeneralSecurityException || cause instanceof SecurityException ||
+        return cause instanceof PocketHttp.CleartextNotPermittedException
+                || cause instanceof PocketHttp.GatewayIdentityMismatchException
+                || cause instanceof SSLException
+                || cause instanceof GeneralSecurityException || cause instanceof SecurityException ||
                 (cause instanceof HttpRetryException && isAuthenticationStatus(((HttpRetryException) cause).responseCode())) ||
                 (stage == PocketHttp.RequestStage.AUTHENTICATE && !(cause instanceof ConnectException ||
                     cause instanceof SocketTimeoutException || cause instanceof UnknownHostException ||
                     cause instanceof NoRouteToHostException));
+    }
+
+    static boolean isHardSecurityOrAuthError(Throwable error) {
+        if (error == null) return false;
+        if (error instanceof PocketHttp.ApiError) {
+            PocketHttp.ApiError api = (PocketHttp.ApiError) error;
+            return isAuthenticationStatus(api.status) || "TRANSPORT_IDENTITY_MISMATCH".equals(api.code);
+        }
+        Throwable cur = error;
+        int depth = 0;
+        while (cur != null && depth++ < 16) {
+            if (cur instanceof ExplicitBindRefusedException) return false;
+            if (cur instanceof PocketHttp.CleartextNotPermittedException
+                    || cur instanceof PocketHttp.GatewayIdentityMismatchException
+                    || cur instanceof SSLException
+                    || cur instanceof GeneralSecurityException) {
+                return true;
+            }
+            if (cur instanceof SecurityException) {
+                return !LanAdmissionController.isAttributableBindRefusal(cur);
+            }
+            if (cur instanceof HttpRetryException && isAuthenticationStatus(((HttpRetryException) cur).responseCode())) {
+                return true;
+            }
+            if (cur.getCause() == cur) break;
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private static boolean isAuthenticationStatus(int status) {
@@ -343,26 +378,40 @@ final class PocketHttpExchange {
             Context context, PocketStore store, String path, boolean observeNetworkRtt,
             EndpointCall<T> call, Predicate<T> isNotModified
     ) throws Exception {
+        long startPairingVer = PocketHttpRouting.pairingVersion(store);
+        String startExpectedId = PocketHttpRouting.expectedGatewayId(store);
         ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.orderedCandidatesForRequest(context, store);
         return getAcrossRoutes(store, eps, path, observeNetworkRtt, call, isNotModified, ep -> {
-            PocketHttpRouting.rememberSuccessfulRoute(store, eps.get(0), ep);
+            PocketHttpRouting.rememberSuccessfulRoute(store, eps.isEmpty() ? ep : eps.get(0), ep);
             if (!PocketHttpRouting.isDirectLan(ep, store)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
-        });
+        }, tried -> PocketHttpRouting.awaitFallbackPrivateLanCandidates(
+                context, store, tried, startPairingVer, startExpectedId));
     }
 
     static <T> T getAcrossRoutes(List<PocketHttp.Endpoint> eps, String path, boolean observeNetworkRtt,
                                   EndpointCall<T> call, Predicate<T> isNotModified,
                                   Consumer<PocketHttp.Endpoint> onSuccess) throws Exception {
-        return getAcrossRoutes(null, eps, path, observeNetworkRtt, call, isNotModified, onSuccess);
+        return getAcrossRoutes(null, eps, path, observeNetworkRtt, call, isNotModified, onSuccess, null);
     }
 
     static <T> T getAcrossRoutes(PocketStore store, List<PocketHttp.Endpoint> eps, String path, boolean observeNetworkRtt,
                                   EndpointCall<T> call, Predicate<T> isNotModified,
                                   Consumer<PocketHttp.Endpoint> onSuccess) throws Exception {
+        return getAcrossRoutes(store, eps, path, observeNetworkRtt, call, isNotModified, onSuccess, null);
+    }
+
+    static <T> T getAcrossRoutes(PocketStore store, List<PocketHttp.Endpoint> eps, String path, boolean observeNetworkRtt,
+                                  EndpointCall<T> call, Predicate<T> isNotModified,
+                                  Consumer<PocketHttp.Endpoint> onSuccess,
+                                  FallbackEndpointsSupplier fallbackProvider) throws Exception {
         if (eps.isEmpty()) throw new Exception("尚未配置电脑网关地址，请点击右上角「连接」填写");
+        ArrayList<PocketHttp.Endpoint> queue = new ArrayList<>(eps);
+        boolean fallbackEvaluated = false;
         Exception lastErr = null;
         ArrayList<String> routeTrace = new ArrayList<>();
-        for (PocketHttp.Endpoint ep : eps) {
+        ArrayList<Exception> routeFailures = new ArrayList<>();
+        for (int i = 0; i < queue.size(); i++) {
+            PocketHttp.Endpoint ep = queue.get(i);
             for (int attempt = 0; attempt < 2; attempt++) {
                 long t0 = System.currentTimeMillis();
                 try {
@@ -378,10 +427,12 @@ final class PocketHttpExchange {
                     PocketHttpRouting.markRouteHealthy(store, ep);
                     PocketHttp.lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
                     apiErr.earlierRouteFailed = lastErr != null;
-                    PocketHttpJsonAndCrypto.applyRouteSummary(apiErr, routeTrace);
-                    if (apiErr.status < 500 && !"RELAY_ROUTE".equals(apiErr.code)) throw apiErr;
+                    if (apiErr.status < 500 && !"RELAY_ROUTE".equals(apiErr.code)) {
+                        throw withRouteHistory(apiErr, routeTrace, routeFailures);
+                    }
                     routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, apiErr));
                     lastErr = apiErr;
+                    routeFailures.add(apiErr);
                     break;
                 } catch (Exception netErr) {
                     if (isInterrupted(netErr)) throw netErr;
@@ -393,6 +444,10 @@ final class PocketHttpExchange {
                         } else if (!PocketHttpJsonAndCrypto.isLanReadTimeout(ep, netErr)) {
                             LanAdmissionController.recordRuntimeConnectFailure(ep.lanBinding);
                         }
+                    }
+                    if (wasPreRequestRejected(netErr) || isHardSecurityOrAuthError(netErr)) {
+                        routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, netErr));
+                        throw withRouteHistory(netErr, routeTrace, routeFailures);
                     }
                     boolean lanReadTimeout = PocketHttpJsonAndCrypto.isLanReadTimeout(ep, netErr);
                     // A stale pooled socket can fail immediately. A full timeout has already
@@ -414,19 +469,35 @@ final class PocketHttpExchange {
                         }
                         continue;
                     }
-                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, eps.size());
+                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, queue.size());
                     routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, netErr));
                     AppLogManager.INSTANCE.log(
                             "net_route",
                             "get_fail ep=" + ep.channel + " path=" + path + " err=" + netErr.getClass().getSimpleName() + ": " + netErr.getMessage()
                     );
+                    if (lanReadTimeout) {
+                        throw withRouteHistory(netErr, routeTrace, routeFailures);
+                    }
                     lastErr = netErr;
+                    routeFailures.add(netErr);
                     break;
                 }
             }
+            if (i == queue.size() - 1 && !fallbackEvaluated && fallbackProvider != null) {
+                fallbackEvaluated = true;
+                List<PocketHttp.Endpoint> extra;
+                try {
+                    extra = fallbackProvider.get(queue);
+                } catch (Exception fallbackErr) {
+                    if (isInterrupted(fallbackErr)) throw fallbackErr;
+                    throw withRouteHistory(fallbackErr, routeTrace, routeFailures);
+                }
+                if (extra != null && !extra.isEmpty()) {
+                    queue.addAll(extra);
+                }
+            }
         }
-        PocketHttpJsonAndCrypto.applyRouteSummary(lastErr, routeTrace);
-        throw lastErr != null ? lastErr : new IOException("无法连接电脑网关");
+        throw lastErr != null ? withRouteHistory(lastErr, routeTrace, routeFailures) : new IOException("无法连接电脑网关");
     }
 
     private static PocketHttp.ConditionalResult requestOnceWithEtag(
@@ -516,6 +587,8 @@ final class PocketHttpExchange {
     static JSONObject requestInternal(Context context, PocketStore store, String method, String path, JSONObject body,
                                       String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts,
                                       BooleanSupplier canWrite) throws Exception {
+        long startPairingVer = PocketHttpRouting.pairingVersion(store);
+        String startExpectedId = PocketHttpRouting.expectedGatewayId(store);
         ArrayList<PocketHttp.Endpoint> eps = beforeRequest(method, PocketHttp.RequestStage.PROBE,
                 () -> PocketHttpRouting.orderedCandidatesForRequest(context, store));
         byte[] bytes = encodeBody(method, body);
@@ -523,31 +596,43 @@ final class PocketHttpExchange {
             long t0 = System.currentTimeMillis();
             JSONObject res = requestOnce(context, store, ep, path, method, body, ifNoneMatch, attempts, bytes, canWrite);
             PocketHttpRouting.recordObservedRtt(path, System.currentTimeMillis() - t0, res == null);
-            PocketHttpRouting.rememberSuccessfulRoute(store, eps.get(0), ep);
+            PocketHttpRouting.rememberSuccessfulRoute(store, eps.isEmpty() ? ep : eps.get(0), ep);
             if (!PocketHttpRouting.isDirectLan(ep, store)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
             return res;
         }, (ep, error) -> attachReceipt(body, error, receiptPath ->
-                requestOnce(context, store, ep, receiptPath, "GET", null)));
+                requestOnce(context, store, ep, receiptPath, "GET", null)),
+                tried -> PocketHttpRouting.awaitFallbackPrivateLanCandidates(
+                        context, store, tried, startPairingVer, startExpectedId));
     }
 
     static JSONObject requestRoutes(List<PocketHttp.Endpoint> endpoints, String method, BooleanSupplier canWrite,
                                     EndpointCall<JSONObject> exchange, BiConsumer<PocketHttp.Endpoint, PocketHttp.ApiError> receiptLookup)
             throws Exception {
-        return requestRoutes(null, endpoints, method, canWrite, exchange, receiptLookup);
+        return requestRoutes(null, endpoints, method, canWrite, exchange, receiptLookup, null);
     }
 
     static JSONObject requestRoutes(PocketStore store, List<PocketHttp.Endpoint> endpoints, String method, BooleanSupplier canWrite,
                                     EndpointCall<JSONObject> exchange, BiConsumer<PocketHttp.Endpoint, PocketHttp.ApiError> receiptLookup)
+            throws Exception {
+        return requestRoutes(store, endpoints, method, canWrite, exchange, receiptLookup, null);
+    }
+
+    static JSONObject requestRoutes(PocketStore store, List<PocketHttp.Endpoint> endpoints, String method, BooleanSupplier canWrite,
+                                    EndpointCall<JSONObject> exchange, BiConsumer<PocketHttp.Endpoint, PocketHttp.ApiError> receiptLookup,
+                                    FallbackEndpointsSupplier fallbackProvider)
             throws Exception {
         boolean read = "GET".equals(method);
         if (endpoints.isEmpty()) {
             IOException missing = new IOException("尚未配置电脑网关地址，请点击右上角「连接」填写");
             throw read ? missing : new PocketHttp.RequestNotForwarded(PocketHttp.RequestStage.NO_ENDPOINT, missing);
         }
+        ArrayList<PocketHttp.Endpoint> queue = new ArrayList<>(endpoints);
+        boolean fallbackEvaluated = false;
         Exception lastErr = null;
         ArrayList<String> routeTrace = new ArrayList<>();
         ArrayList<Exception> routeFailures = new ArrayList<>();
-        for (PocketHttp.Endpoint ep : endpoints) {
+        for (int i = 0; i < queue.size(); i++) {
+            PocketHttp.Endpoint ep = queue.get(i);
             long t0 = System.currentTimeMillis();
             try {
                 if (!read) requireWritable(canWrite);
@@ -570,7 +655,10 @@ final class PocketHttpExchange {
                 if (!(error instanceof PocketHttp.WriteNotAuthorized)) {
                     routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, detail));
                 }
-                if (error instanceof PocketHttp.WriteNotAuthorized || wasPreRequestRejected(error)) {
+                boolean hardStopBeforeUncertainty = error instanceof PocketHttp.WriteNotAuthorized
+                        || wasPreRequestRejected(error)
+                        || ((read || PocketHttp.wasNotForwarded(error)) && isHardSecurityOrAuthError(error));
+                if (hardStopBeforeUncertainty) {
                     throw withRouteHistory(error, routeTrace, routeFailures);
                 }
                 if (error instanceof PocketHttp.ApiError) {
@@ -579,8 +667,9 @@ final class PocketHttpExchange {
                     PocketHttp.lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
                     // Only reads may reach another route without proof about all earlier attempts.
                     if (read && lastErr != null) api.earlierRouteFailed = true;
-                    boolean safeFallback = read ? api.status >= 500 || "RELAY_ROUTE".equals(api.code)
-                            : PocketHttp.wasNotForwarded(api) && (api.beforeRequest != null || api.status >= 500);
+                    // Strictly exclude all 4xx (including 429 during /m/v1 probe) from failover on both reads and writes.
+                    boolean safeFallback = read ? (api.status >= 500 || "RELAY_ROUTE".equals(api.code))
+                            : (PocketHttp.wasNotForwarded(api) && (api.status >= 500 || "RELAY_ROUTE".equals(api.code)));
                     if (!safeFallback) {
                         if (!read && api.status >= 500 && !PocketHttp.wasNotForwarded(api)) receiptLookup.accept(ep, api);
                         throw withRouteHistory(api, routeTrace, routeFailures);
@@ -594,11 +683,24 @@ final class PocketHttpExchange {
                         throw withRouteHistory(uncertain, routeTrace, routeFailures);
                     }
                     boolean lanReadTimeout = read && PocketHttpJsonAndCrypto.isLanReadTimeout(ep, error);
-                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, endpoints.size());
+                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, queue.size());
                     if (lanReadTimeout) throw withRouteHistory(error, routeTrace, routeFailures);
                 }
                 lastErr = error;
                 routeFailures.add(error);
+            }
+            if (i == queue.size() - 1 && !fallbackEvaluated && fallbackProvider != null) {
+                fallbackEvaluated = true;
+                List<PocketHttp.Endpoint> extra;
+                try {
+                    extra = beforeRequest(method, PocketHttp.RequestStage.PROBE, () -> fallbackProvider.get(queue));
+                } catch (Exception fallbackErr) {
+                    if (isInterrupted(fallbackErr)) throw fallbackErr;
+                    throw withRouteHistory(fallbackErr, routeTrace, routeFailures);
+                }
+                if (extra != null && !extra.isEmpty()) {
+                    queue.addAll(extra);
+                }
             }
         }
         throw withRouteHistory(lastErr, routeTrace, routeFailures);

@@ -417,7 +417,8 @@ public final class PocketStore extends SQLiteOpenHelper implements RouteKvStore 
         getWritableDatabase().insertWithOnConflict("cache", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
-    synchronized void putAll(Map<String, String> entries) {
+    @Override
+    public synchronized void putAll(Map<String, String> entries) {
         if (entries == null || entries.isEmpty()) return;
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();

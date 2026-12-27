@@ -727,4 +727,407 @@ class AutoRouteVpnWifiAdmissionTest {
             assertFalse("Expected non-private URL: $nonPriv", PocketHttpRouting.isPrivateLanUrl(nonPriv))
         }
     }
+
+    @Test
+    fun b0_6_legacyTailscaleInLanBaseMigratesCleanlyAndFallbackAdmitsHomeLanAfterRemoteFailure() {
+        val homeGwId = "77777777-7777-4777-8777-777777777777"
+        val defaultLan = "http://192.168.50.6:8899"
+        val defaultPub = "https://home.example.test:18899/p-test"
+        val legacyTs = "https://desktop-test.tail1234.ts.net"
+
+        // 1. Default host with legacy Tailscale saved in lan_base + manual "lan" mode migrates seamlessly.
+        val legacyHome = InMemoryRouteStore(
+            "default",
+            mapOf(
+                "net_mode" to "lan",
+                "lan_base" to legacyTs,
+                "tailscale_base" to "",
+                "public_base" to defaultPub,
+                "app_key" to "secret-home-key-12345",
+                "last_good_base" to legacyTs,
+                "last_good_channel" to "lan",
+                "gateway_id|lan|$legacyTs" to homeGwId,
+            ),
+        )
+        assertTrue(PocketHttpRouting.migrateLegacyTailscaleInLanBase(legacyHome, defaultLan, defaultPub))
+        assertEquals(legacyTs, legacyHome.get("tailscale_base", ""))
+        assertEquals(defaultLan, legacyHome.get("lan_base", ""))
+        assertEquals("auto", legacyHome.get("net_mode", ""))
+        assertEquals(homeGwId, legacyHome.get("host_gateway_id", ""))
+        assertEquals("", legacyHome.get("last_good_base", ""))
+        assertEquals("1", legacyHome.get("legacy_ts_lan_migrated_v1", ""))
+        assertEquals(1L, PocketHttpRouting.pairingVersion(legacyHome))
+        // Second call MUST be a pure idempotent no-op.
+        assertFalse(PocketHttpRouting.migrateLegacyTailscaleInLanBase(legacyHome, defaultLan, defaultPub))
+        assertEquals(1L, PocketHttpRouting.pairingVersion(legacyHome))
+
+        // 1b. Distinct existing tailscale_base is NEVER silently clobbered.
+        val distinctBoth = InMemoryRouteStore(
+            "default",
+            mapOf(
+                "net_mode" to "auto",
+                "lan_base" to "https://a.tail1234.ts.net",
+                "tailscale_base" to "https://b.tail1234.ts.net",
+            ),
+        )
+        assertFalse(PocketHttpRouting.migrateLegacyTailscaleInLanBase(distinctBoth, defaultLan, defaultPub))
+        assertEquals("https://a.tail1234.ts.net", distinctBoth.get("lan_base", ""))
+        assertEquals("https://b.tail1234.ts.net", distinctBoth.get("tailscale_base", ""))
+
+        // 2. Non-default host (e.g. workstation) migrates Tailscale to tailscale_base and NEVER injects home LAN IP.
+        val workstation = InMemoryRouteStore(
+            "workstation-uuid-1",
+            mapOf(
+                "net_mode" to "lan",
+                "lan_base" to "https://workstation.tail1234.ts.net",
+                "tailscale_base" to "",
+            ),
+        )
+        assertTrue(PocketHttpRouting.migrateLegacyTailscaleInLanBase(workstation, "", ""))
+        assertEquals("https://workstation.tail1234.ts.net", workstation.get("tailscale_base", ""))
+        assertEquals("", workstation.get("lan_base", ""))
+        assertEquals("lan", workstation.get("net_mode", ""))
+
+        // 3. ConnectionSettingsDraft preserves, validates, and clears tailscaleBase independently of lanBase.
+        val baseDraft = ConnectionSettingsDraft(
+            mode = "auto",
+            publicBase = defaultPub,
+            lanBase = defaultLan,
+            relayBase = "",
+            invite = "",
+            appKey = "secret-home-key-12345",
+            tailscaleBase = legacyTs,
+        )
+        assertEquals("https://pc2.tail1234.ts.net", baseDraft.copy(tailscaleBase = " https://pc2.tail1234.ts.net/ ").accepted(baseDraft).tailscaleBase)
+        assertEquals("", baseDraft.copy(tailscaleBase = "   ").accepted(baseDraft).tailscaleBase)
+        assertEquals(legacyTs, baseDraft.copy(tailscaleBase = "http://not-private.example.com").accepted(baseDraft).tailscaleBase)
+        assertTrue(
+            ConnectionSettingsDraft("auto", "", "", "", "", "", legacyTs).hasEndpoint
+        )
+
+        // 4. Auto mode fallback: after all non-private remotes fail at home, coalesces onto admitted private LAN.
+        LocalGatewayFixture(gatewayId = homeGwId).use { homeGw ->
+            LocalWifiTracker.setTestSnapshotForTests(wifiSnapshot(gen = 80L, vpnActive = true))
+            LanAdmissionController.configureForTests(
+                testOpener = redirectingOpener(portForUrl = { _, _, _ -> homeGw.port }),
+                requireRealNetwork = false,
+            )
+            val startVer = PocketHttpRouting.pairingVersion(legacyHome)
+            val startGw = PocketHttpRouting.expectedGatewayId(legacyHome)
+            // Initial remote-first list returns [tailscale, public] without waiting for LAN.
+            val initial = PocketHttpRouting.orderedCandidatesForRequest(null, legacyHome)
+            assertEquals(listOf(legacyTs, defaultPub), initial.map { it.baseUrl })
+            // If first round already included a private LAN or was empty, fallback MUST return empty.
+            assertTrue(PocketHttpRouting.awaitFallbackPrivateLanCandidates(null, legacyHome, emptyList(), startVer, startGw).isEmpty())
+            assertTrue(
+                PocketHttpRouting.awaitFallbackPrivateLanCandidates(
+                    null,
+                    legacyHome,
+                    listOf(PocketHttp.Endpoint(defaultLan, "lan")),
+                    startVer,
+                    startGw,
+                ).isEmpty(),
+            )
+            // If pairingVersion changed mid-request, fallback MUST abandon cleanly.
+            assertTrue(
+                PocketHttpRouting.awaitFallbackPrivateLanCandidates(null, legacyHome, initial, startVer + 99L, startGw).isEmpty(),
+            )
+            // After all remote routes fail, fallback awaits/coalesces single-flight LAN admission and returns bound home LAN!
+            val fallback = PocketHttpRouting.awaitFallbackPrivateLanCandidates(null, legacyHome, initial, startVer, startGw)
+            assertEquals(1, fallback.size)
+            assertEquals(defaultLan, fallback[0].baseUrl)
+            assertNotNull(fallback[0].lanBinding)
+            assertTrue(fallback[0].isLanBypassedOverVpn())
+            assertEquals(defaultLan, legacyHome.get("last_good_base", ""))
+            assertEquals("lan", legacyHome.get("last_good_channel", ""))
+        }
+
+        // 5. Company Wi-Fi sticky negative: fallback returns empty in 0ms without re-probing.
+        LanAdmissionController.resetAllForTests()
+        LocalWifiTracker.setTestSnapshotForTests(wifiSnapshot(gen = 81L, wifiHandle = 8101L, vpnActive = true))
+        val probes = AtomicInteger(0)
+        LanAdmissionController.configureForTests(
+            testOpener = object : BoundConnectionOpener {
+                override fun open(
+                    url: String, mode: LanBindingMode, network: Network?, networkHandle: Long, connectTimeoutMs: Int, readTimeoutMs: Int
+                ): HttpURLConnection {
+                    probes.incrementAndGet()
+                    throw java.net.ConnectException("Unreachable on company Wi-Fi")
+                }
+            },
+            requireRealNetwork = false,
+        )
+        val remoteOnly = listOf(PocketHttp.Endpoint(legacyTs, "lan"), PocketHttp.Endpoint(defaultPub, "direct_mtls"))
+        val curVer = PocketHttpRouting.pairingVersion(legacyHome)
+        val curGw = PocketHttpRouting.expectedGatewayId(legacyHome)
+        val firstFail = PocketHttpRouting.awaitFallbackPrivateLanCandidates(null, legacyHome, remoteOnly, curVer, curGw)
+        assertTrue(firstFail.isEmpty())
+        val probesAfterFirst = probes.get()
+        assertTrue(probesAfterFirst >= 1)
+        val secondFail = PocketHttpRouting.awaitFallbackPrivateLanCandidates(null, legacyHome, remoteOnly, curVer, curGw)
+        assertTrue(secondFail.isEmpty())
+        assertEquals("Sticky negative cache must prevent repeat probes on fallback", probesAfterFirst, probes.get())
+
+        // 6. Non-default host missing lan_base/public_base keys MUST NOT inherit default host's BuildConfigLocal URLs.
+        val sparseWorkstation = InMemoryRouteStore("workstation-uuid-sparse", mapOf("net_mode" to "auto"))
+        assertTrue(PocketHttpRouting.candidateEndpoints(sparseWorkstation).isEmpty())
+    }
+
+    @Test
+    fun b0_7_exchangeHardStopsSecurityAnd4xxAndPreservesReadFailureChainAcrossLanFallback() {
+        val remote = PocketHttp.Endpoint("https://remote.example.test", "direct_mtls")
+        val homeLan = PocketHttp.Endpoint("http://192.168.50.6:8899", "lan")
+
+        // 1. Raw GET SSLException and generic SecurityException hard-stop inside getAcrossRoutes & requestRoutes (NEVER fall back to LAN!).
+        for (hardErr in listOf(
+            javax.net.ssl.SSLHandshakeException("TLS mismatch"),
+            SecurityException("Generic security failure"),
+        )) {
+            val fallbackCalled = AtomicInteger(0)
+            assertThrows(hardErr.javaClass) {
+                PocketHttpExchange.getAcrossRoutes(
+                    null,
+                    listOf(remote),
+                    "/api/agents/sessions",
+                    false,
+                    PocketHttpExchange.EndpointCall { throw hardErr },
+                    java.util.function.Predicate { false },
+                    java.util.function.Consumer {},
+                    PocketHttpExchange.FallbackEndpointsSupplier {
+                        fallbackCalled.incrementAndGet()
+                        listOf(homeLan)
+                    },
+                )
+            }
+            assertEquals("getAcrossRoutes must NOT invoke LAN fallback on ${hardErr.javaClass.simpleName}", 0, fallbackCalled.get())
+
+            assertThrows(hardErr.javaClass) {
+                PocketHttpExchange.requestRoutes(
+                    null,
+                    listOf(remote),
+                    "GET",
+                    BooleanSupplier { true },
+                    PocketHttpExchange.EndpointCall { throw hardErr },
+                    BiConsumer { _, _ -> fail("No receipt lookup on GET") },
+                    PocketHttpExchange.FallbackEndpointsSupplier {
+                        fallbackCalled.incrementAndGet()
+                        listOf(homeLan)
+                    },
+                )
+            }
+            assertEquals("requestRoutes(GET) must NOT invoke LAN fallback on ${hardErr.javaClass.simpleName}", 0, fallbackCalled.get())
+        }
+
+        // 2. Write /m/v1 probe HTTP 429 (with beforeRequest=PROBE) MUST hard-stop and NEVER fail over to second route or LAN fallback!
+        val probe429 = PocketHttp.ApiError(
+            429,
+            JSONObject().put("code", "RATE_LIMITED").put("message", "Too many probes"),
+            false,
+            "direct_mtls",
+        ).during(PocketHttp.RequestStage.PROBE)
+        val writeFallbackCalled = AtomicInteger(0)
+        val visitedWrite = mutableListOf<String>()
+        val err429 = assertThrows(PocketHttp.ApiError::class.java) {
+            PocketHttpExchange.requestRoutes(
+                null,
+                listOf(remote, PocketHttp.Endpoint("https://second.example.test", "lan")),
+                "POST",
+                BooleanSupplier { true },
+                PocketHttpExchange.EndpointCall { ep ->
+                    visitedWrite.add(ep.baseUrl)
+                    throw probe429
+                },
+                BiConsumer { _, _ -> fail("No receipt lookup for 429 probe") },
+                PocketHttpExchange.FallbackEndpointsSupplier {
+                    writeFallbackCalled.incrementAndGet()
+                    listOf(homeLan)
+                },
+            )
+        }
+        assertEquals(429, err429.status)
+        assertEquals(listOf(remote.baseUrl), visitedWrite)
+        assertEquals(0, writeFallbackCalled.get())
+
+        // 3. Remote DNS/timeout -> fallback LAN returns HTTP 404 MUST preserve earlierRouteFailed=true and suppressed=[remoteErr]!
+        val remoteTimeout = java.net.SocketTimeoutException("Remote timed out")
+        val lan404 = PocketHttp.ApiError(404, JSONObject().put("code", "OPERATION_NOT_FOUND"))
+        val read404 = assertThrows(PocketHttp.ApiError::class.java) {
+            PocketHttpExchange.requestRoutes(
+                null,
+                listOf(remote),
+                "GET",
+                BooleanSupplier { true },
+                PocketHttpExchange.EndpointCall { ep ->
+                    if (ep === remote) throw remoteTimeout else throw lan404
+                },
+                BiConsumer { _, _ -> fail("No receipt lookup on GET") },
+                PocketHttpExchange.FallbackEndpointsSupplier { listOf(homeLan) },
+            )
+        }
+        assertTrue("earlierRouteFailed must remain true across fallback", read404.earlierRouteFailed)
+        assertEquals(1, read404.suppressed.size)
+        assertEquals(remoteTimeout, read404.suppressed[0])
+
+        val get404 = assertThrows(PocketHttp.ApiError::class.java) {
+            PocketHttpExchange.getAcrossRoutes(
+                null,
+                listOf(remote),
+                "/api/agents/sessions",
+                false,
+                PocketHttpExchange.EndpointCall { ep ->
+                    if (ep === remote) throw remoteTimeout else throw PocketHttp.ApiError(404, JSONObject().put("code", "NOT_FOUND"))
+                },
+                java.util.function.Predicate { false },
+                java.util.function.Consumer {},
+                PocketHttpExchange.FallbackEndpointsSupplier { listOf(homeLan) },
+            )
+        }
+        assertTrue("getAcrossRoutes earlierRouteFailed must remain true across fallback", get404.earlierRouteFailed)
+        assertEquals(1, get404.suppressed.size)
+        assertEquals(remoteTimeout, get404.suppressed[0])
+
+        // 4. pingSingleEndpoint marks HTTP 401/403/407 as hardFailure=true so pingAnyHealthyEndpoint stops without masking!
+        LocalGatewayFixture(gatewayId = "88888888-8888-4888-8888-888888888888", authStatusOverride = 401).use { deniedGw ->
+            val deniedEp = PocketHttp.Endpoint("http://127.0.0.1:${deniedGw.port}", "lan")
+            val pingRes = PocketHttpRouting.pingSingleEndpoint(null, null, deniedEp, 1500, 1500)
+            assertFalse(pingRes.ok)
+            assertTrue("HTTP 401 ping must be marked hardFailure", pingRes.hardFailure)
+            assertEquals("HTTP 401", pingRes.error)
+        }
+
+        // 5. Tailscale (.ts.net with channel="lan") + "Read timed out" MUST fall back to admitted private LAN,
+        // while true private LAN + "Read timed out" still hard-stops!
+        val tsRemote = PocketHttp.Endpoint("https://desktop-test.tail1234.ts.net", "lan")
+        val readTimedOut = java.net.SocketTimeoutException("Read timed out")
+        val tsGetFallbackCalls = AtomicInteger(0)
+        val tsGetOk = PocketHttpExchange.getAcrossRoutes(
+            null,
+            listOf(tsRemote),
+            "/api/agents/sessions",
+            false,
+            PocketHttpExchange.EndpointCall { ep ->
+                if (ep === tsRemote) throw readTimedOut else "ok-lan"
+            },
+            java.util.function.Predicate { false },
+            java.util.function.Consumer {},
+            PocketHttpExchange.FallbackEndpointsSupplier {
+                tsGetFallbackCalls.incrementAndGet()
+                listOf(homeLan)
+            },
+        )
+        assertEquals("ok-lan", tsGetOk)
+        assertEquals(1, tsGetFallbackCalls.get())
+
+        val tsReqFallbackCalls = AtomicInteger(0)
+        val tsReqOk = PocketHttpExchange.requestRoutes(
+            null,
+            listOf(tsRemote),
+            "GET",
+            BooleanSupplier { true },
+            PocketHttpExchange.EndpointCall { ep ->
+                if (ep === tsRemote) throw readTimedOut else JSONObject().put("ok", true)
+            },
+            BiConsumer { _, _ -> fail("No receipt lookup on GET") },
+            PocketHttpExchange.FallbackEndpointsSupplier {
+                tsReqFallbackCalls.incrementAndGet()
+                listOf(homeLan)
+            },
+        )
+        assertTrue(tsReqOk.getBoolean("ok"))
+        assertEquals(1, tsReqFallbackCalls.get())
+
+        val privReadTimeoutFallback = AtomicInteger(0)
+        assertThrows(java.net.SocketTimeoutException::class.java) {
+            PocketHttpExchange.requestRoutes(
+                null,
+                listOf(homeLan),
+                "GET",
+                BooleanSupplier { true },
+                PocketHttpExchange.EndpointCall { throw readTimedOut },
+                BiConsumer { _, _ -> fail("No receipt lookup on GET") },
+                PocketHttpExchange.FallbackEndpointsSupplier {
+                    privReadTimeoutFallback.incrementAndGet()
+                    listOf(tsRemote)
+                },
+            )
+        }
+        assertEquals("True private LAN Read timed out must still stop without fallback", 0, privReadTimeoutFallback.get())
+
+        // 6. stampGateway header/body UUID mismatch (GatewayIdentityMismatchException) hard-stops BOTH GET loops with 0 fallback!
+        val mismatchConn = object : HttpURLConnection(URL("https://desktop-test.tail1234.ts.net/api/agents/sessions")) {
+            override fun connect() {}
+            override fun disconnect() {}
+            override fun usingProxy(): Boolean = false
+            override fun getHeaderField(name: String?): String? =
+                if ("X-Pocket-Gateway-Id".equals(name, ignoreCase = true)) "11111111-1111-4111-8111-111111111111" else null
+        }
+        val mismatchBody = JSONObject().put("gatewayId", "22222222-2222-4222-8222-222222222222")
+        val mismatchFallback = AtomicInteger(0)
+        assertThrows(PocketHttp.GatewayIdentityMismatchException::class.java) {
+            PocketHttpExchange.getAcrossRoutes(
+                null,
+                listOf(tsRemote),
+                "/api/agents/sessions",
+                false,
+                PocketHttpExchange.EndpointCall {
+                    PocketHttpRouting.stampGateway("/api/agents/sessions", mismatchConn, mismatchBody)
+                    "unreachable"
+                },
+                java.util.function.Predicate { false },
+                java.util.function.Consumer {},
+                PocketHttpExchange.FallbackEndpointsSupplier {
+                    mismatchFallback.incrementAndGet()
+                    listOf(homeLan)
+                },
+            )
+        }
+        assertThrows(PocketHttp.GatewayIdentityMismatchException::class.java) {
+            PocketHttpExchange.requestRoutes(
+                null,
+                listOf(tsRemote),
+                "GET",
+                BooleanSupplier { true },
+                PocketHttpExchange.EndpointCall {
+                    PocketHttpRouting.stampGateway("/api/agents/sessions", mismatchConn, mismatchBody)
+                    JSONObject()
+                },
+                BiConsumer { _, _ -> fail("No receipt lookup on GET") },
+                PocketHttpExchange.FallbackEndpointsSupplier {
+                    mismatchFallback.incrementAndGet()
+                    listOf(homeLan)
+                },
+            )
+        }
+        assertEquals("Header/body gatewayId mismatch must hard-stop without fallback", 0, mismatchFallback.get())
+
+        // 7. Post-write SSLException (no pre-request stage) MUST yield DELIVERY_UNCERTAIN + same-route receiptLookup (1x) and 0 fallback!
+        val receiptCount = AtomicInteger(0)
+        val postSslFallback = AtomicInteger(0)
+        val postSslVisited = mutableListOf<String>()
+        val uncertainSsl = assertThrows(PocketHttp.ApiError::class.java) {
+            PocketHttpExchange.requestRoutes(
+                null,
+                listOf(remote, tsRemote),
+                "POST",
+                BooleanSupplier { true },
+                PocketHttpExchange.EndpointCall { ep ->
+                    postSslVisited.add(ep.baseUrl)
+                    throw javax.net.ssl.SSLException("Connection reset during post-write response read")
+                },
+                BiConsumer { ep, apiErr ->
+                    assertEquals(remote.baseUrl, ep.baseUrl)
+                    assertEquals("DELIVERY_UNCERTAIN", apiErr.code)
+                    receiptCount.incrementAndGet()
+                },
+                PocketHttpExchange.FallbackEndpointsSupplier {
+                    postSslFallback.incrementAndGet()
+                    listOf(homeLan)
+                },
+            )
+        }
+        assertEquals("DELIVERY_UNCERTAIN", uncertainSsl.code)
+        assertEquals(listOf(remote.baseUrl), postSslVisited)
+        assertEquals("Post-write SSLException must trigger same-route receiptLookup once", 1, receiptCount.get())
+        assertEquals("Post-write SSLException must never fall back to LAN", 0, postSslFallback.get())
+    }
 }

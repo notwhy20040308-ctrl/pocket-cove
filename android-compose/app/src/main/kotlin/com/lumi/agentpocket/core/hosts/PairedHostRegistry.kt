@@ -440,7 +440,28 @@ internal class PairedHostRegistry(private val context: Context) {
             val mergedTailscale = payload.tailscaleUrl.ifEmpty { if (known == null) "" else store.get("tailscale_base", "") }
             val mergedRelay = payload.relayBase.ifEmpty { if (known == null) "" else store.get("relay_base", "") }
             val mergedInvite = payload.relayInvite.ifEmpty { if (known == null) "" else store.get("relay_invite", "") }
-            val mergedMode = if (known != null && payload.mode == "lan" && (mergedPublic.isNotBlank() || mergedRelay.isNotBlank())) {
+            val mergedHasPrivateLan = mergedLan.isNotBlank() && PocketHttp.isPrivateLanUrl(mergedLan)
+            val mergedHasRealRemote = (
+                mergedTailscale.isNotBlank() &&
+                    mergedTailscale != mergedLan &&
+                    !PocketHttp.isPrivateLanUrl(mergedTailscale)
+                ) ||
+                (mergedPublic.isNotBlank() && !PocketHttp.isPrivateLanUrl(mergedPublic)) ||
+                mergedRelay.isNotBlank()
+            // Legacy gateway QR compat: pre-1.0.455 setup emitted mode=lan for lan+ts when no pub/relay was present.
+            val legacyDualLanAndTsQr = payload.lanBase.isNotBlank() &&
+                PocketHttp.isPrivateLanUrl(payload.lanBase) &&
+                payload.tailscaleUrl.isNotBlank() &&
+                payload.tailscaleUrl != payload.lanBase &&
+                !PocketHttp.isPrivateLanUrl(payload.tailscaleUrl) &&
+                payload.publicBase.isBlank() &&
+                payload.relayBase.isBlank()
+            val mergedMode = if (
+                payload.mode == "lan" &&
+                mergedHasPrivateLan &&
+                mergedHasRealRemote &&
+                (known != null || legacyDualLanAndTsQr)
+            ) {
                 "auto"
             } else {
                 payload.mode

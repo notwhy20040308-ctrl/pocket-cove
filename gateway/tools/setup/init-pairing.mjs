@@ -89,6 +89,34 @@ export function detectLocalAgents(home = homedir()) {
   };
 }
 
+function isPrivateLanUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  try {
+    let host = new URL(rawUrl).hostname.trim().toLowerCase();
+    if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+    const zoneIdx = host.indexOf("%");
+    if (zoneIdx >= 0) host = host.slice(0, zoneIdx);
+    if (host.endsWith(".")) host = host.slice(0, -1);
+    if (!host || host === "localhost" || host === "::1") return false;
+    if (host.endsWith(".ts.net") || host.startsWith("fd7a:115c:a1e0:")) return false;
+    if (host.endsWith(".local")) return true;
+    const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (v4) {
+      const [a, b, c, d] = v4.slice(1).map(Number);
+      if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+      if (a === 127) return false;
+      if (a === 100 && b >= 64 && b <= 127) return false;
+      return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+    }
+    if (host.includes(":")) {
+      return /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Builds the standard `agentpocket://pair?v=1&...` URI consumed by Android deep-link & Quick Pair UI.
  */
@@ -110,8 +138,15 @@ export function buildPairingUri({
   if (cleanTs) params.set("ts", cleanTs);
   if (cleanPub) params.set("pub", cleanPub);
   if (appKey.trim()) params.set("key", appKey.trim());
+  const lanIsPrivate = isPrivateLanUrl(cleanLan);
+  const tsIsRealRemote = Boolean(cleanTs && cleanTs !== cleanLan && !isPrivateLanUrl(cleanTs));
+  const pubIsRealRemote = Boolean(cleanPub && !isPrivateLanUrl(cleanPub));
+  const hasDualLanAndRemote = Boolean(
+    (lanIsPrivate && (tsIsRealRemote || pubIsRealRemote))
+    || (cleanLan && pubIsRealRemote)
+  );
   const effectiveMode = mode || (
-    cleanLan && cleanPub ? "auto"
+    hasDualLanAndRemote ? "auto"
       : (cleanLan || cleanTs) ? "lan"
         : cleanPub ? "public"
           : "auto"

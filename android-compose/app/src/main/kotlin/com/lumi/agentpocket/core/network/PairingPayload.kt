@@ -174,8 +174,13 @@ fun parseAgentPocketPairingUri(raw: String): PairingParseResult {
 
     val rawMode = params["mode"]?.trim()?.lowercase(Locale.ROOT).orEmpty()
     val mode = if (rawMode.isEmpty()) {
+        val lanIsPrivate = lanBase.isNotEmpty() && PocketHttp.isPrivateLanUrl(lanBase)
+        val tsIsRealRemote = tailscaleUrl.isNotEmpty() && tailscaleUrl != lanBase && !PocketHttp.isPrivateLanUrl(tailscaleUrl)
+        val pubIsRealRemote = publicBase.isNotEmpty() && !PocketHttp.isPrivateLanUrl(publicBase)
+        val hasRealRemote = tsIsRealRemote || pubIsRealRemote || relayBase.isNotEmpty()
         when {
-            (lanBase.isNotEmpty() || tailscaleUrl.isNotEmpty()) && (publicBase.isNotEmpty() || relayBase.isNotEmpty()) -> "auto"
+            lanIsPrivate && hasRealRemote -> "auto"
+            (lanBase.isNotEmpty() || tailscaleUrl.isNotEmpty()) && (pubIsRealRemote || relayBase.isNotEmpty()) -> "auto"
             lanBase.isNotEmpty() || tailscaleUrl.isNotEmpty() -> "lan"
             publicBase.isNotEmpty() || relayBase.isNotEmpty() -> "public"
             else -> "auto"

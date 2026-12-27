@@ -22,6 +22,11 @@ internal interface RouteKvStore {
     fun hostId(): String
     fun get(key: String, fallback: String): String
     fun put(key: String, value: String)
+    fun putAll(entries: Map<String, String>) {
+        for ((k, v) in entries) {
+            put(k, v)
+        }
+    }
     fun lock(): Any
 }
 

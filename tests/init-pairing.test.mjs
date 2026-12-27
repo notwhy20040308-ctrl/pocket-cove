@@ -92,7 +92,7 @@ test("initGatewayConfig creates valid gateway.json, preserves existing appKey, a
     }));
     const managed = await initGatewayConfig({ configPath: managedPath, printOnly: true, ifaces: mockIfaces });
     assert.equal(new URL(managed.pairingUri).searchParams.get("lan"), "http://192.168.50.10:8899");
-    assert.equal(parsedUri.searchParams.get("mode"), "lan");
+    assert.equal(parsedUri.searchParams.get("mode"), "auto");
     assert.equal(parsedUri.searchParams.get("host"), "DEV-PC");
 
     // 2. Idempotent re-run preserves existing appKey
@@ -111,6 +111,20 @@ test("initGatewayConfig creates valid gateway.json, preserves existing appKey, a
     const rotUrl = new URL(rotated.pairingUri);
     assert.equal(rotUrl.searchParams.get("pub"), "https://edge.example.org");
     assert.equal(rotUrl.searchParams.get("mode"), "auto");
+
+    // 3b. Dual private LAN addresses (ts=private IP, not real Tailscale) MUST stay mode=lan (not auto)
+    const fakeTsUri = buildPairingUri({
+      lanUrl: "http://192.168.50.10:8899",
+      tailscaleUrl: "http://10.1.2.3:8899",
+      appKey: first.appKey,
+    });
+    assert.equal(new URL(fakeTsUri).searchParams.get("mode"), "lan");
+    const sameAddrUri = buildPairingUri({
+      lanUrl: "http://192.168.50.10:8899",
+      tailscaleUrl: "http://192.168.50.10:8899",
+      appKey: first.appKey,
+    });
+    assert.equal(new URL(sameAddrUri).searchParams.get("mode"), "lan");
 
     // 4. Placeholder appKey gets replaced automatically
     const saved = JSON.parse(await readFile(cfgPath, "utf8"));

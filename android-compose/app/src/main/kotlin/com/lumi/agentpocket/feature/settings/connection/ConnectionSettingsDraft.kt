@@ -19,27 +19,31 @@ internal data class ConnectionSettingsDraft(
     val lanBase: String,
     val relayBase: String,
     val invite: String,
-    val appKey: String = ""
+    val appKey: String = "",
+    val tailscaleBase: String = ""
 ) {
     val relayPaired: Boolean
         get() = PocketRelay.validOrigin(relayBase.trim()) && PocketRelay.validInvite(invite.trim())
 
     val hasEndpoint: Boolean
         get() = validConnectionAddress(publicBase, httpsOnly = true) ||
-            validConnectionAddress(lanBase, httpsOnly = false) || relayPaired
+            validConnectionAddress(lanBase, httpsOnly = false) ||
+            validConnectionAddress(tailscaleBase, httpsOnly = false) || relayPaired
 
     fun accepted(previous: ConnectionSettingsDraft): ConnectionSettingsDraft {
         val relayCleared = relayBase.isBlank() && invite.isBlank()
         val acceptRelay = relayCleared || relayPaired
         val trimmedKey = appKey.trim()
         val acceptKey = trimmedKey.isEmpty() || isValidRuntimeAppKey(trimmedKey)
+        val acceptTailscale = tailscaleBase.isBlank() || validConnectionAddress(tailscaleBase, false)
         return ConnectionSettingsDraft(
             mode = mode,
             publicBase = if (validConnectionAddress(publicBase, true)) PocketHttp.cleanUrl(publicBase) else previous.publicBase,
             lanBase = if (validConnectionAddress(lanBase, false)) PocketHttp.cleanUrl(lanBase) else previous.lanBase,
             relayBase = if (acceptRelay) PocketHttp.cleanUrl(relayBase) else previous.relayBase,
             invite = if (acceptRelay) invite.trim() else previous.invite,
-            appKey = if (acceptKey) trimmedKey else previous.appKey
+            appKey = if (acceptKey) trimmedKey else previous.appKey,
+            tailscaleBase = if (acceptTailscale) PocketHttp.cleanUrl(tailscaleBase) else previous.tailscaleBase
         )
     }
 }

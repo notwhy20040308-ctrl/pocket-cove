@@ -424,10 +424,11 @@ internal class WorkbenchDirectoryController(
         lanUrl: String,
         relayUrl: String,
         relayInvite: String,
-        appKey: String? = null
+        appKey: String? = null,
+        tailscaleUrl: String? = null
     ) {
         scope.launch(Dispatchers.IO) {
-            saveConnectionSuspend(mode, pubUrl, lanUrl, relayUrl, relayInvite, appKey)
+            saveConnectionSuspend(mode, pubUrl, lanUrl, relayUrl, relayInvite, appKey, tailscaleUrl)
         }
     }
 
@@ -437,7 +438,8 @@ internal class WorkbenchDirectoryController(
         lanUrl: String,
         relayUrl: String,
         relayInvite: String,
-        appKey: String? = null
+        appKey: String? = null,
+        tailscaleUrl: String? = null
     ): Boolean {
         val values = linkedMapOf(
             "public_base" to PocketHttp.cleanUrl(pubUrl),
@@ -446,12 +448,18 @@ internal class WorkbenchDirectoryController(
             "relay_invite" to relayInvite.trim(),
             "net_mode" to mode
         )
+        if (tailscaleUrl != null) {
+            values["tailscale_base"] = PocketHttp.cleanUrl(tailscaleUrl)
+        }
         if (appKey != null) {
             values["app_key"] = appKey.trim()
         }
+        val defaultPub = if (store.hostId == HostIndex.DEFAULT) BuildConfigLocal.PUBLIC_BASE_URL else ""
+        val defaultLan = if (store.hostId == HostIndex.DEFAULT) BuildConfigLocal.LAN_BASE_URL else ""
         val defaults = mapOf(
-            "public_base" to BuildConfigLocal.PUBLIC_BASE_URL,
-            "lan_base" to BuildConfigLocal.LAN_BASE_URL,
+            "public_base" to defaultPub,
+            "lan_base" to defaultLan,
+            "tailscale_base" to "",
             "net_mode" to "auto",
             "app_key" to ""
         )
@@ -460,7 +468,7 @@ internal class WorkbenchDirectoryController(
                 if (values.all { (key, value) -> store.get(key, defaults[key].orEmpty()) == value }) {
                     return@withContext null
                 }
-                val endpointOrAuthChanged = listOf("public_base", "lan_base", "relay_base", "relay_invite", "app_key")
+                val endpointOrAuthChanged = listOf("public_base", "lan_base", "tailscale_base", "relay_base", "relay_invite", "app_key")
                     .any { key -> key in values && store.get(key, defaults[key].orEmpty()) != values[key] }
                 accountConnectionGeneration++
                 bumpConnectionGeneration()

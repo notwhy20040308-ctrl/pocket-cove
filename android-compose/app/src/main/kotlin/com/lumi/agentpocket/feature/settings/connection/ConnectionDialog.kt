@@ -31,27 +31,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
-import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.components.controls.PocketTextField
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ConnectionDialog(
     store: PocketStore,
     appUpdate: AppUpdater.AppUpdateUiState,
     connection: ConnectionProjection,
-    onSave: (mode: String, pub: String, lan: String, relay: String, invite: String, appKey: String) -> Unit,
+    onSave: (mode: String, pub: String, lan: String, tailscale: String, relay: String, invite: String, appKey: String) -> Unit,
     onProbe: ((ConnectionProbe) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     embedded: Boolean = false
 ) {
     val initial = remember {
+        PocketHttp.migrateLegacyTailscaleInLanBase(store)
+        val defaultPub = if (store.hostId == HostIndex.DEFAULT) BuildConfigLocal.PUBLIC_BASE_URL else ""
+        val defaultLan = if (store.hostId == HostIndex.DEFAULT) BuildConfigLocal.LAN_BASE_URL else ""
         ConnectionSettingsDraft(
             mode = store.get("net_mode", "auto"),
-            publicBase = store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL),
-            lanBase = store.get("lan_base", BuildConfigLocal.LAN_BASE_URL),
+            publicBase = store.get("public_base", defaultPub),
+            lanBase = store.get("lan_base", defaultLan),
             relayBase = store.get("relay_base", ""),
             invite = store.get("relay_invite", ""),
-            appKey = store.get("app_key", "")
+            appKey = store.get("app_key", ""),
+            tailscaleBase = store.get("tailscale_base", "")
         )
     }
     var saved by remember { mutableStateOf(initial) }
@@ -101,7 +106,7 @@ internal fun ConnectionDialog(
     fun save(input: ConnectionSettingsDraft) {
         val next = input.accepted(saved)
         if (next == saved) return
-        onSave(next.mode, next.publicBase, next.lanBase, next.relayBase, next.invite, next.appKey)
+        onSave(next.mode, next.publicBase, next.lanBase, next.tailscaleBase, next.relayBase, next.invite, next.appKey)
         saved = next
     }
 
@@ -131,6 +136,7 @@ internal fun ConnectionDialog(
                 val next = draft.copy(
                     mode = payload.mode,
                     lanBase = payload.lanBase.ifEmpty { draft.lanBase },
+                    tailscaleBase = payload.tailscaleUrl.ifEmpty { draft.tailscaleBase },
                     publicBase = payload.publicBase.ifEmpty { draft.publicBase },
                     appKey = payload.appKey.ifEmpty { draft.appKey }
                 )
@@ -372,11 +378,40 @@ internal fun ConnectionDialog(
             val lanPublicHttpBlocked = lanTrimmed.startsWith("http://", ignoreCase = true) &&
                 normalizePairingEndpointUrl(lanTrimmed, httpsOnly = false) != null &&
                 !PocketHttp.isCleartextEndpointPermitted(lanTrimmed)
+            val lanIsTailscale = PocketHttp.isTailscaleUrl(lanTrimmed)
             OutlinedTextField(draft.lanBase, { draft = draft.copy(lanBase = it) },
                 modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.dialog_conn_lan_url)) },
                 isError = lanPublicHttpBlocked,
                 singleLine = true, shape = fieldShape, colors = fieldColors)
             if (lanPublicHttpBlocked) {
+                Text(
+                    text = stringResource(R.string.dialog_conn_cleartext_public_warn),
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.5.sp,
+                    color = danger
+                )
+            } else if (lanIsTailscale) {
+                Text(
+                    text = stringResource(R.string.dialog_conn_lan_tailscale_hint),
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.5.sp,
+                    color = muted
+                )
+            }
+            val tailTrimmed = draft.tailscaleBase.trim()
+            val tailPublicHttpBlocked = tailTrimmed.startsWith("http://", ignoreCase = true) &&
+                normalizePairingEndpointUrl(tailTrimmed, httpsOnly = false) != null &&
+                !PocketHttp.isCleartextEndpointPermitted(tailTrimmed)
+            PocketTextField(
+                value = draft.tailscaleBase,
+                onValueChange = { draft = draft.copy(tailscaleBase = it) },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.dialog_conn_tailscale_url),
+                placeholder = stringResource(R.string.dialog_conn_tailscale_placeholder),
+                isError = tailPublicHttpBlocked,
+                singleLine = true,
+            )
+            if (tailPublicHttpBlocked) {
                 Text(
                     text = stringResource(R.string.dialog_conn_cleartext_public_warn),
                     fontSize = 11.5.sp,

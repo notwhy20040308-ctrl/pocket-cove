@@ -117,6 +117,7 @@ class AgentPocketViewModel private constructor(
         if (canonicalGw.isNotEmpty()) {
             PocketHttp.syncCanonicalGatewayId(store, canonicalGw, false)
         }
+        PocketHttp.migrateLegacyTailscaleInLanBase(store)
     }
 
     internal fun probePairingGatewayId(payload: AgentPocketPairingPayload): String {
@@ -692,8 +693,9 @@ class AgentPocketViewModel private constructor(
         lanUrl: String,
         relayUrl: String,
         relayInvite: String,
-        appKey: String? = null
-    ) = directory.saveConnection(mode, pubUrl, lanUrl, relayUrl, relayInvite, appKey)
+        appKey: String? = null,
+        tailscaleUrl: String? = null
+    ) = directory.saveConnection(mode, pubUrl, lanUrl, relayUrl, relayInvite, appKey, tailscaleUrl)
 
     // ---- Chat History & Stream ----
     internal fun openSessionReference(sourceId: String, targetId: String, reading: ReadingAnchor?) =

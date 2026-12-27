@@ -277,8 +277,8 @@ internal fun PocketAppDialogsHost(
             store = vm.store,
             appUpdate = state.appUpdate,
             connection = state.connMeta.forTheme(),
-            onSave = { mode, pub, lan, relay, invite, appKey ->
-                vm.saveConnection(mode, pub, lan, relay, invite, appKey)
+            onSave = { mode, pub, lan, tailscale, relay, invite, appKey ->
+                vm.saveConnection(mode, pub, lan, relay, invite, appKey, tailscale)
             },
             onProbe = vm::probeHealth,
             onDismiss = { overlays.showConnection = false }

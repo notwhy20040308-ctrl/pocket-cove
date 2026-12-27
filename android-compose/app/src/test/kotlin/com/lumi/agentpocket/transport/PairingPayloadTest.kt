@@ -56,6 +56,7 @@ class PairingPayloadTest {
         val gwRes = parseAgentPocketPairingUri(gwUri) as PairingParseResult.Valid
         assertEquals("http://10.0.0.42:8899", gwRes.payload.lanBase)
         assertEquals("http://100.64.12.34:8899", gwRes.payload.tailscaleUrl)
+        assertEquals("auto", gwRes.payload.mode)
         assertEquals("11111111-2222-4333-8444-555555555555", gwRes.payload.gatewayId)
         assertTrue(buildAgentPocketPairingSummary(gwRes.payload).contains("Tailscale: http://100.64.12.34:8899"))
 
@@ -63,6 +64,12 @@ class PairingPayloadTest {
         assertEquals("", tsOnly.payload.lanBase)
         assertEquals("http://100.64.12.34:8899", tsOnly.payload.tailscaleUrl)
         assertEquals("lan", tsOnly.payload.mode)
+
+        // Private LAN in ts= is NOT a real remote route -> inferred mode MUST stay "lan"
+        val fakeTs = parseAgentPocketPairingUri(
+            "agentpocket://pair?lan=${enc("http://192.168.50.6:8899")}&ts=${enc("http://10.1.2.3:8899")}&key=$key"
+        ) as PairingParseResult.Valid
+        assertEquals("lan", fakeTs.payload.mode)
     }
 
     @Test

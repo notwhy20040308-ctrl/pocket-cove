@@ -40,12 +40,20 @@ final class PocketHttpRouting {
 
     private PocketHttpRouting() {}
 
+    static String defaultLanBase(RouteKvStore store) {
+        return store != null && "default".equals(store.hostId()) ? BuildConfigLocal.LAN_BASE_URL : "";
+    }
+
+    static String defaultPublicBase(RouteKvStore store) {
+        return store != null && "default".equals(store.hostId()) ? BuildConfigLocal.PUBLIC_BASE_URL : "";
+    }
+
     static String expectedGatewayId(RouteKvStore store) {
         if (store == null) return "";
         String canonical = cleanGatewayId(store.get(HOST_GATEWAY_ID_KEY, ""));
         if (!canonical.isEmpty()) return canonical;
         // Bootstrap ONLY from verified non-private routes; never treat private LAN observations as authoritative.
-        String pub = cleanUrl(store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL));
+        String pub = cleanUrl(store.get("public_base", defaultPublicBase(store)));
         if (!pub.isEmpty() && !isPrivateLanUrl(pub)) {
             String id = cleanGatewayId(knownGatewayId(store, new PocketHttp.Endpoint(pub, "direct_mtls")));
             if (!id.isEmpty()) return id;
@@ -97,6 +105,113 @@ final class PocketHttpRouting {
             long next = pairingVersion(store) + 1L;
             store.put(PAIRING_VERSION_KEY, Long.toString(next));
         }
+    }
+
+    /**
+     * One-time idempotent migration for legacy installations where a Tailscale URL (.ts.net / 100.64/10 / fd7a::)
+     * was saved into lan_base because ConnectionDialog previously lacked a dedicated Tailscale slot.
+     * Moves the Tailscale URL into tailscale_base, restores the built-in private LAN IP on the default host,
+     * preserves the verified gatewayId anchor, and upgrades net_mode from "lan" to "auto" when multiple routes exist.
+     */
+    static boolean migrateLegacyTailscaleInLanBase(RouteKvStore store) {
+        return migrateLegacyTailscaleInLanBase(store, defaultLanBase(store), defaultPublicBase(store));
+    }
+
+    static boolean migrateLegacyTailscaleInLanBase(RouteKvStore store, String defaultLanBase, String defaultPublicBase) {
+        if (store == null) return false;
+        boolean migrated = false;
+        synchronized (store.lock()) {
+            if ("1".equals(store.get("legacy_ts_lan_migrated_v1", ""))) return false;
+            String safeDefaultLan = cleanUrl(defaultLanBase);
+            String safeDefaultPub = cleanUrl(defaultPublicBase);
+            String lan = cleanUrl(store.get("lan_base", safeDefaultLan));
+            if (lan.isEmpty() || !isTailscaleUrl(lan)) return false;
+
+            String existingTail = cleanUrl(store.get("tailscale_base", ""));
+            if (!existingTail.isEmpty() && !existingTail.equals(lan)) {
+                // Do not silently drop a distinct secondary Tailscale URL.
+                return false;
+            }
+            LinkedHashMap<String, String> batch = new LinkedHashMap<>();
+            if (existingTail.isEmpty()) {
+                batch.put("tailscale_base", lan);
+            }
+            // Preserve any verified gatewayId previously observed on the legacy Tailscale endpoint.
+            if (cleanGatewayId(store.get(HOST_GATEWAY_ID_KEY, "")).isEmpty()) {
+                String knownId = cleanGatewayId(knownGatewayId(store, new PocketHttp.Endpoint(lan, "lan")));
+                if (!knownId.isEmpty()) {
+                    batch.put(HOST_GATEWAY_ID_KEY, knownId);
+                }
+            }
+            String restoredLan = (!safeDefaultLan.isEmpty() && isPrivateLanUrl(safeDefaultLan)) ? safeDefaultLan : "";
+            batch.put("lan_base", restoredLan);
+
+            String mode = store.get("net_mode", "auto");
+            String effectivePub = cleanUrl(store.get("public_base", safeDefaultPub));
+            String effectiveRelay = cleanUrl(store.get("relay_base", ""));
+            if ("lan".equals(mode) && (!restoredLan.isEmpty() || !effectivePub.isEmpty() || !effectiveRelay.isEmpty())) {
+                batch.put("net_mode", "auto");
+            }
+            batch.put("last_good_base", "");
+            batch.put("last_good_channel", "");
+            batch.put("legacy_ts_lan_migrated_v1", "1");
+            long nextVer = pairingVersion(store) + 1L;
+            batch.put(PAIRING_VERSION_KEY, Long.toString(nextVer));
+            store.putAll(batch);
+            migrated = true;
+        }
+        if (migrated) {
+            if (store instanceof PocketStore) {
+                clearPreferredLan((PocketStore) store);
+            }
+            LanAdmissionController.invalidateForManualRetry(store.hostId());
+        }
+        return migrated;
+    }
+
+    /**
+     * Auto-mode fallback strictly AFTER an all-remote first round failed:
+     * coalesces onto the already-scheduled single-flight private LAN admission (0ms wait if already
+     * resolved on Home Wi-Fi, 0ms empty return if sticky-negative on Company Wi-Fi) and aborts if
+     * pairingVersion or target expectedGatewayId changed mid-request.
+     */
+    static ArrayList<PocketHttp.Endpoint> awaitFallbackPrivateLanCandidates(
+            Context context, RouteKvStore store, List<PocketHttp.Endpoint> alreadyTried,
+            long startPairingVersion, String startExpectedId) throws Exception {
+        ArrayList<PocketHttp.Endpoint> out = new ArrayList<>();
+        if (store == null || !"auto".equals(store.get("net_mode", "auto"))) return out;
+        if (alreadyTried == null || alreadyTried.isEmpty()) return out;
+        HashSet<String> tried = new HashSet<>();
+        for (PocketHttp.Endpoint ep : alreadyTried) {
+            if (ep == null || ep.baseUrl == null) continue;
+            String cleanBase = cleanUrl(ep.baseUrl);
+            if (isPrivateLanUrl(cleanBase)) {
+                // First round already included a private LAN candidate; do not re-enter fallback.
+                return out;
+            }
+            tried.add(cleanBase);
+        }
+        if (tried.isEmpty()) return out;
+        String safeStartId = startExpectedId == null ? "" : startExpectedId;
+        if (pairingVersion(store) != startPairingVersion || !safeStartId.equals(expectedGatewayId(store))) {
+            return out;
+        }
+        ArrayList<PocketHttp.Endpoint> raw = candidateEndpoints(store);
+        for (PocketHttp.Endpoint ep : raw) {
+            String cleanBase = cleanUrl(ep.baseUrl);
+            if (!isPrivateLanUrl(cleanBase) || tried.contains(cleanBase)) continue;
+            LanAdmissionOutcome outcome = LanAdmissionController.awaitAdmission(context, store, cleanBase);
+            if (pairingVersion(store) != startPairingVersion || !safeStartId.equals(expectedGatewayId(store))) {
+                return new ArrayList<>();
+            }
+            if (outcome.isPositive() && outcome.getBinding() != null) {
+                promoteAdmittedLanIfAuto(store, cleanBase, outcome.getBinding(), outcome.getRttMs());
+                out.add(ep.withLanBinding(outcome.getBinding()));
+            } else if (outcome.getHardError() != null) {
+                throw outcome.getHardError();
+            }
+        }
+        return out;
     }
 
     static long effectiveNetworkRttMs() {
@@ -535,12 +650,14 @@ final class PocketHttpRouting {
     }
 
     static PocketHttp.PingResult pingAnyHealthyEndpoint(Context context, PocketStore store) {
+        long startPairingVer = pairingVersion(store);
+        String startExpectedId = expectedGatewayId(store);
         ArrayList<PocketHttp.Endpoint> candidates;
         try {
             candidates = orderedCandidatesForRequest(context, store);
         } catch (Exception err) {
             return new PocketHttp.PingResult(false, "lan", "lan", "", -1, "",
-                    err.getMessage() != null ? err.getMessage() : "局域网认证或身份校验失败");
+                    err.getMessage() != null ? err.getMessage() : "局域网认证或身份校验失败", true);
         }
         if (candidates.isEmpty()) {
             return new PocketHttp.PingResult(false, "none", "", "", -1, "", "未配置网关地址");
@@ -557,9 +674,12 @@ final class PocketHttpRouting {
                 res = pingSingleEndpoint(context, store, ep, connectTimeoutMs, readTimeoutMs);
                 if (res.ok) {
                     rememberSuccessfulRoute(store, first, ep);
-                    if (isLan && ep.baseUrl.equals(cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL)))) {
+                    if (isLan && ep.baseUrl.equals(cleanUrl(store.get("lan_base", defaultLanBase(store))))) {
                         PREFERRED_LAN.put(store, ep.baseUrl);
                     }
+                    return res;
+                }
+                if (res.hardFailure) {
                     return res;
                 }
                 if (attempt + 1 < maxAttempts && res.rttMs < connectTimeoutMs && candidates.size() == 1) {
@@ -575,19 +695,49 @@ final class PocketHttpRouting {
             markRouteFailedIfAlternatesExist(store, ep, candidates.size());
             lastFailure = res;
         }
+        try {
+            ArrayList<PocketHttp.Endpoint> fallbackLan = awaitFallbackPrivateLanCandidates(
+                    context, store, candidates, startPairingVer, startExpectedId);
+            for (PocketHttp.Endpoint ep : fallbackLan) {
+                PocketHttp.PingResult res = pingSingleEndpoint(
+                        context, store, ep, pingConnectTimeoutFor(ep, store), pingReadTimeoutFor(ep, store));
+                if (res.ok) {
+                    rememberSuccessfulRoute(store, first, ep);
+                    if (ep.baseUrl.equals(cleanUrl(store.get("lan_base", defaultLanBase(store))))) {
+                        PREFERRED_LAN.put(store, ep.baseUrl);
+                    }
+                    return res;
+                }
+                if (res.hardFailure) {
+                    return res;
+                }
+                lastFailure = res;
+            }
+        } catch (Exception err) {
+            return new PocketHttp.PingResult(false, "lan", "lan", "", -1, "",
+                    err.getMessage() != null ? err.getMessage() : "局域网认证或身份校验失败", true);
+        }
         return lastFailure != null ? lastFailure : new PocketHttp.PingResult(false, "none", "", "", -1, "", "所有通道均不可达");
     }
 
-    private static PocketHttp.PingResult pingSingleEndpoint(
+    private static long monotonicMs() {
+        try {
+            return android.os.SystemClock.elapsedRealtime();
+        } catch (Throwable ignored) {
+            return System.nanoTime() / 1_000_000L;
+        }
+    }
+
+    static PocketHttp.PingResult pingSingleEndpoint(
             Context context, PocketStore store, PocketHttp.Endpoint ep, int connectMs, int readMs) {
         String kind = displayRouteKind(ep, store);
-        long started = android.os.SystemClock.elapsedRealtime();
+        long started = monotonicMs();
         HttpURLConnection conn = null;
         try {
             conn = PocketHttpExchange.open(context, store, ep, MobileWireRoutes.HEALTH, "GET", connectMs, readMs);
             conn.setUseCaches(false);
             int code = conn.getResponseCode();
-            long elapsed = Math.max(1L, android.os.SystemClock.elapsedRealtime() - started);
+            long elapsed = Math.max(1L, monotonicMs() - started);
             if (code == 200) {
                 JSONObject health = PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
                 if (!health.optBoolean("ok", false) || !"agent-pocket-gateway".equals(health.optString("app"))) {
@@ -601,9 +751,10 @@ final class PocketHttpRouting {
                 PocketHttp.lastRttMs = elapsed;
                 return new PocketHttp.PingResult(true, kind, ep.channel, ep.baseUrl, elapsed, health.optString("version", ""), "");
             }
-            return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "HTTP " + code);
+            boolean hardAuth = code == 401 || code == 403 || code == 407;
+            return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "HTTP " + code, hardAuth);
         } catch (Exception err) {
-            long elapsed = Math.max(1L, android.os.SystemClock.elapsedRealtime() - started);
+            long elapsed = Math.max(1L, monotonicMs() - started);
             if (ep.lanBinding != null) {
                 if (LanAdmissionController.isAttributableBindRefusal(err)) {
                     LanAdmissionController.recordBindRefusalDuringSend(ep.lanBinding);
@@ -613,7 +764,12 @@ final class PocketHttpRouting {
                     LanAdmissionController.recordRuntimeConnectFailure(ep.lanBinding);
                 }
             }
-            return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", PocketHttpJsonAndCrypto.diagnosticFailure(err));
+            boolean hard = PocketHttpExchange.isHardSecurityOrAuthError(err);
+            String reason = ((err instanceof PocketHttp.ApiError || err instanceof PocketHttp.GatewayIdentityMismatchException)
+                    && err.getMessage() != null && !err.getMessage().isEmpty())
+                    ? err.getMessage()
+                    : PocketHttpJsonAndCrypto.diagnosticFailure(err);
+            return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", reason, hard);
         } finally {
             if (conn != null) conn.disconnect();
         }
@@ -680,7 +836,7 @@ final class PocketHttpRouting {
         String header = cleanGatewayId(conn.getHeaderField("X-Pocket-Gateway-Id"));
         String embedded = identifiesGateway ? responseGatewayId(null, body) : "";
         if (!header.isEmpty() && !embedded.isEmpty() && !header.equals(embedded)) {
-            throw new IllegalStateException("响应中的电脑编号不一致");
+            throw new PocketHttp.GatewayIdentityMismatchException("响应中的电脑编号不一致");
         }
         String id = header.isEmpty() ? embedded : header;
         if (identifiesGateway && body != null && !id.isEmpty()) body.put("gatewayId", id);
@@ -784,8 +940,8 @@ final class PocketHttpRouting {
 
     static ArrayList<PocketHttp.Endpoint> candidateEndpoints(RouteKvStore store) {
         String mode = store.get("net_mode", "auto");
-        String pub = cleanUrl(store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL));
-        String lan = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        String pub = cleanUrl(store.get("public_base", defaultPublicBase(store)));
+        String lan = cleanUrl(store.get("lan_base", defaultLanBase(store)));
         String tail = cleanUrl(store.get("tailscale_base", ""));
         String relay = cleanUrl(store.get("relay_base", ""));
         String emuHost = (isEmulator() && "default".equals(store.hostId())) ? "http://10.0.2.2:8899" : "";
@@ -858,7 +1014,7 @@ final class PocketHttpRouting {
         if (store == null || cleanLanUrl == null || cleanLanUrl.isEmpty() || binding == null) return;
         synchronized (store.lock()) {
             if (!"auto".equals(store.get("net_mode", "auto"))) return;
-            String lan = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+            String lan = cleanUrl(store.get("lan_base", defaultLanBase(store)));
             String tail = cleanUrl(store.get("tailscale_base", ""));
             if (!cleanLanUrl.equals(lan) && !cleanLanUrl.equals(tail)) return;
             if (!binding.isStillValid(LocalWifiTracker.snapshot(), expectedGatewayId(store), pairingVersion(store))) {
@@ -884,7 +1040,7 @@ final class PocketHttpRouting {
         if (!"auto".equals(store.get("net_mode", "auto"))) return false;
 
         // 1. Private LAN URLs (whether stored in lan_base or tailscale_base) MUST pass the unified two-step admission gate.
-        String lanBase = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        String lanBase = cleanUrl(store.get("lan_base", defaultLanBase(store)));
         String tailBase = cleanUrl(store.get("tailscale_base", ""));
         ArrayList<String> privateUrls = new ArrayList<>(2);
         if (!lanBase.isEmpty() && isPrivateLanUrl(lanBase)) privateUrls.add(lanBase);
@@ -967,8 +1123,12 @@ final class PocketHttpRouting {
     }
 
     static boolean shouldScheduleLanPromotion(BiFunction<String, String, String> read) {
+        return shouldScheduleLanPromotion(read, BuildConfigLocal.LAN_BASE_URL);
+    }
+
+    static boolean shouldScheduleLanPromotion(BiFunction<String, String, String> read, String defaultLan) {
         if (read == null || !"auto".equals(read.apply("net_mode", "auto"))) return false;
-        String lan = cleanUrl(read.apply("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        String lan = cleanUrl(read.apply("lan_base", defaultLan == null ? "" : defaultLan));
         String tail = cleanUrl(read.apply("tailscale_base", ""));
         if (lan.isEmpty() && tail.isEmpty()) return false;
         String lastGood = cleanUrl(read.apply("last_good_base", ""));
@@ -992,8 +1152,9 @@ final class PocketHttpRouting {
         final String lanBase;
         final String tailBase;
         synchronized (store) {
-            if (!shouldScheduleLanPromotion(store::get)) return;
-            lanBase = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+            String fallbackLan = defaultLanBase(store);
+            if (!shouldScheduleLanPromotion(store::get, fallbackLan)) return;
+            lanBase = cleanUrl(store.get("lan_base", fallbackLan));
             tailBase = cleanUrl(store.get("tailscale_base", ""));
         }
         if (!lanBase.isEmpty() && isPrivateLanUrl(lanBase)) {
@@ -1136,7 +1297,7 @@ final class PocketHttpRouting {
 
         // Record structured private LAN admission attempt upfront for honest diagnostics on auto / lan modes.
         if ("auto".equals(mode) || "lan".equals(mode)) {
-            String lanBase = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+            String lanBase = cleanUrl(store.get("lan_base", defaultLanBase(store)));
             String tailBase = cleanUrl(store.get("tailscale_base", ""));
             ArrayList<String> privateUrls = new ArrayList<>(2);
             if (!lanBase.isEmpty() && isPrivateLanUrl(lanBase)) privateUrls.add(lanBase);
@@ -1145,7 +1306,9 @@ final class PocketHttpRouting {
                 PocketHttp.Endpoint privateEp = new PocketHttp.Endpoint(privateUrl, "lan");
                 try {
                     LanAdmissionOutcome outcome = LanAdmissionController.awaitAdmission(context, store, privateUrl);
-                    if (!outcome.isPositive()) {
+                    if (outcome.isPositive() && outcome.getBinding() != null) {
+                        promoteAdmittedLanIfAuto(store, privateUrl, outcome.getBinding(), outcome.getRttMs());
+                    } else if (!outcome.isPositive()) {
                         attempts.add(ConnectionProbe.fromAdmissionOutcome(privateEp, outcome));
                     }
                 } catch (InterruptedException ie) {

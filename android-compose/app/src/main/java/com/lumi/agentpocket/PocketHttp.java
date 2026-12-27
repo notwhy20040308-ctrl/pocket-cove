@@ -59,8 +59,13 @@ public final class PocketHttp {
         public final long rttMs;
         public final String gatewayVersion;
         public final String error;
+        public final boolean hardFailure;
 
         PingResult(boolean ok, String routeKind, String channel, String baseUrl, long rttMs, String gatewayVersion, String error) {
+            this(ok, routeKind, channel, baseUrl, rttMs, gatewayVersion, error, false);
+        }
+
+        PingResult(boolean ok, String routeKind, String channel, String baseUrl, long rttMs, String gatewayVersion, String error, boolean hardFailure) {
             this.ok = ok;
             this.routeKind = routeKind;
             this.channel = channel;
@@ -68,6 +73,7 @@ public final class PocketHttp {
             this.rttMs = rttMs;
             this.gatewayVersion = gatewayVersion;
             this.error = error;
+            this.hardFailure = hardFailure;
         }
     }
 
@@ -213,6 +219,12 @@ public final class PocketHttp {
         }
     }
 
+    public static final class GatewayIdentityMismatchException extends IllegalStateException {
+        public GatewayIdentityMismatchException(String message) {
+            super(message);
+        }
+    }
+
     interface ProbeConnection {
         HttpURLConnection open(String path) throws Exception;
     }
@@ -293,6 +305,10 @@ public final class PocketHttp {
         PocketHttpRouting.bumpPairingVersion(store);
     }
 
+    public static boolean migrateLegacyTailscaleInLanBase(PocketStore store) {
+        return PocketHttpRouting.migrateLegacyTailscaleInLanBase(store);
+    }
+
     public static String expectedGatewayId(PocketStore store) {
         return PocketHttpRouting.expectedGatewayId(store);
     }
@@ -304,7 +320,7 @@ public final class PocketHttp {
 
     public static LanAdmissionState currentLanAdmissionState(Context context, PocketStore store) {
         if (store == null) return LanAdmissionState.UNKNOWN;
-        String lan = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        String lan = cleanUrl(store.get("lan_base", PocketHttpRouting.defaultLanBase(store)));
         if (lan.isEmpty() || !isPrivateLanUrl(lan)) return LanAdmissionState.UNKNOWN;
         LanAdmissionOutcome outcome = LanAdmissionController.peekOutcome(context, store, lan);
         return outcome != null ? outcome.getState() : LanAdmissionState.UNKNOWN;

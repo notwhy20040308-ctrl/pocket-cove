@@ -87,7 +87,9 @@ final class PocketHttpJsonAndCrypto {
     }
 
     static boolean isLanReadTimeout(PocketHttp.Endpoint ep, Exception err) {
-        return "lan".equals(ep.channel) && err instanceof SocketTimeoutException
+        if (ep == null) return false;
+        boolean actualPrivateLan = ep.lanBinding != null || PocketHttpRouting.isPrivateLanUrl(ep.baseUrl);
+        return actualPrivateLan && err instanceof SocketTimeoutException
                 && err.getMessage() != null && err.getMessage().toLowerCase(Locale.ROOT).contains("read timed out");
     }
 
