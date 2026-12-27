@@ -9,7 +9,9 @@ import { connectPeer, matchingAnswer, uploadFile } from "./peer.mjs";
 import { fileTransferLimits } from "../../contracts/transport-contract.mjs";
 
 const types = {".txt":"text/plain", ".md":"text/markdown", ".pdf":"application/pdf",
-  ".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".mp4":"video/mp4", ".zip":"application/zip"};
+  ".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".mp4":"video/mp4",
+  ".mp3":"audio/mpeg", ".wav":"audio/wav", ".m4a":"audio/mp4", ".ogg":"audio/ogg", ".flac":"audio/flac", ".aac":"audio/aac",
+  ".zip":"application/zip"};
 const final = new Set(["cancelled","rejected","failed","returned","completed","return_rejected"]);
 const digest = value => createHash("sha256").update(value).digest("hex");
 const targetOf = value => deviceTarget(value.gatewayId, value.sessionId);

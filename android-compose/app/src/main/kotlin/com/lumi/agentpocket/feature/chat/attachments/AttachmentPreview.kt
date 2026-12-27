@@ -369,6 +369,7 @@ private fun HostAttachmentPreview(
         lowerName.endsWith(".png") || lowerName.endsWith(".webp") ||
         lowerName.endsWith(".gif") || lowerName.endsWith(".bmp") || lowerName.endsWith(".heic")
     val isVideo = !isImage && isVideoAttachment(mime, attachment.name)
+    val isAudio = !isImage && !isVideo && isAudioAttachment(mime, attachment.name)
     val fallbackThumb = remember {
         PocketAttachmentClient.getCachedBitmap(hostId, attachment.url + "?thumb=1", 640)
             ?: PocketAttachmentClient.getCachedBitmap(hostId, attachment.url, 640)
@@ -610,6 +611,26 @@ private fun HostAttachmentPreview(
                         TextButton(onClick = { retry++ }) { Text(stringResource(R.string.attachment_reload_original)) }
                     }
                     mime == "application/pdf" -> PdfAttachment(ready, attachment.name)
+                    isAudio -> PocketLocalAudioPlayerCard(
+                        file = ready,
+                        title = attachment.name,
+                        subtitle = formatAudioFileSize(ready.length()).takeIf { it.isNotEmpty() },
+                        onShare = {
+                            scope.launch {
+                                val shareMime = if (mime.startsWith("audio/")) mime else "audio/mpeg"
+                                val ok = MediaExportHelper.shareMediaFile(
+                                    context = ctx,
+                                    sourceFile = ready,
+                                    displayName = attachment.name,
+                                    mimeType = shareMime,
+                                )
+                                if (!ok) {
+                                    savedOk = false
+                                    status = ctx.localizedString(R.string.media_lightbox_share_failed)
+                                }
+                            }
+                        },
+                    )
                     mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> {
                         val excerpt by produceState("", ready) {
                             value = withContext(Dispatchers.IO) { runCatching { extractDocumentText(ready) }.getOrDefault("") }

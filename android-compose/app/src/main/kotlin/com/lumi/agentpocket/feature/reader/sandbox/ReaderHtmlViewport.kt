@@ -287,10 +287,10 @@ internal fun ReaderHtmlViewport(
                                         if (ref == null) return@runBlocking null
                                         suspend fun fetchMediaFile(targetRef: PocketModels.RichMediaRef): RichMediaOutcome? =
                                             assetLoadPermits.withPermit {
-                                                if (targetRef.isPlayableClip()) {
-                                                    host.resources.richMediaClipFile(host.documentKey, targetRef)
-                                                } else {
-                                                    host.resources.richMediaFullFile(host.documentKey, targetRef)
+                                                when {
+                                                    targetRef.isPlayableClip() -> host.resources.richMediaClipFile(host.documentKey, targetRef)
+                                                    targetRef.isPlayableAudio() -> host.resources.richMediaAudioFile(host.documentKey, targetRef)
+                                                    else -> host.resources.richMediaFullFile(host.documentKey, targetRef)
                                                 }
                                             }
                                         var outcome = fetchMediaFile(ref)

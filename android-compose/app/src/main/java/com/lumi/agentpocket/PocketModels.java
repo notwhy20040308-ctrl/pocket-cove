@@ -286,6 +286,10 @@ public final class PocketModels {
             return "video".equals(kind) && validRange && isValidMediaId(mediaId) && !revision.isEmpty() && variants.contains("clip");
         }
 
+        public boolean isPlayableAudio() {
+            return "audio".equals(kind) && validRange && isValidMediaId(mediaId) && !revision.isEmpty() && variants.contains("audio");
+        }
+
         public boolean supportsLossless() {
             return isFetchableImage() && variants.contains("lossless");
         }
@@ -868,7 +872,7 @@ public final class PocketModels {
             JSONObject obj = arr.optJSONObject(i);
             if (obj == null) continue;
             String kind = optField(obj, "kind").toLowerCase(Locale.ROOT);
-            boolean media = "image".equals(kind) || "video".equals(kind);
+            boolean media = "image".equals(kind) || "video".equals(kind) || "audio".equals(kind);
             if (!media && !"link".equals(kind) && !"session".equals(kind)) continue;
             int rawStart = obj.has("start") && !obj.isNull("start") ? obj.optInt("start", -1) : -1;
             int rawEnd = obj.has("end") && !obj.isNull("end") ? obj.optInt("end", -1) : -1;
@@ -901,7 +905,7 @@ public final class PocketModels {
                 for (int n = 0; n < Math.min(formats.length(), 16); n++) {
                     String format = formats.optString(n);
                     switch (format) {
-                        case "thumb": case "full": case "lossless": case "poster": case "clip":
+                        case "thumb": case "full": case "lossless": case "poster": case "clip": case "audio":
                             variants.add(format);
                     }
                 }

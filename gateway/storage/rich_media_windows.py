@@ -23,7 +23,7 @@ CLIP_PREVIEW_MAX_BYTES = 24 << 20
 CLIP_PREVIEW_PROFILE = "m720-v1"
 TRANSCODE_PROCESS_MEMORY = 1536 << 20
 MAX_PIXELS = 16_000_000
-FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".gif": "GIF", ".bmp": "BMP", ".mp4": "MP4"}
+FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".gif": "GIF", ".bmp": "BMP", ".mp4": "MP4", ".mp3": "MP3"}
 TRANSCODE_VIDEO_CODECS = {"h264", "hevc", "vp9", "av1", "mpeg4"}
 kernel = c.WinDLL("kernel32", use_last_error=True)
 
@@ -232,7 +232,7 @@ def encode(image, variant):
 @contextmanager
 def native_result(request):
     fmt = FORMATS["." + request["mime"]]
-    if fmt == "MP4":
+    if fmt in ("MP4", "MP3"):
         raise ValueError()
     raw = sys.stdin.buffer.read(MAX_INPUT + 1)
     if not 0 < len(raw) <= MAX_INPUT:
@@ -294,6 +294,55 @@ def _run_ffmpeg_transcode(ffmpeg, source, dest, max_kbps, tighter=False):
                 return os.path.getsize(dest)
         except Exception:
             pass
+    raise ValueError()
+
+
+def is_valid_mp3_header(stream):
+    stream.seek(0)
+    head = stream.read(4096)
+    stream.seek(0)
+    if len(head) < 3:
+        return False
+    if head[:3] == b"ID3":
+        return True
+    limit = len(head) - 2
+    for i in range(limit):
+        if head[i] == 0xFF and (head[i + 1] & 0xE0) == 0xE0:
+            version = (head[i + 1] & 0x18) >> 3
+            layer = (head[i + 1] & 0x06) >> 1
+            bitrate = (head[i + 2] & 0xF0) >> 4
+            sample_rate = (head[i + 2] & 0x0C) >> 2
+            if version != 1 and layer != 0 and bitrate != 15 and sample_rate != 3:
+                return True
+    return False
+
+
+def audio_result(request, stream, cached):
+    variant = request["variant"]
+    total = os.fstat(stream.fileno()).st_size
+    if not 0 < total <= MAX_INPUT or not is_valid_mp3_header(stream):
+        raise ValueError()
+    if variant == "audio":
+        return {}, None
+    if variant == "probe" and cached:
+        return {}, b""
+    if variant == "probe":
+        duration = 0
+        ffprobe = shutil.which("ffprobe")
+        if ffprobe:
+            try:
+                cmd = [ffprobe, "-v", "error", "-protocol_whitelist", "file", "-f", "mp3",
+                       "-i", request["file"], "-show_entries", "format=duration", "-of", "json"]
+                result = json.loads(subprocess.check_output(cmd, timeout=3, stderr=subprocess.DEVNULL))
+                dur_val = float(result.get("format", {}).get("duration", 0))
+                if 0 < dur_val <= 3600:
+                    duration = round(dur_val * 1000)
+            except Exception:
+                duration = 0
+        meta = dict(kind="audio", sizeBytes=total, variants=["audio"])
+        if duration > 0:
+            meta["durationMs"] = duration
+        return meta, b""
     raise ValueError()
 
 
@@ -392,6 +441,8 @@ def serve(request, peak, output):
         meta = {}
         if fmt == "MP4":
             meta, data = video_result(request, stream, cached)
+        elif fmt == "MP3":
+            meta, data = audio_result(request, stream, cached)
         else:
             with Image.open(stream, formats=[fmt]) as image:
                 if image.format != fmt or image.width * image.height > MAX_PIXELS:

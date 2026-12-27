@@ -72,11 +72,12 @@ internal enum class RichMediaVariant(val wire: String, val dirName: String, val 
     FULL("full", "full", 16L * 1024L * 1024L),
     POSTER("poster", "thumb", 1024L * 1024L),
     LOSSLESS("lossless", "full", 64L * 1024L * 1024L),
-    CLIP("clip", "video", 128L * 1024L * 1024L);
+    CLIP("clip", "video", 128L * 1024L * 1024L),
+    AUDIO("audio", "video", 32L * 1024L * 1024L);
 
     val thumbnail get() = this == THUMB || this == POSTER
-    val resumableImage get() = this == FULL || this == LOSSLESS || this == CLIP
-    val pool: RichMediaCachePool get() = if (this == CLIP) RichMediaCachePool.VIDEO else RichMediaCachePool.IMAGE
+    val resumableImage get() = this == FULL || this == LOSSLESS || this == CLIP || this == AUDIO
+    val pool: RichMediaCachePool get() = if (this == CLIP || this == AUDIO) RichMediaCachePool.VIDEO else RichMediaCachePool.IMAGE
 
     companion object {
         fun fromWire(wire: String?): RichMediaVariant? = entries.firstOrNull { it.wire == wire }

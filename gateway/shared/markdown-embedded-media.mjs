@@ -5,7 +5,7 @@ const MAX_DOCUMENT_EMBEDDED_IMAGES = 64;
 const MAX_HTML_EMBEDDED_TEXT_ASSETS = 12;
 export const INLINE_HTML_MEDIA_PREFIX = "__pocket_inline/";
 const SUPPORTED_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
-const SUPPORTED_HTML_MEDIA_EXT = /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i;
+const SUPPORTED_HTML_MEDIA_EXT = /\.(?:png|jpe?g|webp|gif|bmp|mp4|mp3)$/i;
 const SUPPORTED_HTML_PAGE_EXT = /\.(?:html|htm)$/i;
 const HTML_TEXT_ASSET_MIME = Object.freeze({
   ".css": "text/css",
@@ -410,7 +410,7 @@ export function extractHtmlImageRefs(
   }
 
   // 3. Quoted relative media filenames/paths inside inline scripts/JSON galleries
-  const quotedMediaRe = /["']([^"'\r\n<>]{1,512}?\.(?:png|jpe?g|webp|gif|bmp|mp4)(?:[?#][^"'\r\n<>]{0,128})?)["']/gi;
+  const quotedMediaRe = /["']([^"'\r\n<>]{1,512}?\.(?:png|jpe?g|webp|gif|bmp|mp4|mp3)(?:[?#][^"'\r\n<>]{0,128})?)["']/gi;
   for (const m of content.matchAll(quotedMediaRe)) {
     tryAdd(m[1] ?? "");
     if (out.length >= maxImages) return out;

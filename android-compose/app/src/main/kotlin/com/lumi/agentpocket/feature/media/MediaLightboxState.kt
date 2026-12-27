@@ -331,6 +331,17 @@ internal fun isVideoAttachment(mimeType: String, fileName: String): Boolean {
         lower.endsWith(".m4v")
 }
 
+internal fun isAudioAttachment(mimeType: String, fileName: String): Boolean {
+    if (mimeType.startsWith("audio/", ignoreCase = true)) return true
+    val lower = fileName.lowercase(Locale.ROOT)
+    return lower.endsWith(".mp3") ||
+        lower.endsWith(".wav") ||
+        lower.endsWith(".m4a") ||
+        lower.endsWith(".ogg") ||
+        lower.endsWith(".flac") ||
+        lower.endsWith(".aac")
+}
+
 /**
  * Ref-counted orientation lock coordinator for full-screen media lightboxes (P-3M9).
  *

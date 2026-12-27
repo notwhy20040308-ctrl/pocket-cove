@@ -60,6 +60,9 @@ private val NON_PLATFORM_URI_SCHEMES = setOf(
     "javascript", "about", "blob", "ws", "wss", "intent", "market",
     "content", "android", "conversation", "session", "ssh", "git", "urn",
 )
+private val KNOWN_CORE_AGENT_PLATFORM_PREFIXES = setOf(
+    "codex", "antigravity", "agy", "claude", "gemini", "opencode",
+)
 private val KNOWN_PLATFORM_SESSION_ID_REGEX = Regex(
     "^([a-z][a-z0-9_-]{1,23}):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[A-Za-z0-9][A-Za-z0-9_.-]{7,127})$",
     RegexOption.IGNORE_CASE
@@ -81,13 +84,28 @@ private val UUID_LIKE_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
  */
 internal object SessionTitleRegistry {
     private val titles = ConcurrentHashMap<Pair<String, String>, String>()
+    private val observedPrefixes = ConcurrentHashMap.newKeySet<String>()
     var version by mutableIntStateOf(0)
         private set
+
+    private fun recordPrefix(sessionId: String) {
+        val colon = sessionId.indexOf(':')
+        if (colon > 0) {
+            val prefix = sessionId.substring(0, colon).lowercase(Locale.ROOT)
+            if (SESSION_PREFIX_REGEX.matches(prefix) && prefix !in NON_PLATFORM_URI_SCHEMES) {
+                observedPrefixes.add(prefix)
+            }
+        }
+    }
+
+    fun hasPlatformPrefix(prefix: String): Boolean =
+        observedPrefixes.contains(prefix.lowercase(Locale.ROOT))
 
     fun update(hostId: String, sessions: List<PocketModels.SessionItem>) {
         var changed = false
         for (s in sessions) {
             val id = s.id?.trim().orEmpty()
+            if (id.isNotEmpty()) recordPrefix(id)
             val title = s.displayTitle?.trim().orEmpty()
             if (id.isNotEmpty() && title.isNotEmpty() && !title.equals(id, ignoreCase = true)) {
                 val prev = titles.put(hostId to id, title)
@@ -101,6 +119,7 @@ internal object SessionTitleRegistry {
         val id = sessionId.trim()
         val clean = title.trim()
         if (id.isNotEmpty() && clean.isNotEmpty()) {
+            recordPrefix(id)
             val prev = titles.put(hostId to id, clean)
             if (prev != clean) version += 1
         }
@@ -111,6 +130,7 @@ internal object SessionTitleRegistry {
     fun lookup(hostId: String, sessionId: String): String? = titles[hostId to sessionId.trim()]
 
     fun clear() {
+        observedPrefixes.clear()
         if (titles.isNotEmpty()) {
             titles.clear()
             version += 1
@@ -130,9 +150,13 @@ internal fun parseKnownPlatformSessionId(raw: String?): String? {
     val match = KNOWN_PLATFORM_SESSION_ID_REGEX.matchEntire(trimmed) ?: return null
     val prefix = match.groupValues[1].lowercase(Locale.ROOT)
     if (prefix in NON_PLATFORM_URI_SCHEMES) return null
+    val isKnownPlatform = prefix in KNOWN_CORE_AGENT_PLATFORM_PREFIXES ||
+        PocketExtensionRegistry.resolveChatPlatform(prefix) != null ||
+        SessionTitleRegistry.hasPlatformPrefix(prefix)
+    if (!isKnownPlatform) return null
     val native = match.groupValues[2]
     if (".." in native || native.endsWith('.')) return null
-    if ((prefix == "codex" || prefix == "antigravity") && !UUID_LIKE_REGEX.matches(native)) return null
+    if ((prefix == "codex" || prefix == "antigravity" || prefix == "agy") && !UUID_LIKE_REGEX.matches(native)) return null
     val normalizedNative = if (UUID_LIKE_REGEX.matches(native)) native.lowercase(Locale.ROOT) else native
     return "$prefix:$normalizedNative"
 }

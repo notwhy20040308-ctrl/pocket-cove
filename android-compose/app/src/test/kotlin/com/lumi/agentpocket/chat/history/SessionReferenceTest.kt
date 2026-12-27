@@ -302,10 +302,24 @@ class SessionReferenceTest {
         assertNull(parseKnownPlatformSessionId("codex:01a23d1e..."))
         assertNull(parseKnownPlatformSessionId("codex:01a23d1e"))
         assertNull(parseKnownPlatformSessionId("antigravity:abcd1234..."))
-        assertNull(parseKnownPlatformSessionId("lumi:session..123"))
-        assertEquals("lumi:session-alpha-01", parseKnownPlatformSessionId("lumi:session-alpha-01"))
+        assertNull(parseKnownPlatformSessionId("claude:session..123"))
+        assertEquals("claude:session-alpha-01", parseKnownPlatformSessionId("claude:session-alpha-01"))
         assertEquals(abbreviated, rewriteMarkdownWithRichLinks(abbreviated, emptyList()))
         assertTrue(extractInlineSessionMentions(abbreviated).isEmpty())
+
+        // Non-platform tool/skill/command identifiers must never become clickable session links or jump chips.
+        val skillSample = "用 `audiogen:generate-audio`、`blender:render-scene` 和 `mcp:list-tools` 生成音效，另含裸串 audiogen:11111111-2222-3333-4444-555555555555。"
+        assertNull(parseKnownPlatformSessionId("audiogen:generate-audio"))
+        assertNull(parseKnownPlatformSessionId("blender:render-scene"))
+        assertNull(parseKnownPlatformSessionId("mcp:list-tools"))
+        assertNull(parseKnownPlatformSessionId("audiogen:11111111-2222-3333-4444-555555555555"))
+        assertEquals(skillSample, rewriteMarkdownWithRichLinks(skillSample, emptyList()))
+        assertTrue(extractInlineSessionMentions(skillSample).isEmpty())
+
+        // Dynamically observed platform prefixes from real directory sessions stay recognized (while still blocking "..").
+        SessionTitleRegistry.put("customagent:session-room-01", "自定义代理会话")
+        assertEquals("customagent:session-room-01", parseKnownPlatformSessionId("customagent:session-room-01"))
+        assertNull(parseKnownPlatformSessionId("customagent:session..123"))
 
         SessionTitleRegistry.clear()
     }

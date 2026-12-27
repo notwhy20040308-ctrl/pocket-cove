@@ -318,7 +318,7 @@ internal fun parseSingleEmbeddedMediaRef(rawObj: JSONObject?): PocketModels.Rich
         if (optString("kind", "").isBlank()) put("kind", "image")
     }
     val parsed = PocketModels.parseRichRefs(JSONArray().put(synthetic), "x").firstOrNull() ?: return null
-    return parsed.takeIf { it.isFetchableImage() || it.isPlayableClip() }
+    return parsed.takeIf { it.isFetchableImage() || it.isPlayableClip() || it.isPlayableAudio() }
 }
 
 internal fun parseEmbeddedDocumentMedia(

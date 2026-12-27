@@ -67,13 +67,14 @@ export function delegationOperation(method, target) {
 }
 export const handoffPath = "/api/device/handoff";
 export const attachmentDownload = (target) => /^\/api\/attachments\/att-\d{8}-[a-f0-9-]{36}(?:\?thumb=1)?$/.test(target);
-const mediaRoute = /^\/api\/agents\/sessions\/(([a-z][a-z0-9_-]{0,31})(?::|%3[Aa])[a-zA-Z0-9_-]{1,128})\/media\/([A-Za-z0-9_-]{22})\/(thumb|full|poster|clip|lossless)$/;
+const mediaRoute = /^\/api\/agents\/sessions\/(([a-z][a-z0-9_-]{0,31})(?::|%3[Aa])[a-zA-Z0-9_-]{1,128})\/media\/([A-Za-z0-9_-]{22})\/(thumb|full|poster|clip|lossless|audio)$/;
 export const mediaDownloadProfiles = Object.freeze({
   thumb: "thumb",
   poster: "thumb",
   full: "inline",
   clip: "artifact",
   lossless: "artifact",
+  audio: "attachment",
 });
 export function mediaDownload(target) {
   const match = mediaRoute.exec(target);
@@ -362,7 +363,7 @@ const readWirePaths = [
   ...[apkPath, deltaPath].map(path => ({ pattern: path.source, kind: "download/package" })),
   { pattern: "^" + sessionsPath + "/[^/?]+/browser/frame$", kind: "download/artifact" },
   ...Object.entries(mediaDownloadProfiles).map(([variant, profile]) => ({
-    pattern: mediaRoute.source.replace("(thumb|full|poster|clip|lossless)", variant),
+    pattern: mediaRoute.source.replace("(thumb|full|poster|clip|lossless|audio)", variant),
     kind: "download/" + profile,
   })),
 ];

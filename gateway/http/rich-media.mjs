@@ -7,16 +7,16 @@ export async function downloadMedia(media, route, req, res, shutdown) {
   const abort = () => closed.abort();
   res.once("close", abort);
   try {
-    const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(route.variant === "clip" ? 180000 : 11000)]);
+    const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(route.variant === "clip" ? 180000 : route.variant === "audio" ? 60000 : 11000)]);
     const validator = req.headers["if-none-match"]?.replace(/^W\//, "");
     const { bytes, etag, seconds, stream, span, total } = await media.read(route, signal, validator,
       { range:req.headers.range, ifRange:req.headers["if-range"] });
     if (res.destroyed) { stream?.destroy(); return; }
     const headers = { etag, "cache-control": "private, max-age=" + seconds + ", immutable", "x-content-type-options": "nosniff" };
     if (validator === etag) return res.writeHead(304, headers).end();
-    const kind = route.variant === "clip" || route.variant === "poster" ? "video" : "image";
+    const kind = route.variant === "clip" || route.variant === "poster" ? "video" : route.variant === "audio" ? "audio" : "image";
     headers["content-type"] = previewContentType(kind, route.variant);
-    if (route.variant === "clip") {
+    if (route.variant === "clip" || route.variant === "audio") {
       headers["accept-ranges"] = "bytes";
       if (!span) {
         res.setHeader("content-range", "bytes */" + total);

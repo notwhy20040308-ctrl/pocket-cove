@@ -73,6 +73,11 @@ internal fun resolveRichImageRefs(node: PocketModels.TurnNode): List<PocketModel
     return node.richRefs.filter { it.isFetchableImage() || it.isPlayableClip }
 }
 
+internal fun resolveRichAudioRefs(node: PocketModels.TurnNode): List<PocketModels.RichMediaRef> {
+    if (node.role == "user" || node.richRefs.isEmpty()) return emptyList()
+    return node.richRefs.filter { it.isPlayableAudio }
+}
+
 internal sealed interface ChatRichMediaBlock {
     data class Text(
         val text: String,

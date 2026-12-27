@@ -27,7 +27,7 @@ internal class AttachmentController(
             showToast(MAX_ATTACHMENTS_PICK_TOAST)
             return
         }
-        val mime = appContext.contentResolver.getType(uri) ?: if (preferImage) "image/jpeg" else "application/octet-stream"
+        val rawMime = appContext.contentResolver.getType(uri) ?: if (preferImage) "image/jpeg" else "application/octet-stream"
         var name = if (preferImage) "image.jpg" else "file.bin"
         try {
             appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -35,6 +35,7 @@ internal class AttachmentController(
             }
         } catch (_: Exception) {
         }
+        val mime = normalizeUploadedAttachmentMime(rawMime, name)
         val item = PendingAttachmentItem(
             name = name,
             mimeType = mime,

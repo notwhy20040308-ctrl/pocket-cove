@@ -14,13 +14,27 @@ const types = new Map([
   ["image/jpeg", ".jpg"], ["image/png", ".png"], ["image/webp", ".webp"],
   ["image/gif", ".gif"], ["image/bmp", ".bmp"], ["image/avif", ".avif"], ["application/pdf", ".pdf"],
   ["text/plain", ".txt"], ["application/zip", ".zip"], ["video/mp4", ".mp4"],
+  ["audio/mpeg", ".mp3"], ["audio/wav", ".wav"], ["audio/mp4", ".m4a"],
+  ["audio/ogg", ".ogg"], ["audio/flac", ".flac"], ["audio/aac", ".aac"], ["audio/webm", ".weba"],
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"],
 ]);
+const audioExtToMime = new Map([
+  [".mp3", "audio/mpeg"], [".wav", "audio/wav"], [".m4a", "audio/mp4"],
+  [".ogg", "audio/ogg"], [".flac", "audio/flac"], [".aac", "audio/aac"], [".weba", "audio/webm"],
+]);
 const raster = (type) => types.has(type) && type.startsWith("image/");
-const mime = (value) => {
+const mime = (value, name = "") => {
   const type = value?.split(";")[0].trim().toLowerCase();
   if (type === "image/jpg") return "image/jpeg";
-  return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type ?? "") ? type : "application/octet-stream";
+  if (type === "audio/mp3" || type === "audio/x-mpeg" || type === "audio/mpeg3" || type === "audio/x-mpeg-3") return "audio/mpeg";
+  if (type === "audio/x-wav" || type === "audio/wave" || type === "audio/vnd.wave") return "audio/wav";
+  if (type === "audio/x-m4a") return "audio/mp4";
+  const normalized = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type ?? "") ? type : "application/octet-stream";
+  if (normalized === "application/octet-stream" && typeof name === "string") {
+    const ext = /\.([a-z0-9]{2,5})$/i.exec(name.trim())?.[0]?.toLowerCase();
+    if (ext && audioExtToMime.has(ext)) return audioExtToMime.get(ext);
+  }
+  return normalized;
 };
 
 function fileName(value) {
@@ -55,14 +69,16 @@ async function multipart(req) {
   } catch { throw new HttpError(400, "INVALID_ATTACHMENT", "表单需要一个 file 附件"); }
   if (!value || typeof value === "string") throw new HttpError(400, "INVALID_ATTACHMENT", "表单需要一个 file 附件");
   if (value.size > maxBytes) throw limitError();
-  return { name: fileName(value.name), mediaType: mime(value.type), input: value.stream() };
+  const safeName = fileName(value.name);
+  return { name: safeName, mediaType: mime(value.type, safeName), input: value.stream() };
 }
 
 function raw(req) {
   let name;
   try { name = decodeURIComponent((req.headers["x-attachment-name"] ?? "").replaceAll("+", " ")); }
   catch { throw new HttpError(400, "INVALID_ATTACHMENT_NAME", "附件名称编码有误"); }
-  return { name: fileName(name), mediaType: mime(req.headers["content-type"]),
+  const safeName = fileName(name);
+  return { name: safeName, mediaType: mime(req.headers["content-type"], safeName),
     input: req.iterator({ destroyOnReturn: false }) };
 }
 
@@ -206,7 +222,8 @@ export async function attachmentStorage(root, {
     if (value.byteLength > fileTransferLimits.maxFileBytes) {
       throw new HttpError(413, "ATTACHMENT_TOO_LARGE", "分块文件上限为 64 MiB");
     }
-    return { name: fileName(value.name), mediaType: mime(value.mediaType),
+    const safeName = fileName(value.name);
+    return { name: safeName, mediaType: mime(value.mediaType, safeName),
       session: value.sessionId, byteLength: value.byteLength, sha256: value.sha256 };
   }
 

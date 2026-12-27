@@ -562,6 +562,7 @@ internal fun UnifiedMessageBubble(
                         toolCapsuleInMetadata = processInMetadata,
                     )
                     val richImages = remember(node.id, node.richRefs) { resolveRichImageRefs(node) }
+                    val richAudios = remember(node.id, node.richRefs) { resolveRichAudioRefs(node) }
                     val richMediaLayout = remember(node.id, isUser, node.status, node.fullText, node.richRefs) {
                         if (!isUser && node.status != "streaming" && node.richRefs.isNotEmpty() && node.fullText.isNotBlank()) {
                             splitChatMessageRichMediaBlocks(node.fullText, node.richRefs)
@@ -673,6 +674,19 @@ internal fun UnifiedMessageBubble(
                             palette = palette,
                             onOpenLightbox = onRichMediaTap,
                             lightboxGallery = lightboxGallery,
+                        )
+                    }
+                    if (richAudios.isNotEmpty()) {
+                        if (node.fullText.isNotBlank() || trailingRichMedia.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        RichMediaAudioList(
+                            sessionId = sessionId,
+                            messageId = node.id,
+                            refs = richAudios,
+                            resources = resources,
+                            nightMode = night,
+                            palette = palette,
                         )
                     }
                     if (node.documentRefs.isNotEmpty() && onOpenMarkdownDoc != null) {

@@ -268,4 +268,52 @@ class RichMediaContractTest {
         assertEquals("**详情** · [example.org/guide](https://example.org/guide?q=1#s)", mdRewritten)
     }
 
+    @Test
+    fun parsesPlayableMp3AudioRefsSandboxHeadersAndAttachmentMimeNormalization() {
+        val text = "试听 火苗音效.mp3"
+        val audioObj = JSONObject()
+            .put("start", text.indexOf("火苗音效.mp3"))
+            .put("end", text.length)
+            .put("kind", "audio")
+            .put("label", "火苗音效.mp3")
+            .put("mediaId", "AbCdEfGhIjKlMnOpQrStUv")
+            .put("revision", "b".repeat(64))
+            .put("expiresAt", "2099-01-01T00:00:00.000Z")
+            .put("variants", JSONArray(listOf("audio")))
+            .put("sizeBytes", 844)
+            .put("durationMs", 2400)
+        val msg = JSONObject()
+            .put("id", "msg-audio")
+            .put("role", "assistant")
+            .put("status", "final")
+            .put("text", text)
+            .put("richRefs", JSONArray().put(audioObj))
+        val turn = PocketModels.buildMapFromMessages("codex:s1", listOf(msg)).turns.single()
+        val audios = resolveRichAudioRefs(turn)
+        assertEquals(1, audios.size)
+        assertTrue(resolveRichImageRefs(turn).isEmpty())
+        val ref = audios.single()
+        assertTrue(ref.isPlayableAudio)
+        assertTrue(ref.supportsVariant(RichMediaVariant.AUDIO))
+        assertFalse(ref.supportsVariant(RichMediaVariant.CLIP))
+        assertEquals(
+            "/api/agents/sessions/codex%3As1/media/AbCdEfGhIjKlMnOpQrStUv/audio",
+            RichMediaClient.buildMediaPath("codex:s1", ref.mediaId, RichMediaVariant.AUDIO),
+        )
+
+        // HTML document embedded media accepts audio refs + .mp3 sandbox detection
+        val embedded = parseSingleEmbeddedMediaRef(audioObj)
+        assertNotNull(embedded)
+        assertTrue(embedded!!.isPlayableAudio)
+        assertTrue(isSupportedDynamicHtmlMediaKey("sfx/fire.mp3"))
+        assertEquals("audio/mpeg", detectCachedMediaMimeType(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0), "sfx/fire.mp3"))
+        assertEquals("audio/mpeg", detectCachedMediaMimeType(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00), "sfx/raw.mp3"))
+
+        // Attachment audio detection and MIME normalization
+        assertTrue(isAudioAttachment("audio/mpeg", "clip.bin"))
+        assertTrue(isAudioAttachment("application/octet-stream", "fire.mp3"))
+        assertEquals("audio/mpeg", normalizeUploadedAttachmentMime("audio/mp3", "fire.bin"))
+        assertEquals("audio/mpeg", normalizeUploadedAttachmentMime("application/octet-stream", "fire.mp3"))
+        assertEquals("audio/wav", normalizeUploadedAttachmentMime("audio/x-wav", "hit.wav"))
+    }
 }

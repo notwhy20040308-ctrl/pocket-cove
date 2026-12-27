@@ -174,7 +174,7 @@ export function imageStorage({
     }
     return found;
   }
-  async function openClip(request, signal) {
+  async function openStream(request, signal, variant = "clip") {
     await acquire("full", signal);
     const proc = spawn(python, ["-I", "-B", "-X", "utf8", worker], {
       windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
@@ -195,7 +195,7 @@ export function imageStorage({
     signal?.addEventListener("abort", abort, { once:true });
     if (signal?.aborted) abort();
     proc.stdin.on("error", () => {});
-    proc.stdin.end(JSON.stringify({ ...request, variant:"clip" }) + "\n");
+    proc.stdin.end(JSON.stringify({ ...request, variant }) + "\n");
     const source = proc.stdout[Symbol.asyncIterator]();
     try {
       let head = Buffer.alloc(0);
@@ -230,6 +230,8 @@ export function imageStorage({
       return stream;
     } catch (error) { abort(); throw error; }
   }
+  const openClip = (request, signal) => openStream(request, signal, "clip");
+  const openAudio = (request, signal) => openStream(request, signal, "audio");
   async function prepareClip(request, signal) {
     signal?.throwIfAborted();
     await ensurePreviewDir();
@@ -280,7 +282,7 @@ export function imageStorage({
     return createReadStream(file, { start, end });
   }
   return {
-    inspect, inspectFiles, openClip, prepareClip, openPreparedClip,
+    inspect, inspectFiles, openClip, openAudio, prepareClip, openPreparedClip,
     async probe(request, signal) {
       return (await inspect(request, signal)).identity;
     },

@@ -64,6 +64,7 @@ internal fun PocketModels.RichMediaRef.supportsVariant(variant: RichMediaVariant
     RichMediaVariant.LOSSLESS -> supportsLossless()
     RichMediaVariant.POSTER -> isPlayableClip && "poster" in variants
     RichMediaVariant.CLIP -> isPlayableClip
+    RichMediaVariant.AUDIO -> isPlayableAudio
 }
 
 internal sealed class RichMediaOutcome {
@@ -109,12 +110,14 @@ internal class PocketHttpRichMediaTransport(
             try {
                 val readTimeout = when {
                     request.path.endsWith("/clip") -> 90_000
+                    request.path.endsWith("/audio") -> 60_000
                     request.path.endsWith("/lossless") -> 45_000
                     request.path.endsWith("/full") -> 30_000
                     else -> 14_000
                 }
                 val headers = mutableMapOf("Accept" to when {
                     request.path.endsWith("/clip") -> "video/mp4"
+                    request.path.endsWith("/audio") -> "audio/mpeg"
                     request.path.endsWith("/lossless") -> "image/png"
                     else -> "image/webp, image/png, image/jpeg, image/*"
                 })
@@ -263,8 +266,13 @@ internal class RichMediaClient(
             sessionId = sessionId,
             revision = ref.revision,
             variant = variant,
-            encodingVersion = if (variant == RichMediaVariant.POSTER || variant == RichMediaVariant.LOSSLESS || variant == RichMediaVariant.CLIP)
-                "v2" else RichMediaCacheKey.DEFAULT_ENCODING_VERSION
+            encodingVersion = if (variant == RichMediaVariant.POSTER || variant == RichMediaVariant.LOSSLESS ||
+                variant == RichMediaVariant.CLIP || variant == RichMediaVariant.AUDIO
+            ) {
+                "v2"
+            } else {
+                RichMediaCacheKey.DEFAULT_ENCODING_VERSION
+            }
         )
 
     fun openClip(sessionId: String, ref: PocketModels.RichMediaRef): ClipRangeReader {
@@ -290,6 +298,17 @@ internal class RichMediaClient(
             return RichMediaOutcome.Failed("Unavailable format")
         }
         return fetchVariant(sessionId, messageId, ref, RichMediaVariant.CLIP, forceRevalidate = false)
+    }
+
+    suspend fun loadAudioFile(
+        sessionId: String,
+        messageId: String,
+        ref: PocketModels.RichMediaRef
+    ): RichMediaOutcome {
+        if (!ref.supportsVariant(RichMediaVariant.AUDIO)) {
+            return RichMediaOutcome.Failed("Unavailable format")
+        }
+        return fetchVariant(sessionId, messageId, ref, RichMediaVariant.AUDIO, forceRevalidate = false)
     }
 
     fun getCachedBitmap(sessionId: String, ref: PocketModels.RichMediaRef, variant: RichMediaVariant, maxDimPx: Int): Bitmap? {
@@ -535,11 +554,18 @@ internal class RichMediaClient(
             }
 
             response.use { resp ->
-                if (resp.status in 200..299 && key.variant in setOf(RichMediaVariant.POSTER, RichMediaVariant.LOSSLESS, RichMediaVariant.CLIP)) {
+                if (resp.status in 200..299 && key.variant in setOf(
+                        RichMediaVariant.POSTER,
+                        RichMediaVariant.LOSSLESS,
+                        RichMediaVariant.CLIP,
+                        RichMediaVariant.AUDIO,
+                    )
+                ) {
                     val expected = when (key.variant) {
                         RichMediaVariant.POSTER -> "image/webp"
                         RichMediaVariant.LOSSLESS -> "image/png"
                         RichMediaVariant.CLIP -> "video/mp4"
+                        RichMediaVariant.AUDIO -> "audio/mpeg"
                         else -> ""
                     }
                     if (expected.isNotEmpty() && !resp.contentType.substringBefore(';').trim().equals(expected, true)) {
@@ -709,7 +735,13 @@ internal class RichMediaClient(
         try {
             stream.use { input ->
                 FileOutputStream(reservation.partFile, append).use { output ->
-                    val buffer = ByteArray(if (reservation.key.variant == RichMediaVariant.CLIP) 64 * 1024 else 16 * 1024)
+                    val buffer = ByteArray(
+                        if (reservation.key.variant == RichMediaVariant.CLIP || reservation.key.variant == RichMediaVariant.AUDIO) {
+                            64 * 1024
+                        } else {
+                            16 * 1024
+                        }
+                    )
                     while (true) {
                         if (cancelFlag.get()) {
                             keepForResume = reservation.key.variant.resumableImage &&

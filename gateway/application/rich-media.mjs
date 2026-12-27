@@ -200,7 +200,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           owner && owner !== gatewayId?.toLowerCase() ? true : sessionTargetAllowed(target) && !hidden?.has(target), documentTarget, relativeImageTarget)
       : value => [value];
     const nodes = [...referencedNodes(text, references?.refs, prose, hidden)];
-    const paths = [...new Set(nodes.filter(n => n.kind === "image" || n.kind === "video").map(n => n.file))];
+    const paths = [...new Set(nodes.filter(n => n.kind === "image" || n.kind === "video" || n.kind === "audio").map(n => n.file))];
     const allowed = paths.length ? rootsFor(key, workspace) : [];
     const eligible = paths.filter(file => isAllowedFile(allowed, file));
     let batch;
@@ -215,7 +215,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       const ref = { start, end: output.length, label: n.label, kind: n.kind };
       if (n.kind === "session") richRefs.push({ ...ref, sessionId: n.sessionId });
       if (n.kind === "link") richRefs.push({ ...ref, href: n.href });
-      if (n.kind !== "image" && n.kind !== "video") continue;
+      if (n.kind !== "image" && n.kind !== "video" && n.kind !== "audio") continue;
       if (!eligible.includes(n.file)) continue;
       if (!state) {
         state = messages.get(msgKey);
@@ -237,6 +237,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       }
       const { identity, ...preview } = metadata;
       if (n.kind === "video" && !preview.variants?.includes("clip")) continue;
+      if (n.kind === "audio" && !preview.variants?.includes("audio")) continue;
       if (messages.get(msgKey) !== state || state.until <= clock()) continue;
       const slot = n.file.replaceAll("/", "\\").toLowerCase();
       let grant = state.files.get(slot);
@@ -391,7 +392,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       const { transcode: _transcode, ...publicPreview } = preview;
       results.push({
         target: item.target,
-        kind: publicPreview.kind || "image",
+        kind: publicPreview.kind || (/\.mp3$/i.test(item.file) ? "audio" : /\.mp4$/i.test(item.file) ? "video" : "image"),
         label: item.label,
         ...publicPreview,
         mediaId: grant.id,
@@ -538,7 +539,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     const { transcode: _transcode, ...publicPreview } = preview;
     return {
       target: cleanTarget,
-      kind: publicPreview.kind || "image",
+      kind: publicPreview.kind || (/\.mp3$/i.test(resolved.file) ? "audio" : /\.mp4$/i.test(resolved.file) ? "video" : "image"),
       label: resolved.fileName,
       ...publicPreview,
       mediaId: grant.id,
@@ -641,23 +642,24 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     const evidence = await requireSource(true);
     const request = Buffer.isBuffer(evidence) ? { ...grant.request, bytes:evidence } : grant.request;
     if (grant.until <= clock()) throw gone();
-    if (variant === "clip") {
-      let etag = '"' + revision(["clip", grant.identity]) + '"';
+    if (variant === "clip" || variant === "audio") {
+      let etag = '"' + revision([variant, grant.identity]) + '"';
       let total = grant.preview.sizeBytes;
       let prepared;
       let span;
       let stream;
       try {
-        if (grant.preview.transcode && storage.prepareClip) {
+        if (variant === "clip" && grant.preview.transcode && storage.prepareClip) {
           prepared = await storage.prepareClip({ ...request, identity: grant.identity, durationMs: grant.preview.durationMs }, signal);
           etag = '"' + revision(["clip", prepared.profile, grant.identity]) + '"';
           total = prepared.size;
         }
         span = clipRange(!ifRange || ifRange === etag ? range : undefined, total);
         if (span && validator !== etag) {
+          const openDirect = variant === "audio" ? (storage.openAudio ?? storage.openClip) : storage.openClip;
           stream = prepared
             ? storage.openPreparedClip(prepared.file, span.start, span.end)
-            : await storage.openClip({ ...request, identity:grant.identity, start:span.start, end:span.end }, signal);
+            : await openDirect({ ...request, identity:grant.identity, start:span.start, end:span.end }, signal);
         } else if (!prepared) {
           await storage.probe({ ...request, identity:grant.identity }, signal);
         }

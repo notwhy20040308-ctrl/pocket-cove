@@ -1225,6 +1225,10 @@
     <string name="rich_media_clip">短录屏</string>
     <string name="rich_media_play_clip">播放录屏 %1$s</string>
     <string name="rich_media_clip_failed">录屏播放失败，可重新加载。</string>
+    <string name="rich_media_audio">音频</string>
+    <string name="rich_media_play_audio">播放音频 %1$s</string>
+    <string name="rich_media_audio_failed">音频播放失败，可重试。</string>
+    <string name="rich_media_audio_loading">正在加载音频…</string>
     <string name="rich_media_play">播放</string>
     <string name="rich_media_pause">暂停</string>
     <string name="rich_media_lossless">查看无损图</string>

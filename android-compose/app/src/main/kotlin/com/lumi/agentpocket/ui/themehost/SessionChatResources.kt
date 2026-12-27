@@ -114,6 +114,11 @@ internal class SessionChatResources(
         return client.loadClipFile(parentSessionId, messageId, ref)
     }
 
+    override suspend fun richMediaAudioFile(messageId: String, ref: PocketModels.RichMediaRef): RichMediaOutcome {
+        val client = richMediaClient ?: return RichMediaOutcome.Failed(ctx.localizedString(R.string.rich_media_channel_not_ready))
+        return client.loadAudioFile(parentSessionId, messageId, ref)
+    }
+
     override suspend fun richMediaLossless(messageId: String, ref: PocketModels.RichMediaRef): Pair<android.graphics.Bitmap?, RichMediaOutcome> {
         val client = richMediaClient ?: return null to RichMediaOutcome.Failed(ctx.localizedString(R.string.rich_media_channel_not_ready))
         return client.loadFullBitmap(parentSessionId, messageId, ref, 0, RichMediaVariant.LOSSLESS)

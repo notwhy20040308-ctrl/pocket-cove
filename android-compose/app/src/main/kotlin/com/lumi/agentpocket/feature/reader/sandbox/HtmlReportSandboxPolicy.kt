@@ -275,7 +275,7 @@ internal val DOCUMENT_ASSET_HEADERS = mapOf(
 
 private val FORBIDDEN_ENCODED_PATH_REGEX = Regex("""%(?:00|2e|2f|5c)""", RegexOption.IGNORE_CASE)
 private val DYNAMIC_HTML_IMAGE_EXTS = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
-private val DYNAMIC_HTML_MEDIA_EXTS = DYNAMIC_HTML_IMAGE_EXTS + ".mp4"
+private val DYNAMIC_HTML_MEDIA_EXTS = DYNAMIC_HTML_IMAGE_EXTS + listOf(".mp4", ".mp3")
 private val DOCUMENT_HTML_PAGE_EXTS = listOf(".html", ".htm")
 
 internal fun isSupportedDynamicHtmlImageKey(assetKey: String): Boolean {
@@ -558,9 +558,27 @@ internal fun detectCachedMediaMimeType(headerBytes: ByteArray, assetKey: String)
     ) {
         return "video/mp4"
     }
+    if (headerBytes.size >= 3 &&
+        headerBytes[0] == 'I'.code.toByte() &&
+        headerBytes[1] == 'D'.code.toByte() &&
+        headerBytes[2] == '3'.code.toByte()
+    ) {
+        return "audio/mpeg"
+    }
+    if (headerBytes.size >= 3 &&
+        (headerBytes[0].toInt() and 0xFF) == 0xFF &&
+        (headerBytes[1].toInt() and 0xE0) == 0xE0 &&
+        (headerBytes[1].toInt() and 0x18) != 0x08 &&
+        (headerBytes[1].toInt() and 0x06) != 0x00 &&
+        (headerBytes[2].toInt() and 0xF0) != 0xF0 &&
+        (headerBytes[2].toInt() and 0x0C) != 0x0C
+    ) {
+        return "audio/mpeg"
+    }
     val lower = assetKey.lowercase(Locale.ROOT)
     return when {
         lower.endsWith(".mp4") -> "video/mp4"
+        lower.endsWith(".mp3") -> "audio/mpeg"
         lower.endsWith(".svg") -> "image/svg+xml"
         lower.endsWith(".png") -> "image/png"
         lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"

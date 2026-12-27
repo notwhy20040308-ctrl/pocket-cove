@@ -1225,6 +1225,10 @@
     <string name="rich_media_clip">Short recording</string>
     <string name="rich_media_play_clip">Play recording %1$s</string>
     <string name="rich_media_clip_failed">Could not play this recording.</string>
+    <string name="rich_media_audio">Audio</string>
+    <string name="rich_media_play_audio">Play audio %1$s</string>
+    <string name="rich_media_audio_failed">Could not play this audio.</string>
+    <string name="rich_media_audio_loading">Loading audio…</string>
     <string name="rich_media_play">Play</string>
     <string name="rich_media_pause">Pause</string>
     <string name="rich_media_lossless">Lossless PNG</string>
