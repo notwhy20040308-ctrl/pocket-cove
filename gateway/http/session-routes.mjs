@@ -135,7 +135,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       writable: !config.holdSessionWrites,
       hasCancelNative: Boolean(adapter?.cancelNativeQueued),
       canSteer: supportsQueuePromotion(session),
-      projectHistory: adapter?.historyDeliveryReferences === true,
+      projectHistory: history.projectHistory ?? (adapter?.historyDeliveryReferences === true),
       ...history,
     });
     if (nativeInputs === undefined) snapshot.pendingOperationsTruncated = true;
@@ -326,7 +326,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         }
       }
       json(res, 200, {
-        ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status, { fullQueueText })),
+        ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status, { fullQueueText, ...(runtime ? { projectHistory: false } : {}) })),
         scheduledTasks,
         ...(creationProvenance ? { creationProvenance } : {}),
       });

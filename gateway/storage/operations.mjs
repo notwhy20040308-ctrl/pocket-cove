@@ -385,6 +385,8 @@ function receiptView(row, attempt, id, { includeText = false } = {}) {
     ...(ticket ? { nativeRef: ticket, ticket } : {}),
     ...(saved.messageId ? { messageId: saved.messageId } : {}),
     ...(reasonCode ? { reasonCode } : {}),
+    ...(state === "rejected" && typeof saved.message === "string" && saved.message ? { errorMessage: saved.message } : {}),
+    ...(saved.errorDetail ? { errorDetail: saved.errorDetail } : {}),
     ...(row.wait_reason ? { waitReason: row.wait_reason } : {}),
     ...(row.waiting_ahead ? { waitingAhead: row.waiting_ahead } : {}),
     ...storedIdentity(row),
@@ -1301,8 +1303,16 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
           ? fact.state === "queued" ? "native_queued" : "consumed"
           : row.dispatch_mode == null ? defaultQueueDisposition(tracked, fact.state, row.queue_disposition ?? saved.queueDisposition) : undefined;
         const failedTurn = fact.state === "completed" && fact.turnOutcome === "error" && fact.reasonCode === "NATIVE_TURN_FAILED";
+        const failedMessage = failedTurn
+          ? (typeof fact.errorDetail?.message === "string" && fact.errorDetail.message.trim()
+            ? fact.errorDetail.message.trim().slice(0, 2000)
+            : typeof fact.result === "string" && fact.result.trim()
+              ? fact.result.trim().slice(0, 2000)
+              : "原生会话执行失败，请查看该轮记录")
+          : undefined;
         const next = { messageId: saved.messageId ?? randomUUID(), ticket: nativeRef,
-          ...(failedTurn ? { status: 502, error: fact.reasonCode, message: "原生会话执行失败，请查看该轮记录" } : {}),
+          ...(failedTurn ? { status: 502, error: fact.reasonCode, message: failedMessage } : {}),
+          ...(failedTurn && fact.errorDetail ? { errorDetail: fact.errorDetail } : {}),
           ...(appliedLate ? { lateObservation: true } : {}),
           ...(appliedLate && saved.terminalTracking ? { terminalTracking: saved.terminalTracking } : {}),
           ...(fact.turnOutcome ? { turnOutcome: fact.turnOutcome } : {}),

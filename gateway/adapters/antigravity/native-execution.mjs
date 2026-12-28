@@ -22,6 +22,37 @@ function idleAtRevision(local, count) {
   return local?.status === "CASCADE_RUN_STATUS_IDLE" && local.not_fully_idle === 0 && local.step_count === count;
 }
 
+function extractStepError(step) {
+  const err = step?.errorMessage?.error;
+  if (!err || typeof err !== "object") return undefined;
+  const shortError = typeof err.shortError === "string" && err.shortError.trim() ? err.shortError.trim() : undefined;
+  const modelError = typeof err.modelErrorMessage === "string" && err.modelErrorMessage.trim() ? err.modelErrorMessage.trim() : undefined;
+  const userError = typeof err.userErrorMessage === "string" && err.userErrorMessage.trim() ? err.userErrorMessage.trim() : undefined;
+  const detail = shortError || modelError || userError;
+  let reason;
+  for (const raw of Array.isArray(err.rpcErrorDetails) ? err.rpcErrorDetails : []) {
+    try {
+      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (typeof parsed?.reason === "string" && parsed.reason.trim()) {
+        reason = parsed.reason.trim();
+        break;
+      }
+    } catch { /* ignore malformed rpc detail */ }
+  }
+  const code = err.errorCode != null && Number.isSafeInteger(Number(err.errorCode)) ? Number(err.errorCode) : undefined;
+  const errorNumber = err.userErrorNumber != null && String(err.userErrorNumber).trim() ? String(err.userErrorNumber).trim() : undefined;
+  const errorId = typeof err.errorId === "string" && err.errorId.trim() ? err.errorId.trim() : undefined;
+  if (!detail && code === undefined && !reason && !errorNumber && !errorId) return undefined;
+  return {
+    ...(detail ? { message: detail.slice(0, 2000) } : {}),
+    ...(userError && userError !== detail ? { userMessage: userError.slice(0, 500) } : {}),
+    ...(code !== undefined ? { code } : {}),
+    ...(reason ? { reason } : {}),
+    ...(errorNumber ? { errorNumber } : {}),
+    ...(errorId ? { errorId } : {}),
+  };
+}
+
 function foregroundFinished(steps, executionId, completeTail, backgroundCandidate = false) {
   const sameRun = steps.filter(step => step.metadata?.executionId === executionId);
   const latestInput = sameRun.findLastIndex(step => cascadeField(step.type) === "USER_INPUT");
@@ -75,7 +106,9 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     // An idle foreground on the same trajectory revision can coexist with a running Hub.
     const backgroundActive = localIdle && local.not_fully_idle === 1;
     const foregroundStatus = hubIdle || backgroundActive ? "idle" : "running";
+    const modifiedAt = summary?.lastModifiedTime ? iso(summary.lastModifiedTime) : undefined;
     return { status: foregroundStatus,
+      ...(modifiedAt ? { at: modifiedAt } : {}),
       executionPhase: backgroundActive ? "background_waiting" : hubIdle ? "idle" : "foreground_active",
       idleConfirmed: foregroundStatus === "idle",
       backgroundCandidate: hubRunning && local?.not_fully_idle === 1,
@@ -91,6 +124,17 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     if (view.idleConfirmed && preserveReplyOrder) {
       const cached = turnSnapshots.get(id);
       const closingActive = Boolean(cached?.closing && Date.now() < cached.closing.terminalDeadline);
+      const pendingTurnId = cached?.last?.activeTurnId ?? cached?.closing?.activeTurnId;
+      const knownTerminal = pendingTurnId ? terminalExecutions.get(id + ":" + pendingTurnId) : undefined;
+      if (knownTerminal) {
+        const nextStatus = knownTerminal.outcome === "error" ? "error" : "idle";
+        Object.assign(cached, {
+          status: nextStatus, idleConfirmed: true, last: null, closing: undefined,
+          terminalTurnId: pendingTurnId, terminalStepCount: Number(summary?.stepCount),
+          extensions: view.extensions, checkedAt: Date.now(), observedAt: Date.now(),
+        });
+        return { ...view, status: nextStatus, idleConfirmed: true, currentTurnId: null, extensions: view.extensions };
+      }
       if (cached?.last?.activeTurnId || closingActive) {
         void recentExecution(id, true, fresh, views);
         const status = cached.status ?? "running";
@@ -251,7 +295,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
   function latestExecution(steps) {
     return executionId(steps.findLast(step => executionId(step)));
   }
-  async function confirmTerminal(connection, id, summary, steps, expected, stepOffset, lastReplyIndex, backgroundWaiting = false) {
+  async function confirmTerminal(connection, id, summary, steps, expected, stepOffset, lastReplyIndex, backgroundWaiting = false, aliasTurnIds = []) {
     if (!expected || latestExecution(steps) !== expected) return;
     const latestInput = steps.findLast(step => cascadeField(step.type) === "USER_INPUT");
     if (latestInput && executionId(latestInput) !== expected) return;
@@ -295,12 +339,60 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     if (confirmed?.stepCount == null || Number(confirmed.stepCount) !== Number(summary.stepCount) ||
       !finished(confirmed)) return;
     const outcome = error ? "error" : interrupted ? "interrupted" : "completed";
-    const key = id + ":" + expected;
-    const fact = { turnId: expected, outcome, lastStepIndex: stepOffset + steps.length - 1, result: error ? lastStep.errorMessage?.error?.userErrorMessage : result?.slice(0, 12000) };
-    terminalExecutions.delete(key);
-    terminalExecutions.set(key, fact);
-    if (terminalExecutions.size > 256) terminalExecutions.delete(terminalExecutions.keys().next().value);
+    const errorDetail = error ? extractStepError(lastStep) : undefined;
+    const errorSummary = errorDetail?.message ?? lastStep.errorMessage?.error?.userErrorMessage;
+    const fact = {
+      turnId: expected, outcome, lastStepIndex: stepOffset + steps.length - 1,
+      result: error ? errorSummary?.slice(0, 12000) : result?.slice(0, 12000),
+      ...(errorDetail ? { errorDetail } : {}),
+    };
+    const allTurnIds = new Set([expected, ...(Array.isArray(aliasTurnIds) ? aliasTurnIds.filter(Boolean) : [])]);
+    for (const tid of allTurnIds) {
+      const k = id + ":" + tid;
+      terminalExecutions.delete(k);
+      terminalExecutions.set(k, fact);
+      if (terminalExecutions.size > 256) terminalExecutions.delete(terminalExecutions.keys().next().value);
+    }
+    invalidateSummary();
+    const terminalStepCount = Number(confirmed.stepCount);
+    const nextStatus = outcome === "error" ? "error" : "idle";
+    const confirmedView = observedState(id, confirmed);
+    const snap = turnSnapshots.get(id);
+    if (snap && (allTurnIds.has(snap.last?.activeTurnId) || allTurnIds.has(snap.closing?.activeTurnId) || outcome === "error")) {
+      Object.assign(snap, {
+        status: nextStatus, idleConfirmed: true, last: null, closing: undefined,
+        terminalTurnId: expected, terminalStepCount, extensions: confirmedView.extensions,
+        checkedAt: Date.now(), observedAt: Date.now(),
+      });
+    } else if (!snap && outcome === "error") {
+      turnSnapshots.set(id, {
+        checkedAt: Date.now(), observedAt: Date.now(), status: "error", idleConfirmed: true,
+        last: null, closing: undefined, terminalTurnId: expected, terminalStepCount,
+        extensions: confirmedView.extensions, unobserved: false, ownerPort: connection.httpPort,
+        value: Promise.resolve(null),
+      });
+      if (turnSnapshots.size > 128) turnSnapshots.delete(turnSnapshots.keys().next().value);
+    }
     return fact;
+  }
+
+  function markTerminalContinuation(id, originTurnId, fact, stepCount) {
+    if (!id || !originTurnId || !fact) return;
+    const k = id + ":" + originTurnId;
+    terminalExecutions.delete(k);
+    terminalExecutions.set(k, fact);
+    if (terminalExecutions.size > 256) terminalExecutions.delete(terminalExecutions.keys().next().value);
+    invalidateSummary();
+    const snap = turnSnapshots.get(id);
+    if (snap && (snap.last?.activeTurnId === originTurnId || snap.closing?.activeTurnId === originTurnId || fact.outcome === "error")) {
+      const nextStatus = fact.outcome === "error" ? "error" : "idle";
+      Object.assign(snap, {
+        status: nextStatus, idleConfirmed: true, last: null, closing: undefined,
+        terminalTurnId: fact.turnId ?? originTurnId,
+        ...(Number.isSafeInteger(stepCount) ? { terminalStepCount: stepCount } : {}),
+        checkedAt: Date.now(), observedAt: Date.now(),
+      });
+    }
   }
   async function plannerMessages(connection, sessionId, { steps, stepOffset }, run, terminal = false) {
     const messages = [];
@@ -538,7 +630,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
   return {
     activeTurn, recentState, probeState, cachedProbeState, watch, pollExecution,
     observedState, currentExecution, probeTrajectoryState, executionSteps, executionTail,
-    confirmTerminal, invalidateTurn, invalidateStepProbe,
+    confirmTerminal, invalidateTurn, invalidateStepProbe, markTerminalContinuation,
     terminalExecution: (id, turnId) => terminalExecutions.get(id + ":" + turnId),
   };
 }

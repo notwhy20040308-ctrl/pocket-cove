@@ -611,10 +611,16 @@ test("ISS-547 P-933 (P-92M): Antigravity >256KiB transcript + reactive SYSTEM_ME
     body: JSON.stringify({ operationId: "p933-crt-p92m", platform: "antigravity", cwd: f.workDir, title: "P-92M Repro", initialMessage: prompt, model: "fixture-pro" }),
   })).json();
   const nid = crt.session.nativeId;
+  const enc = encodeURIComponent(crt.session.id);
   const initOpId = crt.initialOperationId;
   assert.equal(crt.operation.receiptState, "applied");
   const initialTurnId = crt.operation.turnId;
   assert.ok(initialTurnId);
+
+  // Warm /status while initialTurnId is active (must NOT stay stuck returning running + initialTurnId after continuation completes!)
+  const warmStatus = await (await f.rt(`/api/runtime/v1/sessions/${enc}/status`)).json();
+  assert.equal(warmStatus.status, "running");
+  assert.equal(warmStatus.currentTurnId, initialTurnId);
 
   // Grow steps to 128 AND transcript.jsonl past 256 KiB (~290 KiB), switching executionId at step 108 via reactive SYSTEM_MESSAGE (no new USER_INPUT!)
   const origSteps = f.nativeSteps.get(nid);
@@ -657,6 +663,8 @@ test("ISS-547 P-933 (P-92M): Antigravity >256KiB transcript + reactive SYSTEM_ME
   await new Promise(r => setTimeout(r, 250));
   const midOp = await (await f.rt(`/api/runtime/v1/operations/${encodeURIComponent(initOpId)}`)).json();
   assert.equal(midOp.receiptState, "applied");
+  const midStatus = await (await f.rt(`/api/runtime/v1/sessions/${enc}/status`)).json();
+  assert.equal(midStatus.status, "running");
 
   // Now step 127 finishes PLANNER_RESPONSE DONE and cascade becomes CASCADE_RUN_STATUS_IDLE (still lastUserInputStepIndex=0)
   newSteps[127] = {
@@ -678,6 +686,17 @@ test("ISS-547 P-933 (P-92M): Antigravity >256KiB transcript + reactive SYSTEM_ME
   assert.equal(finalOp.turnOutcome, "completed");
   assert.equal(finalOp.turnId, initialTurnId);
   assert.equal(finalOp.result, finalVerdictText);
+
+  // IMMEDIATELY query /status right after continuation completes -> MUST return idle + null (never stale running + initialTurnId!)
+  // AND P-94E: runtime /status pendingOperations MUST NOT list already-completed operation as applied!
+  const postContStatus = await (await f.rt(`/api/runtime/v1/sessions/${enc}/status`)).json();
+  assert.equal(postContStatus.status, "idle");
+  assert.equal(postContStatus.currentTurnId, null);
+  assert.deepEqual(
+    (postContStatus.pendingOperations ?? []).filter(item => item.operationId === initOpId),
+    [],
+    "completed operation must not appear as applied in runtime pendingOperations",
+  );
 
   // Negative control: if a later USER_INPUT (step 128) exists with a different executionId, step-0 MUST NOT hijack step-128's reply!
   const crt2 = await (await f.rt("/api/runtime/v1/sessions", {
@@ -705,4 +724,85 @@ test("ISS-547 P-933 (P-92M): Antigravity >256KiB transcript + reactive SYSTEM_ME
   const negOp = await (await f.rt(`/api/runtime/v1/operations/${encodeURIComponent(negInitOp)}`)).json();
   assert.equal(negOp.receiptState, "applied");
   assert.notEqual(negOp.result, "SECOND TURN REPLY SHOULD NOT BE HIJACKED");
+});
+
+test("ISS-547 P-93R: NATIVE_TURN_FAILED exposes upstream shortError/code/reason/errorNumber/errorId and immediately clears stale status running", { timeout: 20000 }, async t => {
+  const f = await setupFixture(t, { delayExport: false });
+  const crt = await (await f.rt("/api/runtime/v1/sessions", {
+    method: "POST",
+    body: JSON.stringify({ operationId: "p93r-crt-err", platform: "antigravity", cwd: f.workDir, title: "P-93R Error Repro", initialMessage: "Inspect clip", model: "fixture-pro" }),
+  })).json();
+  const sid = crt.session.id;
+  const nid = crt.session.nativeId;
+  const initOpId = crt.initialOperationId;
+  const enc = encodeURIComponent(sid);
+  assert.equal(crt.operation.receiptState, "applied");
+  const activeTurn = crt.operation.turnId;
+  assert.ok(activeTurn);
+
+  // Warm /status while turn is running so turnSnapshots caches activeTurnId (reproducing P-93A stale-running cache!)
+  const runningStatus = await (await f.rt(`/api/runtime/v1/sessions/${enc}/status`)).json();
+  assert.equal(runningStatus.status, "running");
+  assert.equal(runningStatus.currentTurnId, activeTurn);
+
+  // Now simulate upstream HTTP 400 INVALID_MEDIA (2011) ERROR_MESSAGE without exporting ERROR_MESSAGE to transcript.jsonl
+  const errAt = "2026-12-28T12:40:23.827Z";
+  const steps = [...f.nativeSteps.get(nid)];
+  steps[1] = {
+    type: "CORTEX_STEP_TYPE_PLANNER_RESPONSE", status: "CORTEX_STEP_STATUS_DONE",
+    metadata: { executionId: activeTurn, createdAt: "2026-12-28T12:40:17.151Z" },
+    plannerResponse: { response: "draft", toolCalls: [{ id: "tc-1", name: "read_file" }] },
+  };
+  steps.push({
+    type: "CORTEX_STEP_TYPE_ERROR_MESSAGE", status: "CORTEX_STEP_STATUS_DONE",
+    metadata: { createdAt: errAt },
+    errorMessage: {
+      error: {
+        userErrorMessage: "Agent execution terminated due to error.",
+        modelErrorMessage: "INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.",
+        shortError: "INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.",
+        errorCode: 400,
+        errorId: "9ceed186-cb35-4f48-9781-495d9532a63b-38-2011",
+        userErrorNumber: "2011",
+        rpcErrorDetails: [
+          JSON.stringify({ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "INVALID_MEDIA", domain: "cloudcode-pa.googleapis.com", metadata: { error_number: "2011" } }),
+        ],
+      },
+      shouldShowUser: true,
+      effect: "ERROR_EFFECT_TERMINAL",
+    },
+  });
+  f.nativeSteps.set(nid, steps);
+  f.nativeRuns.set(nid, null);
+  f.nativeMeta.set(nid, { lastModifiedTime: errAt, latestExecutorTerminationReason: "EXECUTOR_TERMINATION_REASON_ERROR" });
+
+  // Wait for observer to settle the operation to rejected/error
+  let failedOp;
+  for (let i = 0; i < 40; i++) {
+    failedOp = await (await f.rt(`/api/runtime/v1/operations/${encodeURIComponent(initOpId)}`)).json();
+    if (failedOp.receiptState === "rejected") break;
+    await new Promise(r => setTimeout(r, 80));
+  }
+  assert.equal(failedOp.receiptState, "rejected");
+  assert.equal(failedOp.status, "error");
+  assert.equal(failedOp.turnOutcome, "error");
+  assert.equal(failedOp.reasonCode, "NATIVE_TURN_FAILED");
+  assert.equal(failedOp.deliveryState, "failed_after_delivery");
+  assert.equal(failedOp.safeToResend, false);
+  assert.ok(failedOp.errorMessage.includes("INVALID_ARGUMENT (code 400)"));
+  assert.equal(failedOp.result, failedOp.errorMessage);
+  assert.deepEqual(failedOp.errorDetail, {
+    message: "INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.",
+    userMessage: "Agent execution terminated due to error.",
+    code: 400,
+    reason: "INVALID_MEDIA",
+    errorNumber: "2011",
+    errorId: "9ceed186-cb35-4f48-9781-495d9532a63b-38-2011",
+  });
+
+  // IMMEDIATELY query /status (same tick after op=rejected/error) -> MUST NOT return stale running + old turnId!
+  const afterStatus = await (await f.rt(`/api/runtime/v1/sessions/${enc}/status`)).json();
+  assert.equal(afterStatus.status, "error");
+  assert.equal(afterStatus.currentTurnId, null);
+  assert.ok(afterStatus.lastEventAt >= errAt);
 });

@@ -42,7 +42,7 @@ export function pocketAntigravityInput(record) {
 
 export function createNativeTurnActions(config, connection, execution) {
   const { endpoint, has, invalidateSummary, nativeRequest, owner, summarySnapshot, trajectories } = connection;
-  const { confirmTerminal, executionSteps, executionTail, invalidateStepProbe, invalidateTurn, observedState, terminalExecution } = execution;
+  const { confirmTerminal, executionSteps, executionTail, invalidateStepProbe, invalidateTurn, markTerminalContinuation, observedState, terminalExecution } = execution;
   const revertedSessions = new Map();
   const latestExecution = steps => executionId(steps.findLast(step => executionId(step)));
 
@@ -179,8 +179,9 @@ export function createNativeTurnActions(config, connection, execution) {
           const cachedTail = terminalExecution(id, tailTurnId);
           const tailTerminal = cachedTail && cachedTail.lastStepIndex > input.index
             ? cachedTail
-            : await confirmTerminal(connection, id, summary, steps, tailTurnId, stepOffset).catch(() => undefined);
+            : await confirmTerminal(connection, id, summary, steps, tailTurnId, stepOffset, undefined, false, [turnId]).catch(() => undefined);
           if (tailTerminal) {
+            if (tailTerminal === cachedTail) markTerminalContinuation?.(id, turnId, cachedTail, Number(summary?.stepCount));
             terminal = tailTerminal;
             terminalTurnId = tailTurnId;
           }
@@ -207,6 +208,7 @@ export function createNativeTurnActions(config, connection, execution) {
       ...(observed?.turnId ? { turnId: observed.turnId } : {}),
       ...(observed?.terminal ? { turnOutcome: observed.terminal.outcome } : {}),
       ...(observed?.terminal?.outcome === "error" ? { reasonCode: "NATIVE_TURN_FAILED" } : {}),
+      ...(observed?.terminal?.errorDetail ? { errorDetail: observed.terminal.errorDetail } : {}),
       ...(observed?.result ? { result: observed.result } : {}),
     };
   }

@@ -433,6 +433,14 @@ def format_text(result: dict) -> str:
             f"Operation {op_id} ({ref}) | state={state}{d_part}{late_part} | mode={mode}",
             str(op_obj.get("text") or "(no text)"),
         ]
+        err_msg = op_obj.get("errorMessage") or (op_obj.get("errorDetail") or {}).get("message")
+        if err_msg:
+            err_detail = op_obj.get("errorDetail") or {}
+            extra = [f"code={err_detail['code']}" if err_detail.get("code") is not None else "",
+                     f"reason={err_detail['reason']}" if err_detail.get("reason") else "",
+                     f"num={err_detail['errorNumber']}" if err_detail.get("errorNumber") else ""]
+            suffix = (" [" + ", ".join(x for x in extra if x) + "]") if any(extra) else ""
+            lines.append(f"Error: {err_msg}{suffix}")
         atts = op_obj.get("attachments") or []
         if atts:
             att_lines = [
@@ -470,7 +478,9 @@ def format_text(result: dict) -> str:
         s = result.get("session") or {}
         return f"Created {s.get('sessionKey') or s.get('id') or '-'} | op={result.get('operationId', '-')}"
     if action == "wait":
-        return f"Operation {result.get('operationId')} | terminal={result.get('terminal')} | state={result.get('receiptState') or 'not_found'}"
+        err_msg = result.get("errorMessage") or (result.get("errorDetail") or {}).get("message")
+        err_part = f" | error={err_msg}" if err_msg else ""
+        return f"Operation {result.get('operationId')} | terminal={result.get('terminal')} | state={result.get('receiptState') or 'not_found'}{err_part}"
     if action == "status":
         pending = result.get("pendingOperations")
         q_part = f" | queued={len(pending)}" if isinstance(pending, list) else ""
