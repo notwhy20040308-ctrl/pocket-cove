@@ -7,6 +7,7 @@ import { createSession } from "./session-creation.mjs";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { attachmentSummaries, filePrompt } from "../storage/attachments.mjs";
+import { isPreDeliveryFallbackRejection } from "../storage/operations.mjs";
 
 function deliveryInput(text, items, fallback, images) {
   if (!images?.length) return { transport: fallback, nativeParts: [] };
@@ -625,7 +626,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       const { adapter, platform, id } = resolvePeer(key);
       const policy = platform.capabilities;
       const control = adapter.turnControl?.has(id) ? adapter.turnControl : undefined;
-      const unavailable = () => new HttpError(409, "STEER_UNAVAILABLE", "此会话暂时无法即时发送");
+      const unavailable = () => Object.assign(new HttpError(409, "STEER_UNAVAILABLE", "此会话暂时无法即时发送"), { deliveryRejected: true });
       async function goalCapability(session, options) {
         if (holdSessionWrites || !session.writable || session.archived || hidden?.has(key) ||
             !adapter.canClearGoal || !adapter.clearGoal) return false;
@@ -644,11 +645,46 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         const session = await projectExecution(raw);
         if (!session.writable) throw new HttpError(409, "SESSION_READ_ONLY", "当前会话暂可阅读");
         if (session.currentTurnId || ["running", "streaming", "in_progress"].includes(session.status)) {
-          throw new HttpError(409, "TURN_CHANGED", "原会话已开始新一轮，请刷新后选择发送方式");
+          throw Object.assign(new HttpError(409, "TURN_CHANGED", "原会话已开始新一轮，请刷新后选择发送方式"), { deliveryRejected: true });
         }
         const immediate = session.sendModes.immediate;
         if (!immediate.available || immediate.target !== "new_turn") throw unavailable();
         return raw;
+      }
+      function buildQueuePath({ clientOpId, text, work, attachmentIds = [], mode }) {
+        const desktopMedia = attachmentIds.length > 0 && policy.attachmentMode === "local_path";
+        const tracked = mode === "queue";
+        return {
+          canReconcile: adapter.canReconcile?.(id, tracked),
+          expectedText: tracked && !desktopMedia ? text : undefined,
+          validate: async (profile, facts) => {
+            const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
+            const fallback = desktopMedia ? filePrompt(text, items) : text;
+            if (desktopMedia) await facts.expectText(fallback);
+            const prepared = await adapter.prepareSend?.(id, { ...facts, operationId: clientOpId, attachments: items });
+            let idleQueue = false;
+            if (mode === "queue") {
+              const ahead = deliveries.queueHead(key, clientOpId);
+              if (ahead) throw Object.assign(new HttpError(409, "WAITING_FOR_QUEUE_HEAD", "等待前一条消息核对"), { waitingAhead: ahead });
+              idleQueue = await idleForQueuedDelivery(platform, id, prepared, facts);
+            }
+            let selection;
+            try { selection = await adapter.validateSend(id, profile, prepared, { mode }); }
+            catch (error) {
+              if (mode === "queue" && policy.isTransientError?.(error)) throw new HttpError(503, "WAITING_FOR_NATIVE_OWNER", "等待原会话连接恢复");
+              throw error;
+            }
+            if (work) await validateWork(work);
+            const images = desktopMedia ? await adapter.prepareImages?.(id, items, selection) : undefined;
+            return { selection, items, idleQueue, ...deliveryInput(text, items, fallback, images),
+              observationOffset: mode === "queue" ? await adapter.deliveryOffset?.(id, selection) : undefined };
+          },
+          dispatch: ({ selection, items, transport, nativeParts }, combined) => {
+            const reference = deliveries.get(clientOpId)?.reference;
+            if (desktopMedia) files.rememberDesktop(key, transport, text, items, nativeParts.length ? reference : undefined);
+            return adapter.send(id, combined ?? transport, clientOpId, reference, items, tracked, mode, selection, nativeParts);
+          },
+        };
       }
       return {
         attachmentMode: policy.attachmentMode,
@@ -754,48 +790,55 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         tools(anchor) { return adapter.tools?.(id, anchor) ?? { availability: "unavailable", tools: [] }; },
         watchTurn() { return control?.watch?.(id); },
         activeTurn() { return control?.activeTurn(id); },
-        steer({ operationId, expectedTurnId, text, attachmentIds = [], relation }) {
-          const start = expectedTurnId === null;
+        steer({ operationId, expectedTurnId, text, attachmentIds = [], relation, requestedMode = "steer", fallbackToQueue = false, unpinnedImmediate = false }) {
+          const start = !unpinnedImmediate && expectedTurnId === null;
           const desktopMedia = policy.attachmentMode === "local_path";
           const modelProfile = adapter.modelSettings?.deliveryProfile?.(id);
-          return directoryWrite(registry, deliveries.send(key, operationId, text, async (profile, facts) => {
-            if (!start && attachmentIds.length && !desktopMedia) {
+          const queueFallback = fallbackToQueue ? buildQueuePath({ clientOpId: operationId, text, attachmentIds, mode: "queue" }) : undefined;
+          const retryDelays = [150, 350];
+          const retryCodes = new Set(["TURN_CHANGED", "TURN_IDLE", "TURN_SYNCING"]);
+          async function prepareIdleRoute(profile, facts, items, fallback) {
+            const session = await idleSession();
+            let selection;
+            if (session.immediateIdle && control?.canStartIdle?.(id)) {
+              selection = await control.prepareIdle?.(id, profile);
+            }
+            if (!selection) {
+              const prepared = await adapter.prepareSend?.(id, { ...facts, operationId, attachments: items });
+              try { selection = await adapter.validateSend(id, profile, prepared); }
+              catch (error) {
+                if (error.code === "WAITING_FOR_NATIVE_OWNER") throw unavailable();
+                throw error;
+              }
+              const images = desktopMedia && items.length ? await adapter.prepareImages?.(id, items, selection) : undefined;
+              const observationOffset = await adapter.deliveryOffset?.(id, selection);
+              // Recheck after preparing the route and media, before claiming dispatch.
+              await idleSession();
+              return { routeKind: "idle", queuedStart: true, selection, items, ...deliveryInput(text, items, fallback, images), observationOffset };
+            }
+            const images = desktopMedia && items.length ? await control.prepareImages?.(id, items, selection, true) : undefined;
+            const observationOffset = await adapter.deliveryOffset?.(id, selection);
+            return { routeKind: "idle", queuedStart: false, selection, items, ...deliveryInput(text, items, fallback, images), observationOffset };
+          }
+          async function preparePinnedSteerRoute(turnId, profile, facts, items, fallback) {
+            if (attachmentIds.length && !desktopMedia) {
               throw new HttpError(422, "ATTACHMENTS_UNAVAILABLE", "当前会话的即时引导不支持附件，请选择排队发送");
             }
-            const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
-            const fallback = desktopMedia ? filePrompt(text, items) : text;
-            if (desktopMedia && items.length) await facts.expectText(fallback);
+            if (!control) throw unavailable();
             let selection;
-            if (start) {
-              const session = await idleSession();
-              if (session.immediateIdle && control?.canStartIdle?.(id)) {
-                selection = await control.prepareIdle?.(id, profile);
-              }
-              if (!selection) {
-                const prepared = await adapter.prepareSend?.(id, { ...facts, operationId, attachments: items });
-                try { selection = await adapter.validateSend(id, profile, prepared); }
-                catch (error) {
-                  if (error.code === "WAITING_FOR_NATIVE_OWNER") throw unavailable();
-                  throw error;
-                }
-                const images = desktopMedia && items.length ? await adapter.prepareImages?.(id, items, selection) : undefined;
-                const observationOffset = await adapter.deliveryOffset?.(id, selection);
-                // Recheck after preparing the route and media, before claiming dispatch.
-                await idleSession();
-                return { queuedStart: true, selection, items, ...deliveryInput(text, items, fallback, images), observationOffset };
-              }
-            } else if (!control) throw unavailable();
-            else if (control.prepareSteer) selection = await control.prepareSteer(id, expectedTurnId, { ...facts, operationId, profile });
-            else if (await control.activeTurn(id) !== expectedTurnId) {
-              throw new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+            if (control.prepareSteer) {
+              selection = await control.prepareSteer(id, turnId, {
+                ...facts, operationId, profile, strictTurnPin: fallbackToQueue && Boolean(turnId),
+              });
             }
-            const images = desktopMedia && items.length ? await control.prepareImages?.(id, items, selection, start) : undefined;
-            const observationOffset = start ? await adapter.deliveryOffset?.(id, selection) : undefined;
-            return { selection, items, ...deliveryInput(text, items, fallback, images), observationOffset };
-          }, async ({ queuedStart, selection, items, transport, nativeParts, observationOffset }) => {
-            const reference = deliveries.get(operationId)?.reference;
-            if (desktopMedia && items.length) files.rememberDesktop(key, transport, text, items, nativeParts.length ? reference : undefined);
-            if (!start) return control.steer(id, expectedTurnId, transport, operationId, reference, selection, nativeParts);
+            else if (await control.activeTurn(id) !== turnId) {
+              throw Object.assign(new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式"), { deliveryRejected: true });
+            }
+            const images = desktopMedia && items.length ? await control.prepareImages?.(id, items, selection, false) : undefined;
+            return { routeKind: "steer", targetTurnId: turnId, selection, items, ...deliveryInput(text, items, fallback, images) };
+          }
+          async function dispatchIdleResult(plan, reference) {
+            const { queuedStart, selection, items, transport, nativeParts, observationOffset } = plan;
             const result = await (queuedStart ? adapter.send(id, transport, operationId, reference, items, true, "queue", selection, nativeParts)
               : control.startIdle(id, transport, operationId, reference, selection, nativeParts));
             if (result?.applied || result?.idleStartUnconfirmed) return result;
@@ -813,10 +856,73 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
               return { ...result, idleStartUnconfirmed: true };
             }
             return result;
+          }
+          async function prepareUnpinnedImmediate(profile, facts, items, fallback) {
+            const raw = await adapter.describe(id, { fresh: true });
+            const session = await projectExecution(raw);
+            if (!session.writable) throw Object.assign(new HttpError(409, "SESSION_READ_ONLY", "当前会话暂可阅读"), { deliveryRejected: true });
+            const isRunning = Boolean(session.currentTurnId || ["running", "streaming", "in_progress"].includes(session.status));
+            if (isRunning) {
+              const liveTurn = session.currentTurnId || (await control?.activeTurn(id).catch(() => null));
+              if (!liveTurn) {
+                throw Object.assign(new HttpError(409, "TURN_SYNCING", "原会话正在同步当前轮次"), { deliveryRejected: true });
+              }
+              if (!control || !session.capabilities.includes("steer")) {
+                throw Object.assign(unavailable(), { deliveryRejected: true });
+              }
+              return preparePinnedSteerRoute(liveTurn, profile, facts, items, fallback);
+            }
+            return prepareIdleRoute(profile, facts, items, fallback);
+          }
+          return directoryWrite(registry, deliveries.send(key, operationId, text, async (profile, facts) => {
+            const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
+            const fallback = desktopMedia ? filePrompt(text, items) : text;
+            if (desktopMedia && items.length) await facts.expectText(fallback);
+            if (unpinnedImmediate) {
+              let lastError;
+              for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+                try {
+                  const plan = await prepareUnpinnedImmediate(profile, facts, items, fallback);
+                  return { ...plan, retryProfile: profile, retryFacts: facts, retryItems: items, retryFallback: fallback };
+                } catch (error) {
+                  lastError = error;
+                  const retryable = isPreDeliveryFallbackRejection(error, { duringDispatch: false, codes: retryCodes });
+                  if (!retryable || attempt >= retryDelays.length) throw error;
+                  await delay(retryDelays[attempt], undefined, { ref: false });
+                }
+              }
+              throw lastError;
+            }
+            if (start) return prepareIdleRoute(profile, facts, items, fallback);
+            return preparePinnedSteerRoute(expectedTurnId, profile, facts, items, fallback);
+          }, async (plan) => {
+            const reference = deliveries.get(operationId)?.reference;
+            const executePlan = async (currentPlan) => {
+              if (desktopMedia && currentPlan.items.length) {
+                files.rememberDesktop(key, currentPlan.transport, text, currentPlan.items, currentPlan.nativeParts.length ? reference : undefined);
+              }
+              if (currentPlan.routeKind === "steer") {
+                return control.steer(id, currentPlan.targetTurnId, currentPlan.transport, operationId, reference, currentPlan.selection, currentPlan.nativeParts);
+              }
+              return dispatchIdleResult(currentPlan, reference);
+            };
+            if (!unpinnedImmediate) return executePlan(plan);
+            let currentPlan = plan;
+            for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+              try {
+                return await executePlan(currentPlan);
+              } catch (error) {
+                const preDeliveryTurnShift = isPreDeliveryFallbackRejection(error, { duringDispatch: true, codes: retryCodes });
+                if (!preDeliveryTurnShift || attempt >= retryDelays.length) throw error;
+                await delay(retryDelays[attempt], undefined, { ref: false });
+                currentPlan = await prepareUnpinnedImmediate(plan.retryProfile, plan.retryFacts, plan.retryItems, plan.retryFallback);
+              }
+            }
           }, {
-            mode: "steer", expectedTurnId, attachmentIds, modelProfile, relation,
+            mode: "steer", requestedMode, fallbackToQueue, expectedTurnId: unpinnedImmediate ? null : expectedTurnId,
+            attachmentIds, modelProfile, relation, queueFallback,
             expectedText: desktopMedia && attachmentIds.length ? undefined : text,
-            canReconcile: start ? adapter.canReconcile?.(id, true) : control?.canReconcile?.(id)
+            canReconcile: start || unpinnedImmediate ? adapter.canReconcile?.(id, true) : control?.canReconcile?.(id)
           })).then(normalizeDeliveryReceipt);
         },
         async stop(input, { legacy, mobileEmergency } = {}) {
@@ -878,7 +984,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
             deliveries.isLateObservation(operationId), receipt?.createdAt, deliveries.observationContext(operationId));
           if (wakeQueue && !holdSessionWrites && adapter.retryQueuedStart && !deliveries.isQueuePaused(key) && (!fact || fact.state === "queued")) {
             const waiting = deliveries.get(operationId);
-            if (waiting?.requestedMode === "queue" && waiting.queueDisposition === "native_queued" &&
+            if ((waiting?.effectiveMode ?? waiting?.requestedMode) === "queue" && waiting.queueDisposition === "native_queued" &&
                 waiting.admissionId && !waiting.inputId && !waiting.turnId) {
               const canStart = () => !deliveries.isQueuePaused(key) && deliveries.get(operationId)?.queueDisposition === "native_queued";
               await Promise.resolve().then(() => directoryWrite(registry, adapter.retryQueuedStart(id, waiting.admissionId, canStart))).catch(() => {});
@@ -887,41 +993,15 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           return fact;
         },
         enqueue(input) { return this.send({ ...input, mode: "queue" }); },
-        send({ clientOpId, text, work, attachmentIds = [], mode, nativeTarget, useMobileModel = false, isolated = false, relation, firstMessage = false }) {
-          const desktopMedia = attachmentIds.length > 0 && policy.attachmentMode === "local_path";
-          const tracked = mode === "queue";
+        send({ clientOpId, text, work, attachmentIds = [], mode, nativeTarget, useMobileModel = false, isolated = false, relation, firstMessage = false, recovery = false }) {
           const modelProfile = useMobileModel || firstMessage ? adapter.modelSettings?.deliveryProfile?.(id, { firstMessage }) : undefined;
+          const queuePath = buildQueuePath({ clientOpId, text, work, attachmentIds, mode });
           return directoryWrite(registry, deliveries.send(key, clientOpId, text,
-            async (profile, facts) => {
-              const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
-              const fallback = desktopMedia ? filePrompt(text, items) : text;
-              if (desktopMedia) await facts.expectText(fallback);
-              const prepared = await adapter.prepareSend?.(id, { ...facts, operationId: clientOpId, attachments: items });
-              let idleQueue = false;
-              if (mode === "queue") {
-                const ahead = deliveries.queueHead(key, clientOpId);
-                if (ahead) throw Object.assign(new HttpError(409, "WAITING_FOR_QUEUE_HEAD", "等待前一条消息核对"), { waitingAhead: ahead });
-                idleQueue = await idleForQueuedDelivery(platform, id, prepared, facts);
-              }
-              let selection;
-              try { selection = await adapter.validateSend(id, profile, prepared, { mode }); }
-              catch (error) {
-                if (mode === "queue" && policy.isTransientError?.(error)) throw new HttpError(503, "WAITING_FOR_NATIVE_OWNER", "等待原会话连接恢复");
-                throw error;
-              }
-              if (work) await validateWork(work);
-              const images = desktopMedia ? await adapter.prepareImages?.(id, items, selection) : undefined;
-              return { selection, items, idleQueue, ...deliveryInput(text, items, fallback, images),
-                observationOffset: mode === "queue" ? await adapter.deliveryOffset?.(id, selection) : undefined };
-            },
-            ({ selection, items, transport, nativeParts }, combined) => {
-              const reference = deliveries.get(clientOpId)?.reference;
-              if (desktopMedia) files.rememberDesktop(key, transport, text, items, nativeParts.length ? reference : undefined);
-              return adapter.send(id, combined ?? transport, clientOpId, reference, items, tracked, mode, selection, nativeParts);
-            },
+            queuePath.validate,
+            queuePath.dispatch,
             {
-              work, canReconcile: adapter.canReconcile?.(id, tracked), attachmentIds, mode, nativeTarget, modelProfile, isolated, relation, validateWork,
-              expectedText: tracked && !desktopMedia ? text : undefined,
+              work, canReconcile: queuePath.canReconcile, attachmentIds, mode, nativeTarget, modelProfile, isolated, relation, validateWork, recovery,
+              expectedText: queuePath.expectedText,
             })).then(normalizeDeliveryReceipt);
         },
       };

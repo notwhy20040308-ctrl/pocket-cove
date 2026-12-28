@@ -55,6 +55,8 @@ class _MockAgentBus:
             "P-Q2": {"operationId": "op-q-1002", "sessionId": "codex:sess-1", "reference": "P-Q2", "receiptState": "queued"},
         }
         self.fail_steer_with_409 = False
+        self.server_atomic_fallback = False
+        self.full_text_by_op: dict[str, str] = {}
         parent = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -130,13 +132,21 @@ class _MockAgentBus:
                         "nextBefore": None,
                     })
                 if method == "GET" and path == "/api/runtime/v1/sessions/codex%3Asess-1/status":
+                    full_q = parse_qs(parsed.query).get("fullQueueText") == ["1"]
+                    items = []
+                    for item in parent.pending_operations:
+                        copy = dict(item)
+                        if full_q and item["operationId"] in parent.full_text_by_op:
+                            copy["text"] = parent.full_text_by_op[item["operationId"]]
+                            copy.pop("textTruncated", None)
+                        items.append(copy)
                     return self._send(200, {
                         "ok": True,
                         "sessionKey": "codex:sess-1",
                         "status": "running",
                         "currentTurnId": "turn-1",
                         "writable": True,
-                        "pendingOperations": list(parent.pending_operations),
+                        "pendingOperations": items,
                     })
                 if method == "GET" and path == "/api/runtime/v1/sessions/codex%3Asess-1/operations":
                     return self._send(200, {
@@ -181,6 +191,16 @@ class _MockAgentBus:
                         "receiptState": "queued",
                     })
                 if method == "POST" and path == "/api/runtime/v1/sessions/codex%3Asess-1/steer":
+                    if parent.server_atomic_fallback and parsed_body.get("fallbackToQueue") is True:
+                        return self._send(202, {
+                            "ok": True,
+                            "operationId": parsed_body["operationId"],
+                            "sessionKey": "codex:sess-1",
+                            "requestedMode": "steer",
+                            "effectiveMode": "queue",
+                            "fallbackReason": "STEER_UNAVAILABLE",
+                            "receiptState": "accepted",
+                        })
                     if parent.fail_steer_with_409:
                         return self._send(409, {"ok": False, "error": "STEER_UNAVAILABLE", "message": "turn idle"})
                     return self._send(202, {
@@ -205,13 +225,18 @@ class _MockAgentBus:
                     found = parent.by_ref.get(ref)
                     if not found:
                         return self._send(404, {"ok": False, "error": "OPERATION_NOT_FOUND"})
-                    return self._send(200, {"ok": True, **found})
+                    out = {"ok": True, **found}
+                    if parse_qs(parsed.query).get("includeText") == ["1"] and found["operationId"] in parent.full_text_by_op:
+                        out["text"] = parent.full_text_by_op[found["operationId"]]
+                    return self._send(200, out)
                 if method == "GET" and path.startswith("/api/runtime/v1/operations/"):
                     op_id = unquote(path.rsplit("/", 1)[-1])
                     seq = parent.operations.get(op_id)
                     if not seq:
                         return self._send(404, {"ok": False, "error": "OPERATION_NOT_FOUND"})
-                    item = seq.pop(0) if len(seq) > 1 else seq[0]
+                    item = dict(seq.pop(0) if len(seq) > 1 else seq[0])
+                    if parse_qs(parsed.query).get("includeText") == ["1"] and op_id in parent.full_text_by_op:
+                        item["text"] = parent.full_text_by_op[op_id]
                     return self._send(200, item)
                 return self._send(404, {"ok": False, "error": "NOT_FOUND"})
 
@@ -350,16 +375,52 @@ class TestAgentBusCli(unittest.TestCase):
         self.assertEqual(sent["receiptState"], "queued")
         self.assertEqual(self.bus.requests[-1]["body"]["text"], "Run tests")
 
-        # steer fallback to queue on 409 STEER_UNAVAILABLE
-        self.bus.fail_steer_with_409 = True
+        # server-side atomic steer fallback under SAME original operationId (unpinned steer compatible)
+        self.bus.server_atomic_fallback = True
         res_fallback = self._run_cli(
             *cfg_args, "send", "codex:sess-1", "-m", "Follow up", "--mode", "steer",
             "--fallback-queue", "--operation", "op-steer-002",
         )
         self.assertEqual(res_fallback.returncode, 0, res_fallback.stderr)
         fb = json.loads(res_fallback.stdout)
+        self.assertEqual(fb["operationId"], "op-steer-002")
         self.assertEqual(fb["effective_mode"], "queue")
         self.assertEqual(fb["fallback_reason"], "STEER_UNAVAILABLE")
+        self.assertEqual(self.bus.requests[-1]["body"]["fallbackToQueue"], True)
+
+        # old gateway silently ignoring fallbackToQueue returns 409; client MUST NOT mutate operationId to :queue
+        self.bus.server_atomic_fallback = False
+        self.bus.fail_steer_with_409 = True
+        before_count = len(self.bus.requests)
+        res_old_gw = self._run_cli(
+            *cfg_args, "send", "codex:sess-1", "-m", "Old gateway test", "--mode", "steer",
+            "--fallback-queue", "--operation", "op-steer-003",
+        )
+        self.assertEqual(res_old_gw.returncode, 2)
+        self.assertEqual(len(self.bus.requests), before_count + 1)
+        self.assertEqual(self.bus.requests[-1]["body"]["operationId"], "op-steer-003")
+        self.bus.fail_steer_with_409 = False
+
+        # --text-file, queue list --full, and queue read --ref/--op
+        msg_file = Path(self.tmpdir.name) / "long-msg.txt"
+        long_text = "超长完整回执正文：" + ("甲" * 900) + "TAIL-END"
+        msg_file.write_text(long_text, encoding="utf-8")
+        res_tf = self._run_cli(*cfg_args, "send", "codex:sess-1", "--text-file", str(msg_file), "--operation", "op-textfile-001")
+        self.assertEqual(res_tf.returncode, 0, res_tf.stderr)
+        self.assertEqual(self.bus.requests[-1]["body"]["text"], long_text)
+
+        self.bus.full_text_by_op["op-q-1001"] = long_text
+        res_full = self._run_cli(*cfg_args, "queue", "codex:sess-1", "list", "--full")
+        self.assertEqual(res_full.returncode, 0, res_full.stderr)
+        full_data = json.loads(res_full.stdout)
+        self.assertEqual(full_data["pendingOperations"][0]["text"], long_text)
+        self.assertEqual(self.bus.requests[-1]["query"].get("fullQueueText"), ["1"])
+
+        res_read = self._run_cli(*cfg_args, "queue", "codex:sess-1", "read", "--ref", "P-Q1")
+        self.assertEqual(res_read.returncode, 0, res_read.stderr)
+        read_data = json.loads(res_read.stdout)
+        self.assertEqual(read_data["operation"]["text"], long_text)
+        self.assertEqual(self.bus.requests[-1]["query"].get("includeText"), ["1"])
 
         # interrupt (turn + emergency_stop)
         res_intr = self._run_cli(

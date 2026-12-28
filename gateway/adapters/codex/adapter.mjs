@@ -1263,7 +1263,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         if (row.archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
         if (useStop(id)) {
           if ((await boundaryState(row, row.file)).turn !== turn) {
-            throw new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+            throw Object.assign(new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式"), { deliveryRejected: true });
           }
           return;
         }

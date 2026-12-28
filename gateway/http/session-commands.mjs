@@ -103,7 +103,15 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
       if (forceSteer && content?.mode !== undefined && content.mode !== "steer") {
         throw new HttpError(422, "INVALID_SEND_MODE", "此入口用于即时引导");
       }
-      const mode = forceSteer || runtime && content?.mode === "immediate" ? "steer" : content?.mode;
+      const rawImmediate = runtime && !forceSteer && content?.mode === "immediate";
+      const mode = forceSteer || rawImmediate ? "steer" : content?.mode;
+      if (content?.fallbackToQueue !== undefined && typeof content.fallbackToQueue !== "boolean") {
+        throw new HttpError(422, "INVALID_SEND_MODE", "fallbackToQueue 需要布尔值");
+      }
+      const fallbackToQueue = content?.fallbackToQueue === true;
+      if (fallbackToQueue && mode !== "steer") {
+        throw new HttpError(422, "INVALID_SEND_MODE", "仅即时引导或 immediate 模式支持 fallbackToQueue");
+      }
       const list = content?.attachments === undefined ? [] : content.attachments;
       if (!Array.isArray(list) || list.length > 8) {
         throw new HttpError(422, "INVALID_ATTACHMENTS", "一次最多发送 8 个附件");
@@ -138,6 +146,8 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
         const previous = delivery.receipt(operationId);
         const { submission } = await timed("admission", () => admitSubmission(() => peer.steer({
           operationId, expectedTurnId: start ? null : expectedTurnId, text, attachmentIds, relation,
+          requestedMode: rawImmediate ? "immediate" : "steer", fallbackToQueue,
+          unpinnedImmediate: rawImmediate && fallbackToQueue && start,
         })));
         const receipt = await timed("submit", () => submission);
         json(res, 202, sendView(runtime && previous ? { ...receipt, replayed: true } : receipt, key, runtime, executionOnly));
@@ -158,17 +168,18 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
         json(res, 202, sendView(runtime && previous ? { ...receipt, replayed: true } : receipt, key, runtime, executionOnly));
       }
     },
-    lookup(req, res, path, runtime, executionOnly) {
+    lookup(req, res, path, runtime, executionOnly, url) {
       const operation = matchOperationPath(path, { allowByRef: true });
       if (operation && req.method === "GET") {
         let operationId;
         try { operationId = decodeURIComponent(operation.segment); }
         catch { throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误"); }
         if (!validPublicOperation(operationId)) throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误");
-        let receipt = delivery.receipt(operationId, operation.byRef) ?? (!operation.byRef ? lifecycle.receipt?.(operationId) : undefined);
+        const includeText = runtime && url?.searchParams.get("includeText") === "1";
+        let receipt = delivery.receipt(operationId, operation.byRef, { includeText }) ?? (!operation.byRef ? lifecycle.receipt?.(operationId) : undefined);
         const childId = receipt?.result?.deliveryOperationId ?? receipt?.result?.operation?.operationId;
         if (childId && receipt.result.sessionId) {
-          const child = delivery.receipt(childId);
+          const child = delivery.receipt(childId, false, { includeText });
           if (child?.sessionId === receipt.result.sessionId) receipt = { ...receipt, sessionId: child.sessionId,
             receiptState: child.receiptState, result: { sessionId: child.sessionId, operation: child } };
         }

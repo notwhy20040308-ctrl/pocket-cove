@@ -173,7 +173,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     const path = url.pathname;
     const asset = !runtime && req.method === "GET" && mediaDownload(req.url);
     if (asset) return downloadMedia(media, asset, req, res, shutdown);
-    if (sessionCommands.lookup(req, res, path, runtime, executionOnly)) return;
+    if (sessionCommands.lookup(req, res, path, runtime, executionOnly, url)) return;
     const trace = matchSessionTurnToolsPath(path);
     if (trace && req.method === "GET") {
       let sessionId, messageId;
@@ -274,7 +274,8 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       });
       const scheduledTasks = !executionOnly && url.searchParams.get("include") === "scheduledTasks"
         ? await readTasks() : undefined;
-      json(res, 200, { ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status)), scheduledTasks });
+      const fullQueueText = runtime && url.searchParams.get("fullQueueText") === "1";
+      json(res, 200, { ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status, { fullQueueText })), scheduledTasks });
     } else if (req.method === "GET" && action === "studio-config") {
       if (!peer.readStudioConfig) throw new HttpError(404, "UNSUPPORTED_CONFIG", "此会话没有页面设置");
       const result = await peer.readStudioConfig();

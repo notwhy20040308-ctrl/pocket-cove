@@ -20,7 +20,7 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
       for (const entry of prepared) {
         const { sessionId, clientOpId } = entry;
         if (recoveries.has(clientOpId)) continue;
-        const job = Promise.resolve().then(() => coordination.peer(sessionId).send(entry)).catch(error => {
+        const job = Promise.resolve().then(() => coordination.peer(sessionId).send({ ...entry, recovery: true })).catch(error => {
           if (error?.code !== "QUEUE_BUSY") sends.failRecovery(sessionId, clientOpId, error);
         }).catch(storageFailure).finally(() => { recoveries.delete(clientOpId); sends.touchWake?.(); });
         recoveries.set(clientOpId, job);
@@ -94,8 +94,9 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
     },
     async queueAction(session, operationId, action) {
       const previous = sends.get(operationId);
-      const isQueueOp = previous?.requestedMode === "queue" || (previous?.requestedMode == null && Boolean(previous?.admissionId));
-      const isDismissibleSteer = previous?.requestedMode === "steer" && (action === "skip" || action === "check");
+      const activeMode = previous?.effectiveMode ?? previous?.requestedMode;
+      const isQueueOp = activeMode === "queue" || (activeMode == null && Boolean(previous?.admissionId));
+      const isDismissibleSteer = activeMode === "steer" && (action === "skip" || action === "check");
       if (previous?.sessionId !== session || (!isQueueOp && !isDismissibleSteer)) return;
       let change = {};
       if (action === "check") {
@@ -112,8 +113,8 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
       return { ...change, receipt: input ? { ...receipt, text: input.text,
         ...(input.attachments ? { attachments: input.attachments } : {}) } : receipt };
     },
-    receipt(id, byReference = false) {
-      return normalizeDeliveryReceipt(byReference ? sends.getReference(id) : sends.get(id));
+    receipt(id, byReference = false, options) {
+      return normalizeDeliveryReceipt(byReference ? sends.getReference(id, options) : sends.get(id, options));
     },
     stop() { clearInterval(timer); },
     settled() { return Promise.allSettled([...recoveries.values(), ...observers.values()]); },

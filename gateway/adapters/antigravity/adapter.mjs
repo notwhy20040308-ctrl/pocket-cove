@@ -328,7 +328,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     },
     async prepareSteer(id, expectedTurnId, context) {
       await get(id);
-      return native.prepareSteer(id, expectedTurnId, context?.profile);
+      const selection = await native.prepareSteer(id, expectedTurnId, context?.profile);
+      return context?.strictTurnPin ? { ...selection, strictTurnPin: true } : selection;
     },
     prepareImages(_id, items, selection) {
       if (selection?.supportsImages !== false) return native.prepareImages(items, selection?.connection);

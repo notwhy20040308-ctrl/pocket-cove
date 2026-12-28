@@ -27,7 +27,7 @@ export function codexStop(file, sessions = [], configFile) {
     registered: (id) => enrolled.has(id),
     offer(id, turn, text, operation, reference) {
       if (!has(id) || !validOperationId(turn) || !/^P-[0-9A-Z]+$/.test(reference)) {
-        throw new HttpError(409, "STEER_UNAVAILABLE", "需要登记原桌面会话");
+        throw Object.assign(new HttpError(409, "STEER_UNAVAILABLE", "需要登记原桌面会话"), { deliveryRejected: true });
       }
       if (!enrolled.has(id)) {
         updateGatewayConfig(configFile, (value) => {

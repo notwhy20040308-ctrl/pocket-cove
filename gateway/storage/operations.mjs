@@ -141,6 +141,9 @@ function open(file, clock, observesTicketlessSteer) {
       }
       if (!columns.has("relation")) db.exec("ALTER TABLE operations ADD COLUMN relation TEXT");
       if (!columns.has("history_visible_at")) db.exec("ALTER TABLE operations ADD COLUMN history_visible_at INTEGER");
+      if (!columns.has("requested_mode")) db.exec("ALTER TABLE operations ADD COLUMN requested_mode TEXT");
+      if (!columns.has("fallback_to_queue")) db.exec("ALTER TABLE operations ADD COLUMN fallback_to_queue INTEGER");
+      if (!columns.has("fallback_reason")) db.exec("ALTER TABLE operations ADD COLUMN fallback_reason TEXT");
       db.exec("CREATE TABLE IF NOT EXISTS operation_serial (id INTEGER PRIMARY KEY CHECK (id=1), value INTEGER NOT NULL)");
       db.exec("INSERT OR IGNORE INTO operation_serial VALUES(1,0)");
       db.exec("CREATE UNIQUE INDEX IF NOT EXISTS operations_reference ON operations(reference)");
@@ -217,7 +220,16 @@ function recallInput(row) {
   return { operationId: row.operation_id, reference: row.reference ?? undefined, text, attachmentIds };
 }
 
-function receiptView(row, attempt, id) {
+const fallbackEligibleCodes = new Set(["TURN_CHANGED", "TURN_IDLE", "STEER_UNAVAILABLE", "TURN_SYNCING"]);
+
+export function isPreDeliveryFallbackRejection(error, { duringDispatch = false, codes = fallbackEligibleCodes } = {}) {
+  if (!(error instanceof HttpError) || error.status !== 409 || !codes.has(error.code) || error.deliveryRejected === false) {
+    return false;
+  }
+  return duringDispatch ? error.deliveryRejected === true : true;
+}
+
+function receiptView(row, attempt, id, { includeText = false } = {}) {
   const saved = row.receipt ? JSON.parse(row.receipt) : {};
   const state = row.receipt ? row.outcome ?? (saved.error ? "uncertain" : "queued")
     : row.phase === "prepared" ? "accepted" : attempt;
@@ -227,10 +239,16 @@ function receiptView(row, attempt, id) {
   const waitingForProject = state === "accepted" && row.phase === "prepared" && row.checks > 0;
   const reasonCode = state === "uncertain" ? failure : state === "rejected" ? rejected
     : waitingForProject ? row.wait_reason ?? (row.dispatch_mode === "queue" ? "WAITING_FOR_ACTIVE_TURN" : "PROJECT_STATE_UNAVAILABLE") : undefined;
+  const requestedMode = row.requested_mode ?? row.dispatch_mode;
+  const effectiveMode = row.dispatch_mode;
+  const showEffective = Boolean(row.fallback_to_queue || row.fallback_reason || (requestedMode && effectiveMode && requestedMode !== effectiveMode));
+  const original = includeText ? (row.input_text ?? row.prepared_text) : undefined;
   return {
     operationId: row.operation_id ?? id, sessionId: row.session_id,
     ...(row.reference ? { reference: row.reference } : {}),
-    ...(row.dispatch_mode ? { requestedMode: row.dispatch_mode } : {}),
+    ...(requestedMode ? { requestedMode } : {}),
+    ...(showEffective && effectiveMode ? { effectiveMode } : {}),
+    ...(row.fallback_reason ? { fallbackReason: row.fallback_reason } : {}),
     ...(row.work ? { work: JSON.parse(row.work) } : {}),
     ...(saved.turnOutcome ? { turnOutcome: saved.turnOutcome } : {}),
     ...(saved.startUnconfirmed && ["queued", "uncertain"].includes(state) ? { startup: "unconfirmed" } : {}),
@@ -250,6 +268,8 @@ function receiptView(row, attempt, id) {
       ? { queueDisposition: row.queue_disposition ?? saved.queueDisposition } : {}),
     ...(row.next_observation_at != null && (row.next_check != null || row.late_check != null)
       ? { nextObservationAt: new Date(row.next_observation_at).toISOString() } : {}),
+    ...(includeText && typeof original === "string" ? { text: original } : {}),
+    ...(includeText && row.attachment_ids ? { attachmentIds: JSON.parse(row.attachment_ids) } : {}),
   };
 }
 
@@ -340,7 +360,15 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     wait_reason=NULL,waiting_ahead=NULL WHERE key=?10`);
   const oldReference = db.prepare("UPDATE operations SET reference=? WHERE key=? AND reference IS NULL");
   const claim = db.prepare(`INSERT INTO operations
-    (key,fingerprint,created,operation_id,session_id,updated,outcome,reference,work,phase,prepared_text,attachment_ids,expected_text_hash,dispatch_mode,model_profile,input_text,isolated) VALUES(?,?,?,?,?,?,'accepted',?,?,'prepared',?,?,?,?,?,?,?)`);
+    (key,fingerprint,created,operation_id,session_id,updated,outcome,reference,work,phase,prepared_text,attachment_ids,expected_text_hash,dispatch_mode,requested_mode,fallback_to_queue,model_profile,input_text,isolated) VALUES(?,?,?,?,?,?,'accepted',?,?,'prepared',?,?,?,?,?,?,?,?,?)`);
+  const transitionToQueue = db.prepare(`UPDATE operations
+    SET dispatch_mode='queue', fallback_reason=?1, phase='prepared',
+        prepared_text=coalesce(prepared_text, input_text), outcome='accepted',
+        receipt=NULL, next_check=?2, next_observation_at=NULL, submitted_at=NULL,
+        observation_offset=NULL, checks=0, wait_reason=NULL, waiting_ahead=NULL,
+        queue_disposition=NULL, coalesced_batch_id=NULL, expected_text_hash=?3, updated=?2
+    WHERE key=?4 AND phase IN ('prepared','dispatching')
+      AND admission_id IS NULL AND input_id IS NULL AND turn_id IS NULL`);
   const associate = db.prepare("UPDATE operations SET operation_id=?,session_id=?,updated=coalesce(updated,created) WHERE key=? AND session_id IS NULL");
   const pinTarget = db.prepare(`UPDATE operations SET native_target=?1 WHERE key=?2 AND phase='prepared'
     AND (native_target IS NULL OR native_target=?1)`);
@@ -388,7 +416,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         AND coalesce(updated, created) <= CASE WHEN dispatch_mode='steer' THEN ?8 ELSE ?3 END)))
       AND NOT (coalesce(reference,'') IN (SELECT value FROM json_each(?6)) OR
         coalesce(coalesced_batch_id,'') IN (SELECT value FROM json_each(?7)))
-    ORDER BY awaiting_history,(outcome='uncertain' AND NOT native_pending),rowid LIMIT 13`);
+    ORDER BY awaiting_history,(outcome='uncertain' AND NOT native_pending),rowid LIMIT ?9`);
   const usingAttachment = db.prepare(`SELECT 1 FROM operations,json_each(operations.attachment_ids)
     WHERE (phase IN ('prepared','dispatching') OR outcome IN ('queued','applied','uncertain')) AND value=? LIMIT 1`);
   const pending = new Map();
@@ -551,37 +579,56 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
 
   return {
     topology,
-    send(session, id, text, validate, dispatch, { work, canReconcile = false, attachmentIds = [], expectedText, mode, expectedTurnId, nativeTarget, modelProfile, isolated = false, relation, validateWork } = {}) {
+    send(session, id, text, validate, dispatch, { work, canReconcile = false, attachmentIds = [], expectedText, mode, requestedMode, fallbackToQueue = false, expectedTurnId, nativeTarget, modelProfile, isolated = false, relation, validateWork, recovery = false, queueFallback } = {}) {
       touchWake();
       const key = sha(id);
+      const origMode = requestedMode ?? mode;
       const input = work ? [session, text, work] : [session, text];
       if (attachmentIds.length) input.push(attachmentIds);
-      if (mode) input.push({ mode, ...(expectedTurnId ? { expectedTurnId } : {}) });
+      if (origMode || fallbackToQueue) {
+        input.push({
+          ...(origMode ? { mode: origMode } : {}),
+          ...(expectedTurnId ? { expectedTurnId } : {}),
+          ...(fallbackToQueue ? { fallbackToQueue: true } : {}),
+        });
+      }
       if (relation) input.push({ relation });
       if (isolated) input.push({ isolated: true });
       const fingerprint = sha(JSON.stringify(input));
       const inFlight = pending.get(key);
       if (inFlight) {
-        if (inFlight.fingerprint !== fingerprint) throw conflict();
+        if (!recovery && inFlight.fingerprint !== fingerprint) throw conflict();
         return inFlight.promise;
       }
       function verify(row) {
         if (row.fingerprint !== fingerprint || (nativeTarget && row.native_target !== nativeTarget)) throw conflict();
       }
       const existing = read.get(key);
-      if (existing?.reference && existing.session_id && existing.phase !== "prepared" && !expired(existing, clock())) {
-        verify(existing);
-        return replay(existing, id);
+      if (!recovery && existing?.reference && existing.session_id && !expired(existing, clock())) {
+        if (existing.phase !== "prepared" || existing.fallback_reason != null || (existing.dispatch_mode === "queue" && mode === "steer")) {
+          verify(existing);
+          return replay(existing, id);
+        }
       }
+      let recoveredRow;
       const previous = admit(() => {
         const at = clock();
         sweep(at, { inTransaction: true });
         const row = read.get(key);
+        if (recovery) {
+          if (!row || row.session_id !== session || row.phase !== "prepared" || row.dispatch_mode === "steer") {
+            return row ?? null;
+          }
+          if (row.next_check !== null && row.next_check > at) return row;
+          recoveredRow = row;
+          return undefined;
+        }
         if (row && !expired(row, at)) {
           verify(row);
           associate.run(id, session, key);
           if (!row.reference) oldReference.run(allocate(),key);
-          if (row.phase === "prepared" && (row.next_check === null || row.next_check <= at)) {
+          if (row.phase === "prepared" && row.fallback_reason == null && !(row.dispatch_mode === "queue" && mode === "steer") &&
+              (row.next_check === null || row.next_check <= at)) {
             return undefined;
           }
           return read.get(key);
@@ -590,20 +637,23 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (row) remove.run(key);
         const reference = allocate();
         claim.run(key, fingerprint, at, id, session, at, reference, work ? JSON.stringify(work) : null, text,
-          attachmentIds.length ? JSON.stringify(attachmentIds) : null, expectedText === undefined ? null : sha(expectedText), mode ?? null, modelProfile ?? null, text, isolated ? 1 : 0);
+          attachmentIds.length ? JSON.stringify(attachmentIds) : null, expectedText === undefined ? null : sha(expectedText),
+          mode ?? null, origMode ?? null, fallbackToQueue ? 1 : null, modelProfile ?? null, text, isolated ? 1 : 0);
         if (relation) bindRelation.run(JSON.stringify(relation), key);
         topology.observe(session, { text, relation, taskRef: work?.taskId, messageRef: reference, at: new Date(at).toISOString() });
         if (nativeTarget) pinTarget.run(nativeTarget, key);
         return undefined;
       });
-      if (previous) return replay(previous, id);
+      if (previous !== undefined) return previous ? replay(previous, id) : undefined;
+      const storedFingerprint = recovery ? (recoveredRow?.fingerprint ?? fingerprint) : fingerprint;
       const laneKey = mode === "steer" && expectedTurnId ? "steer:" + session : session;
       const lane = sessionTails.get(laneKey) ?? Promise.resolve();
-      const promise = lane.then(async () => {
+      async function executeAttempt(activeMode, activeValidate, activeDispatch, activeCanReconcile, activeExpectedText, allowFallback) {
         let selection;
         const stored = read.get(key);
         if (stored.phase !== "prepared") return replay(stored, id);
-        if (mode === "queue" && pausedQueues.has(session)) return replay(stored, id);
+        if (activeMode === "queue" && pausedQueues.has(session)) return replay(stored, id);
+        if (allowFallback && stored.dispatch_mode === "queue" && activeMode === "steer") return replay(stored, id);
         const pinNativeTarget = async target => {
           if (typeof target !== "string" || !target || !(await writeStep(() => pinTarget.run(target, key))).changes) {
             throw new HttpError(409, "NATIVE_TARGET_CHANGED", "该操作已绑定另一个原生收件目标");
@@ -612,20 +662,45 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         let checkedText = false;
         const expectText = async value => {
           const hash = sha(value);
-          const matches = stored.expected_text_hash ? stored.expected_text_hash === hash : (await writeStep(() => pinExpectedText.run(hash, key))).changes > 0;
+          const current = read.get(key);
+          const matches = current.expected_text_hash ? current.expected_text_hash === hash : (await writeStep(() => pinExpectedText.run(hash, key))).changes > 0;
           if (!matches) {
             throw Object.assign(new Error("Prepared transport text changed"), { code: "INPUT_RECOVERY_MISMATCH", retryPreparation: true });
           }
           checkedText = true;
         };
+        async function tryFallback(error, { duringDispatch = false } = {}) {
+          if (!allowFallback || !fallbackToQueue || !queueFallback ||
+              !isPreDeliveryFallbackRejection(error, { duringDispatch })) {
+            return undefined;
+          }
+          const transitioned = await writeStep(() => transaction(db, () => {
+            const at = clock();
+            const hash = queueFallback.expectedText === undefined ? null : sha(queueFallback.expectedText);
+            return transitionToQueue.run(error.code, at, hash, key).changes > 0;
+          }));
+          if (!transitioned) return undefined;
+          touchWake();
+          const runQueue = () => executeAttempt("queue", queueFallback.validate, queueFallback.dispatch,
+            queueFallback.canReconcile, queueFallback.expectedText, false);
+          if (laneKey === session) return await runQueue();
+          const qPrev = sessionTails.get(session) ?? Promise.resolve();
+          const qRun = qPrev.then(runQueue);
+          const qTail = qRun.then(() => {}, () => {});
+          sessionTails.set(session, qTail);
+          void qTail.then(() => { if (sessionTails.get(session) === qTail) sessionTails.delete(session); });
+          return await qRun;
+        }
         try {
-          if (expectedText !== undefined) await expectText(expectedText);
-          selection = await validate(stored.model_profile ?? undefined, { nativeTarget: stored.native_target ?? undefined, pinNativeTarget, expectText,
+          if (activeExpectedText !== undefined) await expectText(activeExpectedText);
+          selection = await activeValidate(stored.model_profile ?? undefined, { nativeTarget: stored.native_target ?? undefined, pinNativeTarget, expectText,
             batchPrefixLength: () => batches.prefix(session, key).length });
-          if (stored.expected_text_hash && !checkedText) await expectText(text);
+          if (read.get(key)?.expected_text_hash && !checkedText) await expectText(text);
           if (selection?.nativeTarget !== undefined) await pinNativeTarget(selection.nativeTarget);
         }
         catch (error) {
+          const fb = await tryFallback(error, { duringDispatch: false });
+          if (fb !== undefined) return fb;
           if (error?.retryPreparation === true || preparedWaitReasons.has(error?.code)) {
             const row = read.get(key);
             deferPrepared(row, clock(), error.code ?? "WAITING_FOR_NATIVE_PREPARATION", error.waitingAhead ?? null);
@@ -646,7 +721,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         }
         const delivery = await writeStep(() => transaction(db, () => {
           const head = read.get(key);
-          if (head.phase !== "prepared" || mode === "queue" && pausedQueues.has(session)) return;
+          if (head.phase !== "prepared" || activeMode === "queue" && pausedQueues.has(session)) return;
           const rows = [];
           if (selection?.idleQueue) {
             for (const row of batches.prefix(session, key)) {
@@ -660,7 +735,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
           const hash = transport === undefined ? null : sha(transport);
           const at = clock();
           for (const row of rows) {
-            const claimed = beginDelivery.run(canReconcile ? at + 1000 : null, at, selection?.observationOffset ?? null,
+            const claimed = beginDelivery.run(activeCanReconcile ? at + 1000 : null, at, selection?.observationOffset ?? null,
               row.key, hash, combined ? id : null, head.native_target);
             if (!claimed.changes) throw new Error("Queue claim changed during transaction");
           }
@@ -669,12 +744,14 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (!delivery) return replay(read.get(key), id);
         const { combined } = delivery;
         let result;
-        try { result = await dispatch(selection, combined); }
+        try { result = await activeDispatch(selection, combined); }
         catch (error) {
-          const rejectedByNative = error?.deliveryRejected === true ||
-            (mode === "steer" && error instanceof HttpError && error.code === "TURN_CHANGED") ||
-            isDefiniteRejectionError(error);
-          return settle(key, id, () => saveFailure(key, error, !rejectedByNative, canReconcile));
+          const rejectedByNative = error?.deliveryRejected === true || isDefiniteRejectionError(error);
+          if (isPreDeliveryFallbackRejection(error, { duringDispatch: true })) {
+            const fb = await tryFallback(error, { duringDispatch: true });
+            if (fb !== undefined) return fb;
+          }
+          return settle(key, id, () => saveFailure(key, error, !rejectedByNative, activeCanReconcile));
         }
         return settle(key, id, () => {
           const saved = { ok: true, queued: true, messageId: randomUUID(), status: "waiting" };
@@ -686,22 +763,24 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
           if (result?.idleStartUnconfirmed) {
             const detail = { ...saved, ok: false, status: 409, error: failure, startUnconfirmed: true,
               message: "原会话同时开始了新一轮。发信已提交，开轮结果待核对，请使用原回执查看。" };
-            finish(JSON.stringify(detail), "uncertain", at, canReconcile ? at : null, key, identity);
+            finish(JSON.stringify(detail), "uncertain", at, activeCanReconcile ? at : null, key, identity);
             return;
           }
           let outcome = result?.deferred ? "accepted" : result?.applied ? "applied" : "queued";
           if (combined && identity.turnId) outcome = "applied";
           const acceptedByNative = result?.nativeAccepted === true || result?.queueDisposition === "accepted" || identity.admissionId || identity.inputId ||
-            (!canReconcile && saved.ticket && !saved.startUnconfirmed);
-          const disposition = mode === "queue"
+            (!activeCanReconcile && saved.ticket && !saved.startUnconfirmed);
+          const disposition = activeMode === "queue"
             ? outcome === "applied" ? "consumed" : acceptedByNative ? "native_queued" : "awaiting_native"
-            : mode == null ? defaultQueueDisposition(identity, outcome) : undefined;
-          finish(JSON.stringify(saved), outcome, at, canReconcile ? at : null, key, identity, disposition);
+            : activeMode == null ? defaultQueueDisposition(identity, outcome) : undefined;
+          finish(JSON.stringify(saved), outcome, at, activeCanReconcile ? at : null, key, identity, disposition);
           if (disposition === "awaiting_native") waitingForNative.run(key);
           else wake(read.get(key), at);
         });
-      }).finally(() => pending.delete(key));
-      pending.set(key, { fingerprint, promise });
+      }
+      const promise = lane.then(() => executeAttempt(mode, validate, dispatch, canReconcile, expectedText, true))
+        .finally(() => pending.delete(key));
+      pending.set(key, { fingerprint: storedFingerprint, promise });
       const tail = promise.then(() => {}, () => {});
       sessionTails.set(laneKey, tail);
       void tail.then(() => { if (sessionTails.get(laneKey) === tail) sessionTails.delete(laneKey); });
@@ -793,7 +872,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     hasReleasedQueue(session) { return Boolean(hasReleasedQueue.get(session)); },
     confirmHistory: echoes.confirm,
     pendingSnapshot(session, nativeInputs = [], { writable = true, hasCancelNative = false, canSteer = false,
-        projectHistory = false, readStartedAt = null, visibleHistory } = {}) {
+        projectHistory = false, readStartedAt = null, visibleHistory, fullQueueText = false } = {}) {
       visibleHistory = echoes.visible(session, visibleHistory, readStartedAt);
       const confirmed = [];
       for (const { reference, text } of nativeInputs) {
@@ -807,25 +886,30 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
       // A concurrent reader can first observe the echo after this page's native read began.
       // Keep that operation on this page unless this page contains the echo too.
       const nowAt = clock();
+      const maxItems = fullQueueText ? 32 : 12;
       const rows = pendingRows.all(JSON.stringify(confirmed), session, nowAt - day,
         projectHistory ? nowAt - historyProjectionWindowMs : null, readStartedAt,
         JSON.stringify(visibleHistory?.references ?? []), JSON.stringify(visibleHistory?.batches ?? []),
-        nowAt - hour);
-      const pendingOperations = rows.slice(0,12).map(row => {
+        nowAt - hour, maxItems + 1);
+      const pendingOperations = rows.slice(0, maxItems).map(row => {
         const view = receiptView(row, stateOfAttempt(row));
         const original = row.input_text ?? row.prepared_text;
-        const text = typeof original === "string" ? original.slice(0, 600).replace(/[\uD800-\uDBFF]$/, "") : undefined;
+        const text = typeof original === "string"
+          ? (fullQueueText ? original : original.slice(0, 600).replace(/[\uD800-\uDBFF]$/, ""))
+          : undefined;
         const canCancel = writable && ((row.dispatch_mode === "queue" && row.phase === "prepared") ||
           Boolean(hasCancelNative && row.cancelable_native));
         return { id: view.operationId, operationId: view.operationId, reference: view.reference,
           receiptState: row.awaiting_history ? "applied" : row.native_pending ? "queued" : view.receiptState,
           requestedMode: view.requestedMode,
+          ...(view.effectiveMode ? { effectiveMode: view.effectiveMode } : {}),
+          ...(view.fallbackReason ? { fallbackReason: view.fallbackReason } : {}),
           ...(row.awaiting_history && row.attachment_ids ? { attachmentIds: JSON.parse(row.attachment_ids) } : {}),
           canCancel, canPromote: canCancel && canSteer && Boolean(recallInput(row)),
           waitReason:row.native_pending ? undefined : view.waitReason, waitingAhead:view.waitingAhead, text, ...(text !== undefined && text.length < original.length ? {textTruncated:true} : {}),
           createdAt:new Date(row.created).toISOString() };
       });
-      return { pendingOperations, ...(rows.length > 12 ? {pendingOperationsTruncated:true} : {}) };
+      return { pendingOperations, ...(rows.length > maxItems ? {pendingOperationsTruncated:true} : {}) };
     },
     settleUnconfirmed,
     cancelWaiting(session,id) {
@@ -1072,14 +1156,14 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (disposition !== "awaiting_native") wake(row, at);
       });
     },
-    get(id) {
+    get(id, options) {
       const row = read.get(sha(id));
       if (!row || expired(row, clock())) return undefined;
-      return receiptView(row, stateOfAttempt(row), id);
+      return receiptView(row, stateOfAttempt(row), id, options);
     },
-    getReference(reference) {
+    getReference(reference, options) {
       const row = byReference.get(reference);
-      return row && !expired(row, clock()) ? receiptView(row, stateOfAttempt(row)) : undefined;
+      return row && !expired(row, clock()) ? receiptView(row, stateOfAttempt(row), undefined, options) : undefined;
     },
     list(session, limit) {
       const at = clock();

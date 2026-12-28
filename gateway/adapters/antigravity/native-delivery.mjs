@@ -143,7 +143,7 @@ export function createNativeDelivery(config, connection, execution, models, mode
     }
     if (view.status === "running") {
       if (hasSummary && (await currentExecution(selection.connection, id, summaries))?.backgroundWaiting) return selection;
-      throw new HttpError(409, "TURN_CHANGED", "原会话已开始新一轮，请刷新后选择发送方式");
+      throw Object.assign(new HttpError(409, "TURN_CHANGED", "原会话已开始新一轮，请刷新后选择发送方式"), { deliveryRejected: true });
     }
     if (!view.idleConfirmed) {
       throw new HttpError(409, "ANTIGRAVITY_IDLE_UNCONFIRMED", "暂时无法确认原反重力会话空闲");
@@ -178,11 +178,15 @@ export function createNativeDelivery(config, connection, execution, models, mode
         execution = probed.status === "running" ? { activeTurnId: probed.activeTurnId } : null;
       }
     }
+    const strictPin = Boolean(selection?.strictTurnPin) && typeof expectedTurnId === "string" && expectedTurnId.length > 0;
     if (view.idleConfirmed || execution?.backgroundWaiting) {
+      if (strictPin) {
+        throw Object.assign(new HttpError(409, "TURN_IDLE", "原轮已结束，当前会话空闲"), { deliveryRejected: true });
+      }
       return startIdle(id, text, reference, { ...selection, connection }, media);
     }
     if (!execution?.activeTurnId || execution.activeTurnId !== expectedTurnId) {
-      throw new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+      throw Object.assign(new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式"), { deliveryRejected: true });
     }
     await sendNative(connection, id, text, reference, nextInvocation, selection?.plannerConfig, media);
     clearFirstDelivery(id);

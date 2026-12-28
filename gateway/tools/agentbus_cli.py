@@ -78,25 +78,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     send = _decorate(sub.add_parser("send", help="向会话发送消息（queue/steer/immediate）"), include_text_flag=False)
     send.add_argument("session_key", help="目标会话键")
-    send.add_argument("--text", "-m", "--message", dest="message_text", nargs="+", required=True, help="发送内容")
+    send.add_argument("--text", "-m", "--message", dest="message_text", nargs="+", help="发送内容")
+    send.add_argument("--text-file", dest="text_file", help="从 UTF-8 文件读取发送内容")
     send.add_argument("--mode", default="queue", choices=["queue", "steer", "immediate"])
     send.add_argument("--expected-turn", dest="expected_turn_id", help="steer 绑定的期望轮次 ID")
-    send.add_argument("--fallback-queue", dest="fallback_to_queue", action="store_true", help="即时引导不可用时自动降级排队")
+    send.add_argument("--fallback-queue", dest="fallback_to_queue", action="store_true", help="即时引导不可用时由服务端同号原子降级排队")
     send.add_argument("--wait", dest="wait_receipt_sec", type=float, default=0.0, help="等待回执终态秒数")
     send.add_argument("--operation", dest="operation_id", help="显式幂等 operationId")
 
-    que = _decorate(sub.add_parser("queue", help="查看或处理会话的已入队消息（list/promote/send-now/cancel/delete/skip/check）"))
+    que = _decorate(sub.add_parser("queue", help="查看或处理会话的已入队消息（list/read/promote/send-now/cancel/delete/skip/check）"))
     que.add_argument("session_key", help="目标会话键")
     que.add_argument(
         "queue_op",
         nargs="?",
         default="list",
-        choices=["list", "promote", "send-now", "cancel", "delete", "skip", "check"],
-        help="队列操作：list(默认)/promote|send-now(立即发送)/cancel|delete(取消删除)/skip(标记跳过)/check(强制核验)",
+        choices=["list", "read", "promote", "send-now", "cancel", "delete", "skip", "check"],
+        help="队列操作：list(默认)/read(单条原文)/promote|send-now(立即发送)/cancel|delete(取消删除)/skip(标记跳过)/check(强制核验)",
     )
     que.add_argument("--op", "--target-op", dest="target_operation_id", help="目标排队消息的 operationId")
     que.add_argument("--ref", dest="target_reference", help="目标排队消息的短编号（如 P-3Q5）")
     que.add_argument("--all", dest="cancel_all", action="store_true", help="与 cancel/delete 搭配，取消该会话全部可取消的排队消息")
+    que.add_argument("--full", dest="full_text", action="store_true", help="list 时按需拉取完整未截断原文（仅 runtime 生效）")
     que.add_argument("--include-recent", dest="include_recent", action="store_true", help="list 时附带最近操作回执")
     que.add_argument("--limit", type=int, default=20, help="--include-recent 返回条数（1..100，默认 20）")
     que.add_argument("--operation", dest="operation_id", help="外层幂等 operationId（必须与目标排队消息 --op 不同）")
@@ -189,7 +191,15 @@ def execute_action(args: argparse.Namespace, bus: RuntimeBusClient) -> dict:
         page = bus.get_messages(args.session_key, limit=args.limit, before=args.before)
         return {"ok": True, "action": "messages", "sessionKey": args.session_key, **page}
     if action == "send":
-        msg = _join_words(args.message_text) or ""
+        text_file = getattr(args, "text_file", None)
+        if args.message_text and text_file:
+            raise ValueError("--text 与 --text-file 不能同时使用")
+        if text_file:
+            msg = Path(text_file).read_text(encoding="utf-8-sig")
+        elif args.message_text:
+            msg = _join_words(args.message_text) or ""
+        else:
+            raise ValueError("请提供 --text 或 --text-file 发送内容")
         res = bus.dispatch_message(
             args.session_key,
             operation_id=op,
@@ -204,7 +214,8 @@ def execute_action(args: argparse.Namespace, bus: RuntimeBusClient) -> dict:
         queue_op = getattr(args, "queue_op", None) or "list"
         explicit_outer = getattr(args, "operation_id", None)
         if queue_op == "list":
-            snapshot = bus.list_queued(args.session_key)
+            full_text = bool(getattr(args, "full_text", False))
+            snapshot = bus.list_queued(args.session_key, full_text=full_text)
             pending = snapshot.get("pendingOperations") or []
             out = {
                 "ok": True,
@@ -213,6 +224,7 @@ def execute_action(args: argparse.Namespace, bus: RuntimeBusClient) -> dict:
                 "status": snapshot.get("status"),
                 "currentTurnId": snapshot.get("currentTurnId"),
                 "writable": snapshot.get("writable"),
+                "fullText": full_text,
                 "pendingOperations": pending,
                 "total": len(pending),
                 "pendingOperationsTruncated": bool(snapshot.get("pendingOperationsTruncated", False)),
@@ -220,6 +232,19 @@ def execute_action(args: argparse.Namespace, bus: RuntimeBusClient) -> dict:
             if bool(getattr(args, "include_recent", False)):
                 out["recentOperations"] = bus.list_operations(args.session_key, limit=int(getattr(args, "limit", 20)))
             return out
+        if queue_op == "read":
+            target_op = getattr(args, "target_operation_id", None)
+            target_ref = getattr(args, "target_reference", None)
+            if not target_op and not target_ref:
+                raise ValueError("queue read 需要指定 --op <operationId> 或 --ref <短编号>")
+            receipt = (
+                bus.get_operation(target_op, include_text=True)
+                if target_op
+                else bus.get_operation_by_ref(target_ref, include_text=True)
+            )
+            if not receipt:
+                raise ValueError(f"未找到指定操作回执: {target_op or target_ref}")
+            return {"ok": True, "action": "queue_read", "sessionKey": args.session_key, "operation": receipt}
         if bool(getattr(args, "cancel_all", False)):
             if queue_op not in {"cancel", "delete"}:
                 raise ValueError("--all 仅支持与 cancel / delete 搭配使用")
@@ -351,10 +376,13 @@ def format_text(result: dict) -> str:
             if item.get("canCancel"):
                 flags.append("cancel")
             flag_str = ",".join(flags) or "readonly"
-            preview = str(item.get("text") or "").replace("\r", " ").replace("\n", " ").strip()[:80]
-            if item.get("textTruncated"):
-                preview += "..."
-            lines.append(f"- {ref} | op={op_id} | state={state} | mode={mode} | actions={flag_str} | {preview or '(no text)'}")
+            if result.get("fullText"):
+                lines.append(f"- {ref} | op={op_id} | state={state} | mode={mode} | actions={flag_str}\n{item.get('text') or '(no text)'}")
+            else:
+                preview = str(item.get("text") or "").replace("\r", " ").replace("\n", " ").strip()[:80]
+                if item.get("textTruncated"):
+                    preview += "..."
+                lines.append(f"- {ref} | op={op_id} | state={state} | mode={mode} | actions={flag_str} | {preview or '(no text)'}")
         recent = result.get("recentOperations")
         if isinstance(recent, list):
             lines.append(f"Recent operations ({len(recent)}):")
@@ -365,6 +393,13 @@ def format_text(result: dict) -> str:
                 disp = rec.get("queueDisposition") or "-"
                 lines.append(f"- {ref} | op={op_id} | state={state} | disp={disp}")
         return "\n".join(lines)
+    if action == "queue_read":
+        op_obj = result.get("operation") or {}
+        ref = op_obj.get("reference") or "-"
+        op_id = op_obj.get("operationId") or "-"
+        state = op_obj.get("receiptState") or "-"
+        mode = op_obj.get("effectiveMode") or op_obj.get("requestedMode") or "-"
+        return f"Operation {op_id} ({ref}) | state={state} | mode={mode}\n{op_obj.get('text') or '(no text)'}"
     if action == "queue_action":
         op_obj = result.get("operation") or {}
         ref = op_obj.get("reference") or "-"

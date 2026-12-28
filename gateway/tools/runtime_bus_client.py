@@ -368,9 +368,15 @@ class RuntimeBusClient:
         text: str,
         mode: str = "queue",
         attachments: list[Any] | None = None,
+        fallback_to_queue: bool = False,
+        expected_turn_id: str | None = None,
     ) -> dict[str, Any]:
         encoded = quote(session_key, safe="")
         payload: dict[str, Any] = {"operationId": operation_id, "mode": mode, "text": text}
+        if fallback_to_queue:
+            payload["fallbackToQueue"] = True
+        if expected_turn_id is not None:
+            payload["expectedTurnId"] = expected_turn_id
         if attachments:
             payload["attachments"] = attachments
         data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/messages", method="POST", payload=payload)
@@ -384,11 +390,14 @@ class RuntimeBusClient:
         text: str,
         expected_turn_id: str | None = None,
         attachments: list[Any] | None = None,
+        fallback_to_queue: bool = False,
     ) -> dict[str, Any]:
         encoded = quote(session_key, safe="")
         payload: dict[str, Any] = {"operationId": operation_id, "mode": "steer", "text": text}
         if expected_turn_id is not None:
             payload["expectedTurnId"] = expected_turn_id
+        if fallback_to_queue:
+            payload["fallbackToQueue"] = True
         if attachments:
             payload["attachments"] = attachments
         data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/steer", method="POST", payload=payload)
@@ -430,63 +439,57 @@ class RuntimeBusClient:
             raise ValueError(f"Unsupported dispatch mode: {mode}")
         effective_mode = mode
         fallback_reason = None
-        eff_op_id = operation_id
 
-        def _fallback_queue(reason: str) -> dict[str, Any]:
-            nonlocal effective_mode, fallback_reason, eff_op_id
-            effective_mode = "queue"
-            fallback_reason = reason
-            eff_op_id = f"{operation_id}:queue"
-            return self.send_message(session_key, operation_id=eff_op_id, text=text, mode="queue", attachments=attachments)
-
-        def _try_steer(turn_id: str | None) -> dict[str, Any]:
-            nonlocal effective_mode
-            effective_mode = "steer"
-            try:
-                resp = self.steer(
+        if mode == "queue":
+            result = self.send_message(session_key, operation_id=operation_id, text=text, mode="queue", attachments=attachments)
+        elif mode == "steer":
+            result = self.steer(
+                session_key,
+                operation_id=operation_id,
+                text=text,
+                expected_turn_id=expected_turn_id,
+                attachments=attachments,
+                fallback_to_queue=bool(fallback_to_queue),
+            )
+            effective_mode = result.get("effectiveMode") or "steer"
+            fallback_reason = result.get("fallbackReason")
+        elif fallback_to_queue:
+            result = self.send_message(
+                session_key,
+                operation_id=operation_id,
+                text=text,
+                mode="immediate",
+                attachments=attachments,
+                fallback_to_queue=True,
+                expected_turn_id=expected_turn_id,
+            )
+            effective_mode = result.get("effectiveMode") or "immediate"
+            fallback_reason = result.get("fallbackReason")
+        else:
+            status = self.get_status(session_key)
+            running = str(status.get("status") or "").lower() in RUNNING_STATES
+            turn_id = expected_turn_id or status.get("currentTurnId")
+            if running and turn_id:
+                result = self.steer(
                     session_key,
                     operation_id=operation_id,
                     text=text,
                     expected_turn_id=turn_id,
                     attachments=attachments,
                 )
-            except HTTPError as error:
-                code = _http_error_code(error)
-                if fallback_to_queue and (code in STEER_FALLBACK_CODES or error.code in {409, 422}):
-                    error.close()
-                    return _fallback_queue(code or f"HTTP_{error.code}")
-                raise
-            if resp.get("receiptState") == "rejected" and fallback_to_queue:
-                code = resp.get("reasonCode") or resp.get("error")
-                if code in STEER_FALLBACK_CODES:
-                    return _fallback_queue(code)
-            return resp
-
-        if mode == "queue":
-            result = self.send_message(session_key, operation_id=operation_id, text=text, mode="queue", attachments=attachments)
-        elif mode == "steer":
-            result = _try_steer(expected_turn_id)
-        else:
-            status = self.get_status(session_key)
-            running = str(status.get("status") or "").lower() in RUNNING_STATES
-            turn_id = expected_turn_id or status.get("currentTurnId")
-            if running and turn_id:
-                result = _try_steer(turn_id)
-            elif running and fallback_to_queue:
-                result = _fallback_queue("TURN_SYNCING")
+                effective_mode = result.get("effectiveMode") or "steer"
             elif running:
-                result = _try_steer(None)
+                result = self.steer(
+                    session_key,
+                    operation_id=operation_id,
+                    text=text,
+                    expected_turn_id=None,
+                    attachments=attachments,
+                )
+                effective_mode = result.get("effectiveMode") or "steer"
             else:
-                try:
-                    result = self.send_message(session_key, operation_id=operation_id, text=text, mode="immediate", attachments=attachments)
-                    effective_mode = "immediate"
-                except HTTPError as error:
-                    code = _http_error_code(error)
-                    if fallback_to_queue and error.code in {409, 422}:
-                        error.close()
-                        result = _fallback_queue(code or f"HTTP_{error.code}")
-                    else:
-                        raise
+                result = self.send_message(session_key, operation_id=operation_id, text=text, mode="immediate", attachments=attachments)
+                effective_mode = result.get("effectiveMode") or "immediate"
 
         out = dict(result)
         out["requested_mode"] = mode
@@ -494,7 +497,7 @@ class RuntimeBusClient:
         if fallback_reason:
             out["fallback_reason"] = fallback_reason
         if wait_receipt_sec and wait_receipt_sec > 0 and out.get("receiptState") not in TERMINAL_RECEIPT_STATES:
-            op_lookup = out.get("operationId") or eff_op_id
+            op_lookup = out.get("operationId") or operation_id
             waited = self.wait_operation(op_lookup, timeout_sec=wait_receipt_sec, poll_interval=poll_interval)
             if waited:
                 out["waited"] = True
@@ -519,10 +522,11 @@ class RuntimeBusClient:
         data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/{endpoint}", method="POST", payload=payload)
         return data
 
-    def get_operation(self, operation_id: str) -> dict[str, Any] | None:
+    def get_operation(self, operation_id: str, *, include_text: bool = False) -> dict[str, Any] | None:
         encoded = quote(operation_id, safe="")
+        suffix = "?includeText=1" if include_text else ""
         try:
-            data, _ = self._request_raw(f"{self.route_prefix}/operations/{encoded}")
+            data, _ = self._request_raw(f"{self.route_prefix}/operations/{encoded}{suffix}")
             return data
         except HTTPError as error:
             if error.code == 404:
@@ -538,13 +542,14 @@ class RuntimeBusClient:
         ops = data.get("operations", [])
         return ops if isinstance(ops, list) else []
 
-    def get_operation_by_ref(self, reference: str) -> dict[str, Any] | None:
+    def get_operation_by_ref(self, reference: str, *, include_text: bool = False) -> dict[str, Any] | None:
         ref = str(reference or "").strip()
         if not ref:
             return None
         encoded = quote(ref, safe="")
+        suffix = "?includeText=1" if include_text else ""
         try:
-            data, _ = self._request_raw(f"{self.route_prefix}/operations/by-ref/{encoded}")
+            data, _ = self._request_raw(f"{self.route_prefix}/operations/by-ref/{encoded}{suffix}")
             return data
         except HTTPError as error:
             if error.code == 404:
@@ -552,8 +557,8 @@ class RuntimeBusClient:
                 return None
             raise
 
-    def list_queued(self, session_key: str) -> dict[str, Any]:
-        status = self.get_status(session_key)
+    def list_queued(self, session_key: str, *, full_text: bool = False) -> dict[str, Any]:
+        status = self.get_status(session_key, full_queue_text=full_text)
         pending = status.get("pendingOperations")
         if not isinstance(pending, list):
             pending = []
@@ -720,9 +725,10 @@ class RuntimeBusClient:
             "errors": errors,
         }
 
-    def get_status(self, session_key: str) -> dict[str, Any]:
+    def get_status(self, session_key: str, *, full_queue_text: bool = False) -> dict[str, Any]:
         encoded = quote(session_key, safe="")
-        data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/status")
+        suffix = "?fullQueueText=1" if full_queue_text else ""
+        data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/status{suffix}")
         return data
 
     def get_telemetry(

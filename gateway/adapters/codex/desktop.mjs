@@ -21,7 +21,7 @@ const ownerUpgradeRequired = () => new HttpError(409, "MODEL_SETTINGS_OWNER_UPGR
 const unconfirmed = () => new HttpError(409, "MODEL_SETTINGS_UNCONFIRMED", "Codex 设置回执待核对，请刷新状态");
 const unavailable = () => new HttpError(409, "MODEL_SETTINGS_UNAVAILABLE", "当前会话需接入原 Codex App Server");
 const ownerUnavailable = () => new HttpError(422, "CODEX_OWNER_UNAVAILABLE", "暂时无法连接这个会话所属的 Codex 进程");
-const turnChanged = () => new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+const turnChanged = () => Object.assign(new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式"), { deliveryRejected: true });
 const desktopRequestTimedOut = error => error.upstreamStatus === 504 || error.name === "TimeoutError";
 
 function desktopCreateParams(home, params) {
