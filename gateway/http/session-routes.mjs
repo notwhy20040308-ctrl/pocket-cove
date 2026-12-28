@@ -451,6 +451,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         res.once("close", abort);
         let result;
         let embeddedMedia = [];
+        let mediaIncomplete = false;
         try {
           const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
           result = await timed("document", () => documents.readDocument(
@@ -478,7 +479,11 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
               docKind: result.payload?.docKind,
               inlineImages: result.inlineImages,
               includeDocRoots: result.isTempReport !== true,
-            }, signal).catch(() => []);
+            }, signal).catch(() => {
+              mediaIncomplete = true;
+              return [];
+            });
+            if (embeddedMedia?.incomplete) mediaIncomplete = true;
           }
         } finally { res.off("close", abort); }
         if (result.notModified) {
@@ -486,7 +491,12 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           return;
         }
         const payload = embeddedMedia.length ? { ...result.payload, embeddedMedia } : result.payload;
-        json(res, 200, payload, { validator: result.validator, alwaysVary: true });
+        if (mediaIncomplete) {
+          res.setHeader("Cache-Control", "no-store");
+          json(res, 200, payload);
+        } else {
+          json(res, 200, payload, { validator: result.validator, alwaysVary: true });
+        }
         return;
       }
       if (url.searchParams.get("view") === "tools") {

@@ -230,11 +230,11 @@ def encode(image, variant):
 
 
 @contextmanager
-def native_result(request):
+def native_result(request, inline_bytes=None):
     fmt = FORMATS["." + request["mime"]]
     if fmt in ("MP4", "MP3"):
         raise ValueError()
-    raw = sys.stdin.buffer.read(MAX_INPUT + 1)
+    raw = sys.stdin.buffer.read(MAX_INPUT + 1) if inline_bytes is None else inline_bytes
     if not 0 < len(raw) <= MAX_INPUT:
         raise ValueError()
     identity = "result-" + hashlib.sha256(raw).hexdigest()
@@ -434,9 +434,9 @@ def original_pixels(image):
     return out.getvalue()
 
 
-def serve(request, peak, output):
-    source = native_result if "mime" in request else verified
-    with source(request) as (stream, fmt, identity, cached):
+def serve(request, peak, output, inline_bytes=None):
+    ctx = native_result(request, inline_bytes=inline_bytes) if "mime" in request else verified(request)
+    with ctx as (stream, fmt, identity, cached):
         variant = request["variant"]
         meta = {}
         if fmt == "MP4":
@@ -491,7 +491,38 @@ def main():
     request = json.loads(sys.stdin.buffer.readline(65536))
     mem_limit = TRANSCODE_PROCESS_MEMORY if request.get("variant") == "transcode-clip" else (320 << 20)
     peak = limit_process_memory(mem_limit)
-    if request.get("variant") != "probe-files":
+    variant = request.get("variant")
+    if variant == "probe-inline":
+        results = []
+        for item in request["items"]:
+            size = int(item["size"])
+            if not 0 < size <= MAX_INPUT:
+                raise ValueError()
+            raw = sys.stdin.buffer.read(size)
+            if len(raw) != size:
+                raise ValueError()
+            output = io.BytesIO()
+            try:
+                serve(
+                    dict(
+                        session=request["session"],
+                        roots=request["roots"],
+                        mime=item["mime"],
+                        identity=item["identity"],
+                        variant="probe",
+                    ),
+                    peak,
+                    output,
+                    inline_bytes=raw,
+                )
+                results.append(json.loads(output.getvalue()))
+            except Exception:
+                results.append(None)
+        body = json.dumps(results).encode("ascii")
+        header = json.dumps(dict(identity="batch", size=len(body)))
+        sys.stdout.buffer.write(header.encode("ascii") + b"\n" + body)
+        return
+    if variant != "probe-files":
         serve(request, peak, sys.stdout.buffer)
         return
     results = []

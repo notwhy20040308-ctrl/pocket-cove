@@ -192,7 +192,7 @@ export function boardRoutes({
         return { ...cached.snapshot, read };
       }
 
-      const { items: embeddedMedia, mediaDigest, hasExternalFiles } = await media.projectBoardMedia(
+      const { items: embeddedMedia, mediaDigest, hasExternalFiles, incomplete } = await media.projectBoardMedia(
         {
           boardId: board.boardId,
           bindingGeneration: board.bindingGeneration,
@@ -232,8 +232,9 @@ export function boardRoutes({
         contentRevision,
         effectiveTitle,
         cover,
+        incomplete: Boolean(incomplete),
       };
-      if (!hasExternalFiles) {
+      if (!hasExternalFiles && !incomplete) {
         const earliestExpiry = embeddedMedia.reduce((min, item) => {
           const ts = Date.parse(item.expiresAt || "");
           return Number.isFinite(ts) && ts > 0 ? Math.min(min, ts) : min;
@@ -259,7 +260,7 @@ export function boardRoutes({
     });
   }
 
-  async function projectBoardListItem(board, signal) {
+  async function projectBoardListEntry(board, signal) {
     const base = {
       boardId: board.boardId,
       projectId: board.projectId,
@@ -274,7 +275,10 @@ export function boardRoutes({
     };
     const roots = effectiveBoardRoots(config, board);
     if (!roots.length) {
-      return { ...base, available: false, reason: "FORBIDDEN", mtimeMs: 0, byteLength: 0, contentRevision: "", coverMedia: null };
+      return {
+        item: { ...base, available: false, reason: "FORBIDDEN", mtimeMs: 0, byteLength: 0, contentRevision: "", coverMedia: null },
+        incomplete: false,
+      };
     }
     const resolved = resolveAllowedDocumentPath(board.filePath, {
       workspace: board.workspace,
@@ -282,41 +286,70 @@ export function boardRoutes({
       tempReportDir: undefined,
     });
     if (resolved.error || resolved.docKind !== "html") {
-      return { ...base, available: false, reason: "FORBIDDEN", mtimeMs: 0, byteLength: 0, contentRevision: "", coverMedia: null };
+      return {
+        item: { ...base, available: false, reason: "FORBIDDEN", mtimeMs: 0, byteLength: 0, contentRevision: "", coverMedia: null },
+        incomplete: false,
+      };
     }
     try {
       const snap = await buildBoardSnapshot(board, { signal, includeContent: false });
+      if (snap.incomplete) {
+        return {
+          item: {
+            ...base,
+            title: snap.effectiveTitle,
+            displayPath: snap.read.resolved.displayPath,
+            available: false,
+            reason: "MEDIA_PROJECTION_INCOMPLETE",
+            mtimeMs: 0,
+            byteLength: 0,
+            contentRevision: "",
+            coverMedia: null,
+          },
+          incomplete: true,
+        };
+      }
       return {
-        ...base,
-        title: snap.effectiveTitle,
-        displayPath: snap.read.resolved.displayPath,
-        available: true,
-        truncated: snap.read.entry.truncated,
-        mtimeMs: snap.read.entry.mtimeMs,
-        byteLength: snap.read.entry.byteLength,
-        contentRevision: snap.contentRevision,
-        coverMedia: snap.cover
-          ? {
-              mediaId: snap.cover.mediaId,
-              revision: snap.cover.revision,
-              expiresAt: snap.cover.expiresAt,
-              variants: snap.cover.variants ?? ["thumb", "full"],
-              aspectRatio: snap.cover.aspectRatio ?? null,
-            }
-          : null,
+        item: {
+          ...base,
+          title: snap.effectiveTitle,
+          displayPath: snap.read.resolved.displayPath,
+          available: true,
+          truncated: snap.read.entry.truncated,
+          mtimeMs: snap.read.entry.mtimeMs,
+          byteLength: snap.read.entry.byteLength,
+          contentRevision: snap.contentRevision,
+          coverMedia: snap.cover
+            ? {
+                mediaId: snap.cover.mediaId,
+                revision: snap.cover.revision,
+                expiresAt: snap.cover.expiresAt,
+                variants: snap.cover.variants ?? ["thumb", "full"],
+                aspectRatio: snap.cover.aspectRatio ?? null,
+              }
+            : null,
+        },
+        incomplete: false,
       };
     } catch (error) {
       return {
-        ...base,
-        displayPath: resolved.displayPath,
-        available: false,
-        reason: error?.code ?? "UNAVAILABLE",
-        mtimeMs: 0,
-        byteLength: 0,
-        contentRevision: "",
-        coverMedia: null,
+        item: {
+          ...base,
+          displayPath: resolved.displayPath,
+          available: false,
+          reason: error?.code ?? "UNAVAILABLE",
+          mtimeMs: 0,
+          byteLength: 0,
+          contentRevision: "",
+          coverMedia: null,
+        },
+        incomplete: true,
       };
     }
+  }
+
+  async function projectBoardListItem(board, signal) {
+    return (await projectBoardListEntry(board, signal)).item;
   }
 
   async function handle(req, res, url) {
@@ -331,10 +364,18 @@ export function boardRoutes({
         const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
         const rows = store.list();
         const boards = [];
+        let anyIncomplete = false;
         for (const row of rows) {
-          boards.push(await projectBoardListItem(row, signal));
+          const entry = await projectBoardListEntry(row, signal);
+          boards.push(entry.item);
+          if (entry.incomplete) anyIncomplete = true;
         }
         const payload = { ok: true, gatewayId, boards };
+        if (anyIncomplete) {
+          res.setHeader("Cache-Control", "no-store");
+          json(res, 200, payload);
+          return true;
+        }
         const validator = '"' + sha(JSON.stringify(boards.map((b) => [b.boardId, b.bindingGeneration, b.title, b.pinned, b.available, b.contentRevision, b.feedbackSessionId]))).slice(0, 32) + '"';
         const varies = Buffer.byteLength(JSON.stringify(payload), "utf8") >= 1024;
         const useGzip = varies && gzipAccepted(req.headers["accept-encoding"]);
@@ -498,6 +539,10 @@ export function boardRoutes({
       try {
         const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
         const snap = await buildBoardSnapshot(board, { subPath, signal });
+        if (snap.incomplete) {
+          res.setHeader("Cache-Control", "no-store");
+          throw new HttpError(503, "MEDIA_PROJECTION_INCOMPLETE", "看板媒体准备未完成，请稍后重试");
+        }
         const validator = `"${snap.contentRevision}"`;
         // Avoid JSON.stringify of large HTML payloads when If-None-Match already matches.
         if (req.headers["if-none-match"] && snap.read.entry.byteLength >= 1024) {

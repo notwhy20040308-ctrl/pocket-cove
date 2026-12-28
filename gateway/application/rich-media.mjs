@@ -10,7 +10,7 @@ import { richNodes, safeDisplay, streamingText } from "./rich-text.mjs";
 
 const lifetime = 15 * 60_000;
 const MAX_ACTIVE_INLINE_BYTES = 64 * 1024 * 1024;
-const MAX_INLINE_META_CACHE = 256;
+const MAX_INLINE_META_CACHE = 1024;
 const missing = () => new HttpError(404, "MEDIA_NOT_FOUND", "图片不可用");
 const gone = () => new HttpError(410, "MEDIA_GONE", "请刷新这条消息");
 const hash = text => createHash("sha256").update(text).digest("hex");
@@ -51,14 +51,17 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
   const revision = value => createHmac("sha256", appKey).update(JSON.stringify([gatewayId, "image-webp-v1", ...value])).digest("hex");
   function retainInlineGrant(state, grant, digest, bytes) {
     grant.inlineDigest = digest;
-    grant.inlineBytes = bytes;
-    const entry = inlineBytesByDigest.get(digest);
+    let entry = inlineBytesByDigest.get(digest);
     if (entry) {
       entry.refCount += 1;
     } else {
-      inlineBytesByDigest.set(digest, { size: bytes.length, refCount: 1 });
+      entry = { bytes, size: bytes.length, refCount: 1 };
+      inlineBytesByDigest.set(digest, entry);
       activeInlineBytes += bytes.length;
     }
+    // Share a single immutable Buffer instance per content digest across boards/sessions
+    // while keeping every grant's board/session authorization strictly independent.
+    grant.inlineBytes = entry.bytes;
     inlineStates.delete(state);
     inlineStates.add(state);
   }
@@ -88,6 +91,89 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       revoke(oldest);
     }
   }
+  function cacheInlineMetadata(metaKey, details) {
+    inlineMetadataCache.delete(metaKey);
+    inlineMetadataCache.set(metaKey, details);
+    if (inlineMetadataCache.size > MAX_INLINE_META_CACHE) {
+      inlineMetadataCache.delete(inlineMetadataCache.keys().next().value);
+    }
+  }
+  async function prewarmInlineImageMetadata(sessionKey, allowedRoots, validInline, deadline, signal) {
+    signal?.throwIfAborted();
+    const resolved = new Map();
+    let incomplete = false;
+    const uncached = [];
+    const seen = new Set();
+    for (const img of validInline) {
+      if (img.kind === "video" || img.kind === "audio") continue;
+      const metaKey = `${img.digest}\0${img.ext}`;
+      if (seen.has(metaKey)) continue;
+      seen.add(metaKey);
+      const cached = inlineMetadataCache.get(metaKey);
+      if (cached) {
+        inlineMetadataCache.delete(metaKey);
+        inlineMetadataCache.set(metaKey, cached);
+        resolved.set(metaKey, { ...cached });
+      } else {
+        uncached.push({ metaKey, mime: img.ext, identity: `result-${img.digest}`, bytes: img.bytes });
+      }
+    }
+    if (!uncached.length) return { resolved, incomplete: false };
+    let remaining = uncached;
+    if (storage.inspectInlineBatch) {
+      try {
+        const batch = await storage.inspectInlineBatch(sessionKey, allowedRoots, uncached, deadline);
+        signal?.throwIfAborted();
+        if (batch?.incomplete) incomplete = true;
+        for (const item of uncached) {
+          const hit = batch.get(item.identity);
+          if (!hit || hit.identity !== item.identity) continue;
+          const { identity: _checked, ...details } = hit;
+          cacheInlineMetadata(item.metaKey, details);
+          resolved.set(item.metaKey, { ...details });
+        }
+        return { resolved, incomplete: incomplete || deadline.aborted };
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (deadline.aborted) return { resolved, incomplete: true };
+        // Batch path threw unexpectedly; fall through to bounded individual recovery.
+        incomplete = true;
+      }
+    }
+    if (!storage.inspect) {
+      for (const item of remaining) {
+        resolved.set(item.metaKey, { kind: "image", variants: ["thumb", "full"], sizeBytes: item.bytes.length });
+      }
+      return { resolved, incomplete: false };
+    }
+    // Bounded concurrency=2 recovery / fallback for storage implementations without inspectInlineBatch.
+    let cursor = 0;
+    let recoveredAll = true;
+    const workers = Array.from({ length: Math.min(2, remaining.length) }, async () => {
+      while (cursor < remaining.length) {
+        if (signal?.aborted) throw signal.reason;
+        if (deadline.aborted) {
+          recoveredAll = false;
+          break;
+        }
+        const item = remaining[cursor++];
+        try {
+          const { identity: checked, ...details } = await storage.inspect(
+            { session: sessionKey, roots: allowedRoots, mime: item.mime, bytes: item.bytes, identity: item.identity },
+            deadline
+          );
+          if (checked !== item.identity) continue;
+          cacheInlineMetadata(item.metaKey, details);
+          resolved.set(item.metaKey, { ...details });
+        } catch (error) {
+          signal?.throwIfAborted();
+          recoveredAll = false;
+        }
+      }
+    });
+    await Promise.all(workers);
+    return { resolved, incomplete: !recoveredAll || deadline.aborted };
+  }
   async function inspectInlineMediaEntry(img, request, identity, deadline, signal) {
     if (img.kind === "video") {
       return { kind: "video", variants: ["clip"], sizeBytes: img.bytes.length };
@@ -109,10 +195,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           deadline
         );
         if (checked !== identity) return null;
-        inlineMetadataCache.set(metaKey, details);
-        if (inlineMetadataCache.size > MAX_INLINE_META_CACHE) {
-          inlineMetadataCache.delete(inlineMetadataCache.keys().next().value);
-        }
+        cacheInlineMetadata(metaKey, details);
         return { ...details };
       } catch {
         signal?.throwIfAborted();
@@ -496,18 +579,28 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       });
     }
 
+    let incomplete = false;
     if (validInline.length) {
-      const inlineResults = await Promise.all(validInline.map(async (img) => {
-        if (deadline.aborted) return null;
+      const { resolved: prewarmedMeta, incomplete: inlineIncomplete } = await prewarmInlineImageMetadata(key, allowed, validInline, deadline, signal);
+      if (inlineIncomplete) incomplete = true;
+      for (const img of validInline) {
+        if (deadline.aborted) {
+          incomplete = true;
+          break;
+        }
         const slot = `inline:${img.target.toLowerCase()}`;
         const identity = `result-${img.digest}`;
         let grant = state.files.get(slot);
         if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
           if (grant) dropGrant(grant);
           const request = { session: key, roots: allowed, mime: img.ext };
-          const preview = await inspectInlineMediaEntry(img, request, identity, deadline, signal);
-          if (!preview) return null;
-          if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+          const preview = img.kind === "video"
+            ? { kind: "video", variants: ["clip"], sizeBytes: img.bytes.length }
+            : img.kind === "audio"
+              ? { kind: "audio", variants: ["audio"], sizeBytes: img.bytes.length }
+              : prewarmedMeta.get(`${img.digest}\0${img.ext}`) ?? null;
+          if (!preview) continue;
+          if (messages.get(stateKey) !== state || state.until <= clock()) break;
           grant = {
             id: randomBytes(16).toString("base64url"),
             key,
@@ -530,7 +623,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           inlineStates.add(state);
         }
         const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
-        return {
+        results.push({
           target: img.target,
           kind: publicPreview.kind || img.kind || "image",
           label: img.label,
@@ -538,15 +631,15 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           mediaId: grant.id,
           revision: grant.revision,
           expiresAt: new Date(grant.until).toISOString(),
-        };
-      }));
-      evictInlineStatesIfNeeded(state);
-      for (const entry of inlineResults) {
-        if (entry) results.push(entry);
+        });
       }
+      evictInlineStatesIfNeeded(state);
     }
 
     if (!state.files.size && messages.get(stateKey) === state) revoke(state);
+    if (incomplete || deadline.aborted) {
+      Object.defineProperty(results, "incomplete", { value: true });
+    }
     return results;
   }
 
@@ -703,7 +796,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
     signal
   ) {
     if (!boardId || !Array.isArray(allowedRoots) || !allowedRoots.length || typeof content !== "string") {
-      return { items: [], mediaDigest: "", hasExternalFiles: false };
+      return { items: [], mediaDigest: "", hasExternalFiles: false, incomplete: false };
     }
     const boardKey = `board:${boardId}`;
     const extracted = extractHtmlImageRefs(content, documentFile, { allowParent: true, includeScriptLiterals: false });
@@ -712,7 +805,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       ? inlineImages.filter(img => img && typeof img.target === "string" && typeof img.ext === "string" &&
           typeof img.digest === "string" && Buffer.isBuffer(img.bytes) && img.bytes.length > 0)
       : [];
-    if (!eligible.length && !validInline.length) return { items: [], mediaDigest: "", hasExternalFiles: false };
+    if (!eligible.length && !validInline.length) return { items: [], mediaDigest: "", hasExternalFiles: false, incomplete: false };
 
     const normalizedDoc = typeof documentFile === "string" ? documentFile.replaceAll("/", "\\").toLowerCase() : "";
     const stateKey = JSON.stringify(["board-doc", boardId, bindingGeneration, subPath, normalizedDoc]);
@@ -789,18 +882,34 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
       });
     }
 
+    let incomplete = false;
     if (validInline.length) {
-      const inlineResults = await Promise.all(validInline.map(async (img) => {
-        if (deadline.aborted) return null;
+      const { resolved: prewarmedMeta, incomplete: inlineIncomplete } = await prewarmInlineImageMetadata(
+        boardKey,
+        allowedRoots,
+        validInline,
+        deadline,
+        signal
+      );
+      if (inlineIncomplete) incomplete = true;
+      for (const img of validInline) {
+        if (deadline.aborted) {
+          incomplete = true;
+          break;
+        }
         const slot = `inline:${img.target.toLowerCase()}`;
         const identity = `result-${img.digest}`;
         let grant = state.files.get(slot);
         if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
           if (grant) dropGrant(grant);
           const request = { session: boardKey, roots: allowedRoots, mime: img.ext };
-          const preview = await inspectInlineMediaEntry(img, request, identity, deadline, signal);
-          if (!preview) return null;
-          if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+          const preview = img.kind === "video"
+            ? { kind: "video", variants: ["clip"], sizeBytes: img.bytes.length }
+            : img.kind === "audio"
+              ? { kind: "audio", variants: ["audio"], sizeBytes: img.bytes.length }
+              : prewarmedMeta.get(`${img.digest}\0${img.ext}`) ?? null;
+          if (!preview) continue;
+          if (messages.get(stateKey) !== state || state.until <= clock()) break;
           grant = {
             id: randomBytes(16).toString("base64url"),
             key: boardKey,
@@ -824,7 +933,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           inlineStates.add(state);
         }
         const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
-        return {
+        results.push({
           target: img.target,
           kind: publicPreview.kind || img.kind || "image",
           label: img.label,
@@ -832,19 +941,17 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, document
           mediaId: grant.id,
           revision: grant.revision,
           expiresAt: new Date(grant.until).toISOString(),
-        };
-      }));
-      evictInlineStatesIfNeeded(state);
-      for (const entry of inlineResults) {
-        if (entry) results.push(entry);
+        });
       }
+      evictInlineStatesIfNeeded(state);
     }
 
     if (!state.files.size && messages.get(stateKey) === state) revoke(state);
+    if (deadline.aborted) incomplete = true;
     const mediaDigest = results.length
       ? hash(JSON.stringify(results.map(item => [item.target, item.revision]))).slice(0, 24)
       : "";
-    return { items: results, mediaDigest, hasExternalFiles: eligible.length > 0 };
+    return { items: results, mediaDigest, hasExternalFiles: eligible.length > 0, incomplete };
   }
 
   async function resolveBoardMedia(

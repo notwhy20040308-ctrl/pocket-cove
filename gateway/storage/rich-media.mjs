@@ -178,6 +178,87 @@ export function imageStorage({
     }
     return found;
   }
+  async function inspectInlineBatch(session, roots, entries, signal) {
+    const found = new Map();
+    if (!Array.isArray(entries) || !entries.length) return found;
+    const maxBatchPayloadBytes = 16 << 20;
+    const failedEntries = [];
+    for (let start = 0; start < entries.length;) {
+      signal?.throwIfAborted();
+      const batchEntries = [];
+      const items = [];
+      const buffers = [];
+      let headerSize = Buffer.byteLength(JSON.stringify({ session, roots, variant: "probe-inline", items: [] })) + 100;
+      let payloadBytes = 0;
+      while (start < entries.length) {
+        const entry = entries[start];
+        const size = entry.bytes.length;
+        const meta = { mime: entry.mime, identity: entry.identity, size };
+        const metaLen = Buffer.byteLength(JSON.stringify(meta)) + 1;
+        if (items.length && (headerSize + metaLen >= 65000 || payloadBytes + size > maxBatchPayloadBytes)) {
+          break;
+        }
+        start++;
+        if (headerSize + metaLen >= 65000) continue;
+        batchEntries.push(entry);
+        items.push(meta);
+        buffers.push(entry.bytes);
+        headerSize += metaLen;
+        payloadBytes += size;
+      }
+      if (!items.length) continue;
+      try {
+        const { bytes } = await run(
+          { session, roots, items, variant: "probe-inline", bytes: Buffer.concat(buffers) },
+          signal
+        );
+        const results = JSON.parse(bytes.toString("utf8"));
+        if (!Array.isArray(results) || results.length !== items.length) {
+          throw new Error("Incomplete probe-inline batch");
+        }
+        for (const [index, item] of items.entries()) {
+          const row = results[index];
+          const { identity, size, peakBytes, ...details } = row ?? {};
+          if (!details.variants || !identity || identity !== item.identity) continue;
+          found.set(item.identity, { identity, ...details });
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        failedEntries.push(...batchEntries);
+      }
+    }
+    let incomplete = false;
+    if (failedEntries.length) {
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(2, failedEntries.length) }, async () => {
+        while (cursor < failedEntries.length) {
+          if (signal?.aborted) {
+            incomplete = true;
+            throw signal.reason;
+          }
+          const entry = failedEntries[cursor++];
+          try {
+            const hit = await inspect(
+              { session, roots, mime: entry.mime, bytes: entry.bytes, identity: entry.identity },
+              signal
+            );
+            if (hit && hit.identity === entry.identity) {
+              found.set(entry.identity, hit);
+            }
+          } catch (error) {
+            if (signal?.aborted) {
+              incomplete = true;
+              throw error;
+            }
+            incomplete = true;
+          }
+        }
+      });
+      await Promise.all(workers);
+    }
+    if (incomplete) found.incomplete = true;
+    return found;
+  }
   async function openStream(request, signal, variant = "clip") {
     await acquire("full", signal);
     const proc = spawn(python, ["-I", "-B", "-X", "utf8", worker], {
@@ -286,7 +367,7 @@ export function imageStorage({
     return createReadStream(file, { start, end });
   }
   return {
-    inspect, inspectFiles, openClip, openAudio, prepareClip, openPreparedClip,
+    inspect, inspectFiles, inspectInlineBatch, openClip, openAudio, prepareClip, openPreparedClip,
     async probe(request, signal) {
       return (await inspect(request, signal)).identity;
     },
