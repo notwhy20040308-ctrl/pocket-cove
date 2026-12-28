@@ -55,6 +55,7 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
   const requestId = operationId ?? clientOpId;
   const initialOperationId = cleanMessage && (firstMessage === FirstMessage.INLINE ? requestId
     : firstMessage === FirstMessage.AFTER_CREATE ? "create-" + (requestId ? sha(requestId) : randomUUID()) : undefined);
+  const initialMessageSha256 = cleanMessage ? sha(cleanMessage) : undefined;
   let confirmedId;
   function recordCreation(id, session) {
     if (confirmedId !== undefined && confirmedId !== id) {
@@ -63,8 +64,23 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
     confirmedId = id;
     const snapshot = { ...session, id: agent + ":" + id };
     const receipt = { session: snapshot, ...(initialOperationId ? { initialOperationId } : {}),
+      ...(initialMessageSha256 ? { initialMessageSha256 } : {}),
+      ...(firstMessage ? { firstMessageMode: firstMessage } : {}),
       ...(sourceSettings && { resetModel: { model: cleanModel, effort: sourceSettings.effort ?? null,
         provider: sourceSettings.modelProvider ?? null } }) };
+    provision?.recordCreation?.({
+      sessionId: snapshot.id,
+      createOperationId: requestId,
+      initialOperationId: initialOperationId ?? null,
+      initialMessageSha256: initialMessageSha256 ?? null,
+      initialMessageText: cleanMessage || null,
+      agent,
+      cwd: resolvedCwd ?? snapshot.cwd ?? null,
+      model: cleanModel ?? null,
+      title: cleanTitle || snapshot.title || null,
+      firstMessageMode: firstMessage ?? null,
+      createdAt: new Date().toISOString(),
+    });
     provision?.checkpoint(receipt);
     return receipt;
   }
@@ -83,7 +99,8 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
   return finishCreation(recordCreation(created.id, created.session));
 
   async function finishCreation(receipt) {
-    const { session, initialOperationId, resetModel, ...rest } = receipt;
+    const { session, initialOperationId, initialMessageSha256: savedSha, resetModel, ...rest } = receipt;
+    const resolvedMessageSha = savedSha ?? (typeof initialMessage === "string" && initialMessage.trim() ? sha(initialMessage.trim()) : undefined);
     const sessionKey = session.id;
     if (resetModel) {
       const target = registry.parse(sessionKey);
@@ -107,6 +124,12 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
       }
     }
     const projected = await projectSession(session);
-    return { ...rest, session: projected, ...(initialOperationId && { initialOperationId }), ...(operation ? { operation } : {}) };
+    return {
+      ...rest,
+      session: projected,
+      ...(initialOperationId && { initialOperationId }),
+      ...(resolvedMessageSha && { initialMessageSha256: resolvedMessageSha }),
+      ...(operation ? { operation } : {}),
+    };
   }
 }

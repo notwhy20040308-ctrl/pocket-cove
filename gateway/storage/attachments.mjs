@@ -48,6 +48,19 @@ export function attachmentSummaries(items) {
     ({ id, name, mediaType, kind, byteLength, url, thumbUrl }));
 }
 
+export function attachmentIdentities(items) {
+  return items.map((item) => {
+    if (item.missing) return { id: item.id, missing: true };
+    const { id, name, mediaType, kind, byteLength, sha256, url, thumbUrl } = item;
+    return {
+      id, name, mediaType, kind, byteLength,
+      ...(typeof sha256 === "string" && sha256 ? { sha256 } : {}),
+      url,
+      ...(thumbUrl ? { thumbUrl } : {}),
+    };
+  });
+}
+
 export function filePrompt(text, items) {
   return items.length ? [text || "请看这份附件。", "附件", ...items.map((item) =>
     item.name + " " + item.localPath)].join("\n") : text;
@@ -176,6 +189,19 @@ export async function attachmentStorage(root, {
       const item = get(id);
       if (item.session && item.session !== session) throw missing();
       return item;
+    });
+  }
+
+  function resolveDetailed(ids, session) {
+    return ids.map((id) => {
+      try {
+        const item = get(id);
+        if (item.session && session && item.session !== session) return { id, missing: true };
+        return item;
+      } catch (error) {
+        if (error?.status === 404) return { id, missing: true };
+        throw error;
+      }
     });
   }
 
@@ -325,7 +351,7 @@ export async function attachmentStorage(root, {
   }
 
   return {
-    get, resolve, chunkedUpload,
+    get, resolve, resolveDetailed, chunkedUpload,
     published(operation) {
       const row = published.get(operation);
       return row && JSON.parse(row.message);

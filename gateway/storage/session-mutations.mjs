@@ -26,10 +26,63 @@ export function sessionMutations(file) {
   const saveNormalized = db.prepare("INSERT INTO session_mutation_digests VALUES(?,?)");
   const finish = db.prepare("UPDATE session_mutations SET result=? WHERE id=?");
   db.exec("CREATE TABLE IF NOT EXISTS slash_command_operations (id TEXT PRIMARY KEY)");
+  db.exec(`CREATE TABLE IF NOT EXISTS session_creations (
+    session_id TEXT PRIMARY KEY,
+    create_operation_id TEXT NOT NULL UNIQUE,
+    initial_operation_id TEXT,
+    initial_message_sha256 TEXT,
+    initial_message_text TEXT,
+    agent TEXT NOT NULL,
+    cwd TEXT,
+    model TEXT,
+    title TEXT,
+    first_message_mode TEXT,
+    created_at TEXT NOT NULL
+  )`);
   // Keep the existing retention table so older gateways also preserve these operation IDs.
-  const retainMutation = db.prepare("INSERT INTO slash_command_operations VALUES(?)");
+  const retainMutation = db.prepare("INSERT OR IGNORE INTO slash_command_operations VALUES(?)");
   const expire = db.prepare("DELETE FROM session_mutations WHERE result IS NOT NULL AND started<? AND id NOT IN (SELECT id FROM slash_command_operations)");
+  const saveCreation = db.prepare(`INSERT OR IGNORE INTO session_creations (
+    session_id, create_operation_id, initial_operation_id, initial_message_sha256, initial_message_text,
+    agent, cwd, model, title, first_message_mode, created_at
+  ) VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+  const readCreationBySession = db.prepare("SELECT * FROM session_creations WHERE session_id=?");
+  const readCreationByOp = db.prepare("SELECT * FROM session_creations WHERE create_operation_id=?");
   const pending = new Map();
+
+  function formatCreation(row) {
+    if (!row) return undefined;
+    return {
+      sessionId: row.session_id,
+      createOperationId: row.create_operation_id,
+      initialOperationId: row.initial_operation_id ?? null,
+      initialMessageSha256: row.initial_message_sha256 ?? null,
+      initialMessageText: row.initial_message_text ?? null,
+      agent: row.agent,
+      cwd: row.cwd ?? null,
+      model: row.model ?? null,
+      title: row.title ?? null,
+      firstMessageMode: row.first_message_mode ?? null,
+      createdAt: row.created_at,
+    };
+  }
+
+  function recordCreation(record) {
+    if (!record?.sessionId || !record?.createOperationId || !record?.agent) return;
+    saveCreation.run(
+      record.sessionId,
+      record.createOperationId,
+      record.initialOperationId ?? null,
+      record.initialMessageSha256 ?? null,
+      record.initialMessageText ?? null,
+      record.agent,
+      record.cwd ?? null,
+      record.model ?? null,
+      record.title ?? null,
+      record.firstMessageMode ?? null,
+      record.createdAt ?? new Date().toISOString(),
+    );
+  }
 
   function fingerprints(scope, input) {
     const { operationId, clientOpId, ...payload } = input;
@@ -55,7 +108,7 @@ export function sessionMutations(file) {
       expire.run(at - retention);
       claimed = claim.run(id, fingerprint, at).changes;
       if (claimed) saveNormalized.run(id, normalized);
-      if (claimed && (slashCommand || scope.endsWith(":goal/clear"))) retainMutation.run(id);
+      if (claimed && (slashCommand || scope.endsWith(":goal/clear") || scope === "create")) retainMutation.run(id);
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
@@ -86,6 +139,9 @@ export function sessionMutations(file) {
       checkpoint(value) {
         finish.run(JSON.stringify({ value, checkpoint: true }), id);
         nativeRecorded = true;
+      },
+      recordCreation(record) {
+        recordCreation({ ...record, createOperationId: record?.createOperationId ?? id });
       },
       defer() { deferred = true; },
     };
@@ -124,10 +180,18 @@ export function sessionMutations(file) {
     return { operationId, receiptState: saved.value?.commandId ? saved.value.receiptState : "completed", result: saved.value };
   }
 
+  function creationBySession(sessionId) {
+    return formatCreation(readCreationBySession.get(sessionId));
+  }
+
+  function creationByOperation(createOperationId) {
+    return formatCreation(readCreationByOp.get(createOperationId));
+  }
+
   async function close() {
     await Promise.allSettled(pending.values());
     db.close();
   }
 
-  return { run, receipt, close };
+  return { run, receipt, recordCreation, creationBySession, creationByOperation, close };
 }

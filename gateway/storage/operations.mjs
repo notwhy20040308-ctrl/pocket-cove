@@ -7,7 +7,7 @@ import { topologyStore } from "./session-topology.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { HttpError, sha } from "../shared/common.mjs";
-import { legacyDeliveryOwnerUnavailable } from "../contracts/delivery-receipt.mjs";
+import { classifyDeliveryReceipt, legacyDeliveryOwnerUnavailable } from "../contracts/delivery-receipt.mjs";
 import { batchText, queueBatches } from "./queue-batch.mjs";
 
 const day = 24 * 60 * 60 * 1000;
@@ -36,6 +36,84 @@ const statuses = { accepted: "waiting", queued: "waiting", applied: "running",
   completed: "final", uncertain: "waiting", rejected: "error" };
 const failure = "DELIVERY_UNCERTAIN";
 const uncertainMessage = "上次提交结果待核对，请查看原会话";
+
+function parseReceiptJson(text) {
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function provenanceTuple(row, fallbackAt) {
+  if (!row?.session_id || !row?.operation_id) return null;
+  const saved = parseReceiptJson(row.receipt);
+  const outcome = row.outcome ?? (row.phase === "prepared" ? "accepted" : "uncertain");
+  const reasonCode = saved.error ?? (row.queue_disposition === "expired" ? failure : null);
+  const hasNativeIdentity = Boolean(row.admission_id || row.input_id || row.turn_id || row.history_visible_at != null);
+  const nativeAcceptedFlag = Boolean(saved.nativeAccepted || saved.idleAdmissionConfirmed || hasNativeIdentity);
+  const preDeliveryRejected = outcome === "rejected" && !nativeAcceptedFlag && reasonCode !== "NATIVE_TURN_FAILED" ? 1 : 0;
+  const hasNativeDelivery = nativeAcceptedFlag || reasonCode === "NATIVE_TURN_FAILED" || outcome === "applied" || outcome === "completed" ? 1 : 0;
+  const hasNativeExecution = Boolean(
+    row.input_id || row.turn_id || row.history_visible_at != null || (outcome === "completed" && !saved.error),
+  );
+  const nativeConfirmed = outcome !== "rejected" && outcome !== "uncertain" && hasNativeExecution &&
+    (outcome === "applied" || outcome === "completed" || Boolean(row.turn_id) || Boolean(row.input_id) || row.history_visible_at != null)
+    ? 1 : 0;
+  const rawText = row.input_text ?? row.prepared_text;
+  const textSha256 = typeof rawText === "string" && rawText.trim() ? sha(rawText.trim()) : null;
+  return {
+    session_id: row.session_id,
+    operation_id: row.operation_id,
+    created: row.created ?? fallbackAt,
+    updated: row.updated ?? row.created ?? fallbackAt,
+    outcome,
+    reason_code: reasonCode,
+    has_native_delivery: hasNativeDelivery,
+    native_confirmed: nativeConfirmed,
+    pre_delivery_rejected: preDeliveryRejected,
+    admission_id: row.admission_id ?? null,
+    input_id: row.input_id ?? null,
+    turn_id: row.turn_id ?? null,
+    history_visible_at: row.history_visible_at ?? null,
+    text_sha256: textSha256,
+  };
+}
+
+function upsertProvenanceStmt(db) {
+  return db.prepare(`INSERT INTO session_operation_provenance (
+    session_id, operation_id, created, updated, outcome, reason_code,
+    has_native_delivery, native_confirmed, pre_delivery_rejected,
+    admission_id, input_id, turn_id, history_visible_at, text_sha256
+  ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  ON CONFLICT(session_id, operation_id) DO UPDATE SET
+    updated=MAX(excluded.updated, session_operation_provenance.updated),
+    outcome=excluded.outcome,
+    reason_code=excluded.reason_code,
+    has_native_delivery=MAX(excluded.has_native_delivery, session_operation_provenance.has_native_delivery),
+    native_confirmed=MAX(excluded.native_confirmed, session_operation_provenance.native_confirmed),
+    pre_delivery_rejected=CASE
+      WHEN MAX(excluded.has_native_delivery, session_operation_provenance.has_native_delivery)=1 THEN 0
+      ELSE excluded.pre_delivery_rejected
+    END,
+    admission_id=coalesce(excluded.admission_id, session_operation_provenance.admission_id),
+    input_id=coalesce(excluded.input_id, session_operation_provenance.input_id),
+    turn_id=coalesce(excluded.turn_id, session_operation_provenance.turn_id),
+    history_visible_at=coalesce(excluded.history_visible_at, session_operation_provenance.history_visible_at),
+    text_sha256=coalesce(excluded.text_sha256, session_operation_provenance.text_sha256)`);
+}
+
+function writeProvenance(stmt, row, fallbackAt) {
+  const item = provenanceTuple(row, fallbackAt);
+  if (!item) return;
+  stmt.run(
+    item.session_id, item.operation_id, item.created, item.updated, item.outcome, item.reason_code,
+    item.has_native_delivery, item.native_confirmed, item.pre_delivery_rejected,
+    item.admission_id, item.input_id, item.turn_id, item.history_visible_at, item.text_sha256,
+  );
+}
 
 function isDefiniteRejectionError(error) {
   return error instanceof HttpError && (error.code === "SESSION_READ_ONLY" ||
@@ -146,6 +224,25 @@ function open(file, clock, observesTicketlessSteer) {
       if (!columns.has("fallback_reason")) db.exec("ALTER TABLE operations ADD COLUMN fallback_reason TEXT");
       db.exec("CREATE TABLE IF NOT EXISTS operation_serial (id INTEGER PRIMARY KEY CHECK (id=1), value INTEGER NOT NULL)");
       db.exec("INSERT OR IGNORE INTO operation_serial VALUES(1,0)");
+      db.exec("CREATE TABLE IF NOT EXISTS provenance_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      db.exec(`CREATE TABLE IF NOT EXISTS session_operation_provenance (
+        session_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        updated INTEGER NOT NULL,
+        outcome TEXT,
+        reason_code TEXT,
+        has_native_delivery INTEGER NOT NULL DEFAULT 0,
+        native_confirmed INTEGER NOT NULL DEFAULT 0,
+        pre_delivery_rejected INTEGER NOT NULL DEFAULT 0,
+        admission_id TEXT,
+        input_id TEXT,
+        turn_id TEXT,
+        history_visible_at INTEGER,
+        text_sha256 TEXT,
+        PRIMARY KEY (session_id, operation_id)
+      )`);
+      db.exec("CREATE INDEX IF NOT EXISTS session_op_prov_session ON session_operation_provenance(session_id, created ASC, operation_id ASC)");
       db.exec("CREATE UNIQUE INDEX IF NOT EXISTS operations_reference ON operations(reference)");
       db.exec("CREATE INDEX IF NOT EXISTS operations_prepared ON operations(created) WHERE phase='prepared'");
       db.exec("CREATE INDEX IF NOT EXISTS operations_check ON operations(next_check) WHERE next_check IS NOT NULL");
@@ -153,12 +250,25 @@ function open(file, clock, observesTicketlessSteer) {
       db.exec("CREATE INDEX IF NOT EXISTS operations_session ON operations(session_id, updated DESC, operation_id DESC)");
       db.exec("CREATE INDEX IF NOT EXISTS operations_terminal ON operations(updated) WHERE outcome IN ('completed','rejected')");
       db.exec("CREATE INDEX IF NOT EXISTS operations_awaiting_native ON operations(submitted_at, updated) WHERE dispatch_mode='queue' AND queue_disposition='awaiting_native' AND next_check IS NULL");
+      const at = clock();
+      if (!db.prepare("SELECT value FROM provenance_meta WHERE key='tracking_since'").get()) {
+        const serialVal = db.prepare("SELECT value FROM operation_serial WHERE id=1").get()?.value ?? 0;
+        const opCount = db.prepare("SELECT COUNT(*) AS n FROM operations").get()?.n ?? 0;
+        const trackingSince = serialVal === 0 && opCount === 0 ? 0 : at;
+        db.prepare("INSERT OR IGNORE INTO provenance_meta VALUES('tracking_since', ?)").run(String(trackingSince));
+      }
+      const backfillProv = upsertProvenanceStmt(db);
+      for (const existingRow of db.prepare("SELECT * FROM operations WHERE session_id IS NOT NULL AND operation_id IS NOT NULL").all()) {
+        writeProvenance(backfillProv, existingRow, at);
+      }
       db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', prepared_text=NULL, next_check=NULL, receipt=?
         WHERE dispatch_mode='steer' AND phase='prepared'`)
         .run(JSON.stringify({ status: 409, error: "TURN_CHANGED", message: "网关已重启，请核对原轮后再发送" }));
-      const at = clock();
       const startupHeal = selfHealStatements(db);
       applySelfHealRows(startupHeal, startupHeal.candidates.all(at - day, at - hour), at);
+      for (const healedRow of db.prepare("SELECT * FROM operations WHERE session_id IS NOT NULL AND operation_id IS NOT NULL").all()) {
+        writeProvenance(backfillProv, healedRow, at);
+      }
       // Pause background polling on steer rows between 1h and 24h old while preserving idempotency.
       db.prepare(`UPDATE operations SET next_check=NULL, next_observation_at=NULL,
         receipt=CASE WHEN receipt IS NOT NULL AND json_valid(receipt) THEN json_set(receipt,'$.terminalTracking','paused') ELSE receipt END
@@ -243,6 +353,17 @@ function receiptView(row, attempt, id, { includeText = false } = {}) {
   const effectiveMode = row.dispatch_mode;
   const showEffective = Boolean(row.fallback_to_queue || row.fallback_reason || (requestedMode && effectiveMode && requestedMode !== effectiveMode));
   const original = includeText ? (row.input_text ?? row.prepared_text) : undefined;
+  const historyVisibleAt = row.history_visible_at != null ? new Date(row.history_visible_at).toISOString() : undefined;
+  const nativeAccepted = Boolean(
+    saved.nativeAccepted || saved.idleAdmissionConfirmed ||
+    row.admission_id || row.input_id || row.turn_id || row.history_visible_at != null
+  );
+  const lateConfirmed = ["applied", "completed"].includes(state) &&
+    (saved.lateObservation === true || row.history_visible_at != null);
+  const classified = classifyDeliveryReceipt({
+    receiptState: state, reasonCode,
+    admissionId: row.admission_id, inputId: row.input_id, turnId: row.turn_id, historyVisibleAt,
+  });
   return {
     operationId: row.operation_id ?? id, sessionId: row.session_id,
     ...(row.reference ? { reference: row.reference } : {}),
@@ -255,6 +376,10 @@ function receiptView(row, attempt, id, { includeText = false } = {}) {
     ...(saved.terminalTracking && state === "applied" ? { terminalTracking: saved.terminalTracking } : {}),
     ...(saved.result ? { result: saved.result } : {}),
     state, receiptState: state, status: statuses[state],
+    ...classified,
+    ...(nativeAccepted ? { nativeAccepted: true } : {}),
+    ...(lateConfirmed ? { lateConfirmed: true } : {}),
+    ...(historyVisibleAt ? { historyVisibleAt } : {}),
     createdAt: new Date(row.created).toISOString(),
     updatedAt: new Date(row.updated ?? row.created).toISOString(),
     ...(ticket ? { nativeRef: ticket, ticket } : {}),
@@ -387,6 +512,15 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   const markUncertain = db.prepare(`UPDATE operations SET receipt=?1,outcome='uncertain',updated=?2,phase='recorded',
     next_check=NULL,late_check=?3,next_observation_at=?3,wait_reason='${lateReceiptReason}',
     waiting_ahead=NULL,queue_disposition=?4 WHERE key=?5`);
+  const upsertProvenance = upsertProvenanceStmt(db);
+  const trackingSinceMs = Number(db.prepare("SELECT value FROM provenance_meta WHERE key='tracking_since'").get()?.value ?? 0);
+  const syncProvenanceKey = (key, at = clock()) => {
+    const row = read.get(key);
+    if (row) writeProvenance(upsertProvenance, row, at);
+  };
+  const expiringRows = db.prepare(`SELECT * FROM operations
+    WHERE (updated<=?1 AND outcome IN ('completed','rejected'))
+       OR (dispatch_mode='steer' AND outcome='applied' AND updated<=?1)`);
   const save = db.prepare(`UPDATE operations SET receipt=?1,outcome=?2,updated=?3,next_check=?4,
     next_observation_at=?4,admission_id=coalesce(?5,admission_id),input_id=coalesce(?6,input_id),
     turn_id=coalesce(?7,turn_id),queue_disposition=coalesce(?8,queue_disposition),phase='recorded' WHERE key=?9`);
@@ -394,6 +528,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     touchWake();
     save.run(detail, outcome, at, nextCheck, identity.admissionId ?? null,
       identity.inputId ?? null, identity.turnId ?? null, queueDisposition ?? null, key);
+    syncProvenanceKey(key, at);
   }
   const remove = db.prepare("DELETE FROM operations WHERE key=?");
   const expire = db.prepare("DELETE FROM operations WHERE updated<=? AND outcome IN ('completed','rejected')");
@@ -429,7 +564,10 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     const result = row.history_visible_at != null
       ? healStmts.completeHistory.run(row.key, at)
       : healStmts.retireExpired.run(row.key, at);
-    if (result.changes) wake(row, at);
+    if (result.changes) {
+      syncProvenanceKey(row.key, at);
+      wake(row, at);
+    }
     return result.changes > 0;
   }
 
@@ -438,7 +576,10 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     const candidates = healStmts.candidates.all(at - day, at - hour)
       .filter(row => !pending.has(row.key) && !inObservation?.has(row.operation_id));
     if (!candidates.length) return 0;
-    const apply = () => applySelfHealRows(healStmts, candidates, at, wake);
+    const apply = () => applySelfHealRows(healStmts, candidates, at, (row, ts) => {
+      syncProvenanceKey(row.key, ts);
+      wake(row, ts);
+    });
     return inTransaction ? apply() : transaction(db, apply);
   }
 
@@ -448,6 +589,9 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   function sweep(at, { inTransaction = false } = {}) {
     if (at < nextSweep) return;
     healStale(at, undefined, { inTransaction });
+    for (const row of expiringRows.all(at - day)) {
+      writeProvenance(upsertProvenance, row, at);
+    }
     expire.run(at - day);
     expireSteering.run(at - day);
     nextSweep = at + hour;
@@ -475,7 +619,10 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   }
 
   function rejectPrepared(row, saved, at) {
-    if (cancel.run(JSON.stringify(saved), at, row.key).changes) wake(row, at);
+    if (cancel.run(JSON.stringify(saved), at, row.key).changes) {
+      syncProvenanceKey(row.key, at);
+      wake(row, at);
+    }
   }
 
   function saveFailure(key, err, attempted, canReconcile) {
@@ -548,6 +695,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         message: saved.message ?? uncertainMessage,
         ...(queueDisposition ? { queueDisposition } : {}) };
       markUncertain.run(JSON.stringify(detail), at, dismissibleSteer ? null : at + lateReceiptIntervalMs, queueDisposition, key);
+      syncProvenanceKey(key, at);
       wake(row, at);
       touchWake();
       return true;
@@ -634,11 +782,15 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
           return read.get(key);
         }
         if (pending.size >= 16) throw new HttpError(503, "QUEUE_BUSY", "有多条消息正在提交，请稍后再试");
-        if (row) remove.run(key);
+        if (row) {
+          writeProvenance(upsertProvenance, row, at);
+          remove.run(key);
+        }
         const reference = allocate();
         claim.run(key, fingerprint, at, id, session, at, reference, work ? JSON.stringify(work) : null, text,
           attachmentIds.length ? JSON.stringify(attachmentIds) : null, expectedText === undefined ? null : sha(expectedText),
           mode ?? null, origMode ?? null, fallbackToQueue ? 1 : null, modelProfile ?? null, text, isolated ? 1 : 0);
+        syncProvenanceKey(key, at);
         if (relation) bindRelation.run(JSON.stringify(relation), key);
         topology.observe(session, { text, relation, taskRef: work?.taskId, messageRef: reference, at: new Date(at).toISOString() });
         if (nativeTarget) pinTarget.run(nativeTarget, key);
@@ -759,6 +911,9 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
           const ticket = result?.ticket ?? identity.admissionId ?? identity.inputId ?? identity.turnId;
           if (typeof ticket === "string" && ticket) saved.ticket = ticket;
           if (result?.startUnconfirmed) saved.startUnconfirmed = true;
+          if (result?.nativeAccepted || result?.idleAdmissionConfirmed) saved.nativeAccepted = true;
+          if (result?.turnOutcome) saved.turnOutcome = result.turnOutcome;
+          if (typeof result?.result === "string" && result?.completed) saved.result = result.result.slice(0, 12000);
           const at = clock();
           if (result?.idleStartUnconfirmed) {
             const detail = { ...saved, ok: false, status: 409, error: failure, startUnconfirmed: true,
@@ -766,14 +921,16 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
             finish(JSON.stringify(detail), "uncertain", at, activeCanReconcile ? at : null, key, identity);
             return;
           }
-          let outcome = result?.deferred ? "accepted" : result?.applied ? "applied" : "queued";
+          let outcome = result?.completed ? "completed" : result?.deferred ? "accepted" : result?.applied ? "applied" : "queued";
           if (combined && identity.turnId) outcome = "applied";
-          const acceptedByNative = result?.nativeAccepted === true || result?.queueDisposition === "accepted" || identity.admissionId || identity.inputId ||
+          const acceptedByNative = result?.nativeAccepted === true || result?.idleAdmissionConfirmed === true ||
+            result?.queueDisposition === "accepted" || identity.admissionId || identity.inputId ||
             (!activeCanReconcile && saved.ticket && !saved.startUnconfirmed);
           const disposition = activeMode === "queue"
-            ? outcome === "applied" ? "consumed" : acceptedByNative ? "native_queued" : "awaiting_native"
+            ? outcome === "applied" || outcome === "completed" ? "consumed" : acceptedByNative ? "native_queued" : "awaiting_native"
             : activeMode == null ? defaultQueueDisposition(identity, outcome) : undefined;
-          finish(JSON.stringify(saved), outcome, at, activeCanReconcile ? at : null, key, identity, disposition);
+          const nextCheck = outcome === "completed" ? null : activeCanReconcile ? at : null;
+          finish(JSON.stringify(saved), outcome, at, nextCheck, key, identity, disposition);
           if (disposition === "awaiting_native") waitingForNative.run(key);
           else wake(read.get(key), at);
         });
@@ -827,6 +984,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         const at = clock();
         const detail = JSON.stringify({status:409,error:"QUEUE_CLEARED",message:"排队消息已取消"});
         if (!cancelAdmitted.run(detail, at, row.key, admissionId).changes) return false;
+        syncProvenanceKey(row.key, at);
         wake(row, at);
         return true;
       });
@@ -840,6 +998,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         for (const { key } of rows) {
           const row = read.get(key);
           if (cancel.run(detail, at, key).changes) {
+            syncProvenanceKey(key, at);
             wake(row, at);
             const input = recallInput(row);
             if (input) cancelled.push(input);
@@ -919,6 +1078,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (!row || row.session_id !== session || row.phase !== "prepared" || row.dispatch_mode !== "queue") return false;
         const detail=JSON.stringify({status:409,error:"QUEUE_CLEARED",message:"排队消息已取消"});
         if (!cancel.run(detail,at,key).changes) return false;
+        syncProvenanceKey(key, at);
         wake(row,at);
         return true;
       });
@@ -1068,6 +1228,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
             const detail = { ...JSON.parse(row.receipt), ok:false, queued:false, status:409,
               error:failure, message:uncertainMessage };
             markUncertain.run(JSON.stringify(detail), at, at + lateReceiptIntervalMs, null, key);
+            syncProvenanceKey(key, at);
             wake(row, at);
             return;
           }
@@ -1153,6 +1314,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         const lateCheck = appliedLate && saved.terminalTracking !== "paused" ? row.late_check ?? at : null;
         reconciled.run(JSON.stringify(next), failedTurn ? "rejected" : fact.state, at, nextCheck, lateCheck,
           tracked.admissionId ?? null, tracked.inputId ?? null, tracked.turnId ?? null, disposition ?? null, row.key);
+        syncProvenanceKey(row.key, at);
         if (disposition !== "awaiting_native") wake(row, at);
       });
     },
@@ -1169,6 +1331,107 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
       const at = clock();
       return recent.all(session, at - day, limit)
         .map((row) => receiptView(row, stateOfAttempt(row)));
+    },
+    sessionOperationsSummary(session, initialOperationId = null, createdAtIso = null) {
+      const merged = new Map();
+      const persisted = db.prepare(
+        `SELECT session_id, operation_id, created, updated, outcome, reason_code,
+                has_native_delivery, native_confirmed, pre_delivery_rejected,
+                admission_id, input_id, turn_id, history_visible_at, text_sha256
+         FROM session_operation_provenance WHERE session_id=? ORDER BY created ASC, operation_id ASC`
+      ).all(session);
+      for (const row of persisted) {
+        if (row.operation_id) merged.set(row.operation_id, row);
+      }
+      const liveRows = db.prepare(
+        `SELECT * FROM operations WHERE session_id=? ORDER BY created ASC, rowid ASC`
+      ).all(session);
+      const at = clock();
+      for (const row of liveRows) {
+        const tuple = provenanceTuple(row, at);
+        if (!tuple) continue;
+        const prev = merged.get(tuple.operation_id);
+        merged.set(tuple.operation_id, prev ? {
+          ...prev,
+          ...tuple,
+          has_native_delivery: Math.max(prev.has_native_delivery, tuple.has_native_delivery),
+          native_confirmed: Math.max(prev.native_confirmed, tuple.native_confirmed),
+          pre_delivery_rejected: Math.max(prev.has_native_delivery, tuple.has_native_delivery) === 1 ? 0 : tuple.pre_delivery_rejected,
+          admission_id: tuple.admission_id ?? prev.admission_id,
+          input_id: tuple.input_id ?? prev.input_id,
+          turn_id: tuple.turn_id ?? prev.turn_id,
+          history_visible_at: tuple.history_visible_at ?? prev.history_visible_at,
+          text_sha256: tuple.text_sha256 ?? prev.text_sha256,
+        } : tuple);
+      }
+      const effective = [];
+      for (const item of [...merged.values()].sort((a, b) => (a.created - b.created) || a.operation_id.localeCompare(b.operation_id))) {
+        if (item.pre_delivery_rejected === 1 && item.has_native_delivery === 0) continue;
+        effective.push(item.operation_id);
+      }
+      const extra = initialOperationId
+        ? effective.filter(opId => opId !== initialOperationId)
+        : effective;
+      const createdMs = createdAtIso ? Date.parse(createdAtIso) : NaN;
+      const provenanceEvidenceComplete = trackingSinceMs === 0 || (Number.isFinite(createdMs) && createdMs >= trackingSinceMs);
+      return {
+        totalOperations: effective.length,
+        extraOperationCount: extra.length,
+        extraOperationIds: extra.slice(0, 10),
+        provenanceEvidenceComplete,
+      };
+    },
+    operationProvenance(session, operationId) {
+      if (!session || !operationId) return undefined;
+      const liveRow = read.get(sha(operationId));
+      const persisted = db.prepare(
+        `SELECT session_id, operation_id, created, updated, outcome, reason_code,
+                has_native_delivery, native_confirmed, pre_delivery_rejected,
+                admission_id, input_id, turn_id, history_visible_at, text_sha256
+         FROM session_operation_provenance WHERE session_id=? AND operation_id=?`
+      ).get(session, operationId);
+      const liveMatches = liveRow && liveRow.session_id === session && liveRow.operation_id === operationId;
+      const liveTuple = liveMatches ? provenanceTuple(liveRow, clock()) : null;
+      const record = liveTuple ? (persisted ? {
+        ...persisted,
+        ...liveTuple,
+        has_native_delivery: Math.max(persisted.has_native_delivery, liveTuple.has_native_delivery),
+        native_confirmed: Math.max(persisted.native_confirmed, liveTuple.native_confirmed),
+        admission_id: liveTuple.admission_id ?? persisted.admission_id,
+        input_id: liveTuple.input_id ?? persisted.input_id,
+        turn_id: liveTuple.turn_id ?? persisted.turn_id,
+        history_visible_at: liveTuple.history_visible_at ?? persisted.history_visible_at,
+        text_sha256: liveTuple.text_sha256 ?? persisted.text_sha256,
+      } : liveTuple) : persisted;
+      if (!record) return undefined;
+      const historyVisibleAt = record.history_visible_at != null ? new Date(record.history_visible_at).toISOString() : undefined;
+      const classified = classifyDeliveryReceipt({
+        receiptState: record.outcome,
+        reasonCode: record.reason_code ?? undefined,
+        admissionId: record.admission_id ?? undefined,
+        inputId: record.input_id ?? undefined,
+        turnId: record.turn_id ?? undefined,
+        historyVisibleAt,
+      });
+      const verified = record.native_confirmed === 1 && record.outcome !== "rejected" && record.outcome !== "uncertain";
+      const state = verified
+        ? (record.outcome === "completed" ? "completed" : "delivered")
+        : (classified.deliveryState ?? record.outcome ?? "unverified");
+      return {
+        recorded: true,
+        expired: !liveMatches || expired(liveRow, clock()),
+        verified,
+        state,
+        sessionId: record.session_id,
+        operationId: record.operation_id,
+        outcome: record.outcome,
+        ...(record.text_sha256 ? { textSha256: record.text_sha256 } : {}),
+        ...(record.admission_id ? { admissionId: record.admission_id } : {}),
+        ...(record.input_id ? { inputId: record.input_id } : {}),
+        ...(record.turn_id ? { turnId: record.turn_id } : {}),
+        ...(historyVisibleAt ? { historyVisibleAt } : {}),
+        ...(record.reason_code ? { reasonCode: record.reason_code } : {}),
+      };
     },
     queueDepth() { return pending.size; },
     hasPendingAttachment(id) { return Boolean(usingAttachment.get(id)); },

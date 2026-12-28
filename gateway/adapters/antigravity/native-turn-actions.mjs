@@ -42,8 +42,9 @@ export function pocketAntigravityInput(record) {
 
 export function createNativeTurnActions(config, connection, execution) {
   const { endpoint, has, invalidateSummary, nativeRequest, owner, summarySnapshot, trajectories } = connection;
-  const { confirmTerminal, executionSteps, executionTail, invalidateStepProbe, invalidateTurn, terminalExecution } = execution;
+  const { confirmTerminal, executionSteps, executionTail, invalidateStepProbe, invalidateTurn, observedState, terminalExecution } = execution;
   const revertedSessions = new Map();
+  const latestExecution = steps => executionId(steps.findLast(step => executionId(step)));
 
   function taggedInput(body, operationId) {
     if (typeof body !== "string") return;
@@ -101,25 +102,92 @@ export function createNativeTurnActions(config, connection, execution) {
       const candidate = taggedInput(step.userInput?.userResponse, operationId);
       if (candidate?.reference === reference && (!input || candidate.text === input.text)) return candidate;
     };
+    const knownMatch = typeof factContext.inputId === "string" ? /^agy-step:(0|[1-9]\d*)$/.exec(factContext.inputId) : null;
+    const knownIndex = knownMatch ? Number(knownMatch[1]) : undefined;
+    const summaryUserIndex = summary?.lastUserInputStepIndex != null &&
+      Number.isSafeInteger(Number(summary.lastUserInputStepIndex)) && Number(summary.lastUserInputStepIndex) >= 0
+      ? Number(summary.lastUserInputStepIndex) : undefined;
     let nativeInput;
     if (input && input.index < stepOffset && !factContext.turnId) {
       const [step] = await executionSteps(connection, id, input.index, 1);
       if (match(step)) nativeInput = step;
     } else {
       const index = input ? input.index - stepOffset : steps.findLastIndex(step => match(step));
-      const candidate = match(steps[index]);
+      const candidate = index >= 0 ? match(steps[index]) : undefined;
       if (candidate) {
         nativeInput = steps[index];
         input ??= { index: index + stepOffset, text: candidate.text };
+      }
+    }
+    if (!input) {
+      for (const candidateIndex of new Set([knownIndex, summaryUserIndex])) {
+        if (!Number.isSafeInteger(candidateIndex) || candidateIndex < 0 || candidateIndex >= stepOffset) continue;
+        const [step] = await executionSteps(connection, id, candidateIndex, 1).catch(() => []);
+        const candidate = match(step);
+        if (candidate) {
+          nativeInput = step;
+          input = { index: candidateIndex, text: candidate.text };
+          break;
+        }
       }
     }
     const inputId = input && "agy-step:" + input.index;
     const turnId = executionId(nativeInput) ?? (inputId && factContext.inputId === inputId ? factContext.turnId : undefined);
     if (!input) return;
     const cached = turnId && terminalExecution(id, turnId);
-    const terminal = turnId && (cached && cached.lastStepIndex > input.index ? cached :
+    let terminalTurnId = turnId;
+    let terminal = turnId && (cached && cached.lastStepIndex > input.index ? cached :
       await confirmTerminal(connection, id, summary, steps, turnId, stepOffset).catch(() => undefined));
-    const reply = terminal && steps.findLast(step => executionId(step) === turnId && cascadeField(step.type) === "PLANNER_RESPONSE" &&
+    if (!terminal && turnId && summary?.status === "CASCADE_RUN_STATUS_IDLE") {
+      const obs = observedState?.(id, summary) ?? { idleConfirmed: true };
+      const tailTurnId = latestExecution(steps);
+      if (obs.idleConfirmed && !obs.extensions?.backgroundActive && tailTurnId && tailTurnId !== turnId) {
+        const hasOtherTurnInput = (slice, sliceOffset) => slice.some((step, i) => {
+          const abs = sliceOffset + i;
+          if (abs <= input.index) return false;
+          const type = cascadeField(step?.type);
+          if (type === "USER_INPUT") return true;
+          if (type === "SYSTEM_MESSAGE") {
+            const raw = step?.systemMessage?.content ?? step?.content;
+            const tagged = taggedInput(raw, operationId);
+            if (tagged && tagged.reference !== reference) return true;
+          }
+          return false;
+        });
+        let singleTurnContinuation = !hasOtherTurnInput(steps, stepOffset);
+        if (singleTurnContinuation && summaryUserIndex !== undefined) {
+          singleTurnContinuation = summaryUserIndex === input.index;
+        } else if (singleTurnContinuation && stepOffset > input.index + 1) {
+          const span = stepOffset - (input.index + 1);
+          if (span > 2048) {
+            singleTurnContinuation = false;
+          } else {
+            let end = stepOffset;
+            while (end > input.index + 1 && singleTurnContinuation) {
+              const size = Math.min(128, end - (input.index + 1));
+              const offset = end - size;
+              const page = await executionSteps(connection, id, offset, size).catch(() => []);
+              if (page.length < size || hasOtherTurnInput(page, offset)) {
+                singleTurnContinuation = false;
+                break;
+              }
+              end = offset;
+            }
+          }
+        }
+        if (singleTurnContinuation) {
+          const cachedTail = terminalExecution(id, tailTurnId);
+          const tailTerminal = cachedTail && cachedTail.lastStepIndex > input.index
+            ? cachedTail
+            : await confirmTerminal(connection, id, summary, steps, tailTurnId, stepOffset).catch(() => undefined);
+          if (tailTerminal) {
+            terminal = tailTerminal;
+            terminalTurnId = tailTurnId;
+          }
+        }
+      }
+    }
+    const reply = terminal && steps.findLast(step => executionId(step) === terminalTurnId && cascadeField(step.type) === "PLANNER_RESPONSE" &&
       cascadeField(step.status) === "DONE" && !step.plannerResponse?.toolCalls?.length)?.plannerResponse;
     const result = terminal?.outcome === "error" ? terminal.result : (terminal?.result ?? reply?.modifiedResponse ?? reply?.response);
     return { input, turnId, terminal, result };

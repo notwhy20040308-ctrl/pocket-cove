@@ -1,6 +1,7 @@
 """Zero-dependency stdlib Python client for the AgentPocket AgentBus control plane."""
 
 from dataclasses import dataclass, field
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -513,11 +514,14 @@ class RuntimeBusClient:
         mode: str = "interrupt_turn",
         clear_queue: bool = True,
         reason: str | None = None,
+        expected_turn_id: str | None = None,
     ) -> dict[str, Any]:
         encoded = quote(session_key, safe="")
         payload: dict[str, Any] = {"operationId": operation_id, "mode": mode, "clearQueue": clear_queue}
         if reason:
             payload["reason"] = reason
+        if expected_turn_id is not None:
+            payload["expectedTurnId"] = expected_turn_id
         endpoint = "stop" if mode == "emergency_stop" else "interrupt"
         data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/{endpoint}", method="POST", payload=payload)
         return data
@@ -794,3 +798,117 @@ class RuntimeBusClient:
         encoded = quote(session_key, safe="")
         data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/archive", method="POST", payload={})
         return data
+
+    def verify_session_origin(
+        self,
+        session_key: str,
+        *,
+        create_operation_id: str,
+        initial_operation_id: str | None = None,
+        expected_prompt_sha256: str | None = None,
+        require_no_extra_ops: bool = True,
+    ) -> dict[str, Any]:
+        op = self.get_operation(create_operation_id, include_text=True)
+        status = self.get_status(session_key)
+        prov = status.get("creationProvenance") if isinstance(status.get("creationProvenance"), dict) else {}
+        mismatches: list[str] = []
+        is_create_op = isinstance(op, dict) and op.get("kind") == "session_create"
+        if not is_create_op:
+            mismatches.append("operation_not_session_create")
+        op_session = (op or {}).get("sessionId") or (op or {}).get("sessionKey")
+        session_match = bool(
+            is_create_op
+            and op_session == session_key
+            and prov.get("recorded") is True
+            and prov.get("sessionId") == session_key
+            and prov.get("createOperationId") == create_operation_id
+        )
+        if not session_match:
+            mismatches.append("session_provenance_mismatch")
+        op_initial = (op or {}).get("initialOperationId")
+        prov_initial = prov.get("initialOperationId")
+        initial_op_match = op_initial == prov_initial and (initial_operation_id is None or op_initial == initial_operation_id)
+        if not initial_op_match:
+            mismatches.append("initial_operation_mismatch")
+        op_sha = (op or {}).get("initialMessageSha256")
+        prov_sha = prov.get("initialMessageSha256")
+        op_text = (op or {}).get("text")
+        computed_text_sha = hashlib.sha256(op_text.strip().encode("utf-8")).hexdigest() if isinstance(op_text, str) and op_text.strip() else None
+        prompt_match = True
+        if op_sha and prov_sha and op_sha != prov_sha:
+            prompt_match = False
+        if op_sha and computed_text_sha and op_sha != computed_text_sha:
+            prompt_match = False
+        if expected_prompt_sha256:
+            want = str(expected_prompt_sha256).strip().lower()
+            if not op_sha or op_sha.lower() != want or (prov_sha and prov_sha.lower() != want):
+                prompt_match = False
+        if not prompt_match:
+            mismatches.append("initial_prompt_sha256_mismatch")
+        first_mode = prov.get("firstMessageMode") or (op or {}).get("firstMessageMode")
+        init_delivery = prov.get("initialDelivery") if isinstance(prov.get("initialDelivery"), dict) else (
+            (op or {}).get("initialDelivery") if isinstance((op or {}).get("initialDelivery"), dict) else {}
+        )
+        init_delivery_state = (
+            prov.get("initialDeliveryState")
+            or (op or {}).get("initialDeliveryState")
+            or init_delivery.get("state")
+            or "unverified"
+        )
+        if first_mode == "inline" and op_initial and op_initial == create_operation_id:
+            initial_delivery_confirmed = bool(
+                (op or {}).get("receiptState") == "completed"
+                and prov.get("initialDeliveryVerified") is True
+                and init_delivery.get("verified") is True
+                and bool(op_sha)
+            )
+        elif op_initial:
+            init_sha = init_delivery.get("textSha256")
+            init_sha_ok = not op_sha or not init_sha or str(init_sha).lower() == str(op_sha).lower()
+            initial_delivery_confirmed = bool(
+                prov.get("initialDeliveryVerified") is True
+                and init_delivery.get("verified") is True
+                and init_delivery.get("sessionId") == session_key
+                and init_delivery.get("operationId") == op_initial
+                and init_sha_ok
+            )
+        else:
+            initial_delivery_confirmed = False
+        if not initial_delivery_confirmed:
+            if init_delivery_state == "evidence_missing":
+                mismatches.append("initial_delivery_evidence_missing")
+            else:
+                mismatches.append("initial_delivery_not_confirmed")
+        evidence_complete = prov.get("provenanceEvidenceComplete") is True
+        if require_no_extra_ops and not evidence_complete:
+            mismatches.append("provenance_evidence_incomplete")
+        extra_count = int(prov.get("extraOperationCount") or 0)
+        no_cross_injection = (extra_count == 0 and not bool(prov.get("crossInjectionDetected")))
+        if require_no_extra_ops and not no_cross_injection:
+            mismatches.append("cross_injection_detected")
+        verified = len(mismatches) == 0
+        return {
+            "ok": verified,
+            "verified": verified,
+            "sessionKey": session_key,
+            "createOperationId": create_operation_id,
+            "initialOperationId": op_initial,
+            "initialMessageSha256": op_sha,
+            "initialDeliveryVerified": initial_delivery_confirmed,
+            "initialDeliveryState": init_delivery_state,
+            "provenanceEvidenceComplete": evidence_complete,
+            "checks": {
+                "isSessionCreate": is_create_op,
+                "sessionMatch": session_match,
+                "initialOperationMatch": initial_op_match,
+                "promptSha256Match": prompt_match,
+                "initialDeliveryConfirmed": initial_delivery_confirmed,
+                "provenanceEvidenceComplete": evidence_complete,
+                "noCrossInjection": no_cross_injection,
+            },
+            "mismatches": mismatches,
+            "extraOperationCount": extra_count,
+            "extraOperationIds": prov.get("extraOperationIds") or [],
+            "provenance": prov,
+            "operation": op,
+        }

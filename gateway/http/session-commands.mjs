@@ -5,6 +5,7 @@ import { richMessageSource } from "../contracts/rich-media-source.mjs";
 import { safeCopies } from "../application/rich-text.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
 import { admitSubmission, validOperationId } from "../storage/operations.mjs";
+import { attachmentIdentities } from "../storage/attachments.mjs";
 import { validRuntimeOperationId } from "../contracts/operation-key.mjs";
 import { matchOperationPath } from "../contracts/mobile-routes.mjs";
 import { validateRuntimeOperation } from "./runtime-routes.mjs";
@@ -28,13 +29,73 @@ export function executionReceipt(receipt) {
   const { work, ...view } = receipt;
   if (view.result?.session) view.result = { ...view.result, session: executionSession(view.result.session) };
   if (view.result?.operation) view.result = { ...view.result, operation: executionReceipt(view.result.operation) };
+  if (view.initialOperation) view.initialOperation = executionReceipt(view.initialOperation);
   return view;
+}
+
+export function resolveInitialDelivery({ sessionId, createOperationId, initialOperationId, firstMessageMode, initialMessageSha256, createReceipt, sends }) {
+  if (!initialOperationId) {
+    return {
+      initialDelivery: { recorded: false, verified: false, state: "no_initial_message" },
+      initialDeliveryVerified: false,
+      initialDeliveryState: "no_initial_message",
+    };
+  }
+  if (firstMessageMode === "inline" && initialOperationId === createOperationId) {
+    const receiptState = createReceipt?.receiptState;
+    const completed = receiptState === "completed";
+    const state = completed ? "inline_completed" : (receiptState ?? "evidence_missing");
+    const initialDelivery = {
+      recorded: Boolean(createReceipt),
+      verified: completed && Boolean(initialMessageSha256),
+      state,
+      mode: "inline",
+      sessionId,
+      operationId: initialOperationId,
+      ...(initialMessageSha256 ? { textSha256: initialMessageSha256 } : {}),
+    };
+    return {
+      initialDelivery,
+      initialDeliveryVerified: initialDelivery.verified,
+      initialDeliveryState: state,
+    };
+  }
+  const prov = sends?.operationProvenance?.(sessionId, initialOperationId);
+  if (!prov) {
+    return {
+      initialDelivery: {
+        recorded: false,
+        verified: false,
+        state: "evidence_missing",
+        mode: firstMessageMode ?? "after_create",
+        sessionId,
+        operationId: initialOperationId,
+      },
+      initialDeliveryVerified: false,
+      initialDeliveryState: "evidence_missing",
+    };
+  }
+  const shaOk = !initialMessageSha256 || !prov.textSha256 || prov.textSha256 === initialMessageSha256;
+  const verified = Boolean(prov.verified && prov.sessionId === sessionId && shaOk);
+  const state = verified ? prov.state : (!shaOk ? "prompt_mismatch" : prov.state);
+  const initialDelivery = { ...prov, verified, state, mode: firstMessageMode ?? "after_create" };
+  return {
+    initialDelivery,
+    initialDeliveryVerified: verified,
+    initialDeliveryState: state,
+  };
 }
 
 const validPublicOperation = id => validOperationId(id) || validRuntimeOperationId(id);
 
-export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, holdSessionWrites }) {
+export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, files, holdSessionWrites }) {
   const opConflict = () => new HttpError(409, "OP_CONFLICT", "该操作编号已用于另一条请求");
+  const attachIdentities = (receipt, includeText) => {
+    if (!includeText || !files?.resolveDetailed || !Array.isArray(receipt?.attachmentIds) || !receipt.attachmentIds.length) {
+      return receipt;
+    }
+    return { ...receipt, attachments: attachmentIdentities(files.resolveDetailed(receipt.attachmentIds, receipt.sessionId)) };
+  };
   const sendView = (receipt, key, runtime, executionOnly) => {
     const view = executionOnly ? executionReceipt(receipt) : richMessageSource(key) ? safeCopies(receipt) : receipt;
     return runtime ? { ...view, sessionKey: key } : view;
@@ -176,12 +237,71 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
         catch { throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误"); }
         if (!validPublicOperation(operationId)) throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误");
         const includeText = runtime && url?.searchParams.get("includeText") === "1";
-        let receipt = delivery.receipt(operationId, operation.byRef, { includeText }) ?? (!operation.byRef ? lifecycle.receipt?.(operationId) : undefined);
-        const childId = receipt?.result?.deliveryOperationId ?? receipt?.result?.operation?.operationId;
-        if (childId && receipt.result.sessionId) {
-          const child = delivery.receipt(childId, false, { includeText });
-          if (child?.sessionId === receipt.result.sessionId) receipt = { ...receipt, sessionId: child.sessionId,
-            receiptState: child.receiptState, result: { sessionId: child.sessionId, operation: child } };
+        let receipt = delivery.receipt(operationId, operation.byRef, { includeText });
+        if (receipt) {
+          receipt = attachIdentities(receipt, includeText);
+          if (runtime && !receipt.kind) receipt = { ...receipt, kind: "message_send" };
+        } else if (!operation.byRef) {
+          receipt = lifecycle.receipt?.(operationId);
+          const creation = lifecycle.creationByOperation?.(operationId);
+          const createdSessionId = creation?.sessionId ?? receipt?.sessionId ?? receipt?.result?.session?.id ?? receipt?.result?.sessionId;
+          const isSessionCreate = Boolean(creation || receipt?.kind === "session_create" || receipt?.result?.session?.id);
+          if (isSessionCreate && createdSessionId) {
+            const initialOpId = creation?.initialOperationId ?? receipt?.initialOperationId ??
+              receipt?.result?.initialOperationId ?? receipt?.result?.operation?.operationId ?? null;
+            const rawChild = initialOpId && initialOpId !== operationId
+              ? delivery.receipt(initialOpId, false, { includeText }) : undefined;
+            const child = rawChild?.sessionId === createdSessionId ? attachIdentities(rawChild, includeText) : undefined;
+            const initialMessageSha256 = creation?.initialMessageSha256 ?? receipt?.initialMessageSha256 ?? receipt?.result?.initialMessageSha256 ?? null;
+            const initialText = child?.text ?? creation?.initialMessageText ?? undefined;
+            const deliveryInfo = resolveInitialDelivery({
+              sessionId: createdSessionId,
+              createOperationId: operationId,
+              initialOperationId: initialOpId,
+              firstMessageMode: creation?.firstMessageMode ?? receipt?.result?.firstMessageMode ?? null,
+              initialMessageSha256,
+              createReceipt: receipt,
+              sends,
+            });
+            receipt = {
+              ...(receipt ?? { operationId, receiptState: "completed" }),
+              kind: "session_create",
+              operationId,
+              createOperationId: operationId,
+              sessionId: createdSessionId,
+              ...(initialOpId ? { initialOperationId: initialOpId } : {}),
+              ...(initialMessageSha256 ? { initialMessageSha256 } : {}),
+              ...(creation ? {
+                agent: creation.agent,
+                cwd: creation.cwd,
+                model: creation.model,
+                title: creation.title,
+                firstMessageMode: creation.firstMessageMode,
+                createdAt: creation.createdAt,
+              } : {}),
+              ...deliveryInfo,
+              ...(child ? { initialOperation: child } : {}),
+              ...(includeText && typeof initialText === "string" ? { text: initialText } : {}),
+              ...(includeText && child?.attachments ? { attachments: child.attachments } : {}),
+              ...(receipt?.result ? {
+                result: {
+                  ...receipt.result,
+                  sessionId: createdSessionId,
+                  ...(child ? { operation: child } : {}),
+                },
+              } : {}),
+            };
+          } else {
+            const childId = receipt?.result?.deliveryOperationId ?? receipt?.result?.operation?.operationId;
+            if (childId && receipt.result.sessionId) {
+              const child = delivery.receipt(childId, false, { includeText });
+              if (child?.sessionId === receipt.result.sessionId) {
+                const enrichedChild = attachIdentities(child, includeText);
+                receipt = { ...receipt, sessionId: enrichedChild.sessionId,
+                  receiptState: enrichedChild.receiptState, result: { sessionId: enrichedChild.sessionId, operation: enrichedChild } };
+              }
+            }
+          }
         }
         if (!receipt) throw new HttpError(404, "OPERATION_NOT_FOUND", "没有找到此操作的回执");
         const view = executionOnly ? executionReceipt(receipt) : richMessageSource(receipt.sessionId) ? safeCopies(receipt) : receipt;

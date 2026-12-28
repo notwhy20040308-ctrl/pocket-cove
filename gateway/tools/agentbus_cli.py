@@ -1,6 +1,7 @@
 """Official standalone AgentBus CLI for AgentPocket (zero SQLite, zero APM dependency)."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -106,6 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
     intr = _decorate(sub.add_parser("interrupt", help="打断当前轮次或紧急止损"))
     intr.add_argument("session_key", help="目标会话键")
     intr.add_argument("--mode", default="interrupt_turn", choices=["interrupt_turn", "emergency_stop"])
+    intr.add_argument("--expected-turn", dest="expected_turn_id", help="绑定当前活动轮次 ID")
     intr.add_argument("--keep-queue", dest="keep_queue", action="store_true", help="打断时保留排队消息")
     intr.add_argument("--reason", nargs="+", help="打断原因")
     intr.add_argument("--operation", dest="operation_id", help="显式幂等 operationId")
@@ -144,6 +146,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     arc = _decorate(sub.add_parser("archive", help="归档会话"))
     arc.add_argument("session_key", help="目标会话键")
+
+    vo = _decorate(sub.add_parser("verify-origin", help="校验新建独立审核席的首轮来源与零跨审注入"))
+    vo.add_argument("session_key", help="目标会话键")
+    vo.add_argument("--create-op", dest="create_operation_id", required=True, help="建窗原始 operationId")
+    vo.add_argument("--initial-op", dest="initial_operation_id", help="可选期望 initialOperationId")
+    vo.add_argument("--prompt-sha256", dest="expected_prompt_sha256", help="可选期望首条委托 SHA-256")
+    vo.add_argument("--prompt-file", dest="prompt_file", help="可选读取原始委托文件并自动计算 SHA-256")
+    vo.add_argument("--allow-extra-ops", dest="allow_extra_ops", action="store_true", help="允许首轮之后存在额外发信（默认严禁）")
 
     return parser
 
@@ -271,6 +281,7 @@ def execute_action(args: argparse.Namespace, bus: RuntimeBusClient) -> dict:
             mode=args.mode,
             clear_queue=not bool(args.keep_queue),
             reason=_join_words(args.reason),
+            expected_turn_id=getattr(args, "expected_turn_id", None),
         )
         return {"ok": True, "action": "interrupt", "sessionKey": args.session_key, **res}
     if action == "create":
@@ -319,6 +330,19 @@ def execute_action(args: argparse.Namespace, bus: RuntimeBusClient) -> dict:
     if action == "archive":
         res = bus.archive_session(args.session_key)
         return {"ok": True, "action": "archive", "sessionKey": args.session_key, **res}
+    if action == "verify-origin":
+        expected_sha = getattr(args, "expected_prompt_sha256", None)
+        if getattr(args, "prompt_file", None):
+            raw_prompt = Path(args.prompt_file).read_text(encoding="utf-8-sig").strip()
+            expected_sha = hashlib.sha256(raw_prompt.encode("utf-8")).hexdigest()
+        res = bus.verify_session_origin(
+            args.session_key,
+            create_operation_id=args.create_operation_id,
+            initial_operation_id=getattr(args, "initial_operation_id", None),
+            expected_prompt_sha256=expected_sha,
+            require_no_extra_ops=not bool(getattr(args, "allow_extra_ops", False)),
+        )
+        return {"action": "verify_origin", **res}
     raise ValueError(f"Unsupported agentbus action: {action}")
 
 
@@ -352,9 +376,12 @@ def format_text(result: dict) -> str:
         return "\n".join(lines)
     if action == "send":
         fb = f" (fallback: {result['fallback_reason']})" if result.get("fallback_reason") else ""
+        dstate = result.get("deliveryState")
+        d_part = f" | delivery={dstate}" if dstate else ""
+        resend_part = f" | safeToResend={result['safeToResend']}" if "safeToResend" in result else ""
         return (
             f"Session {result.get('sessionKey')} | mode={result.get('effective_mode')}{fb} | "
-            f"receipt={result.get('receiptState', 'unknown')} | op={result.get('operationId', '-')}"
+            f"receipt={result.get('receiptState', 'unknown')}{d_part}{resend_part} | op={result.get('operationId', '-')}"
         )
     if action == "queue_list":
         pending = result.get("pendingOperations") or []
@@ -398,8 +425,26 @@ def format_text(result: dict) -> str:
         ref = op_obj.get("reference") or "-"
         op_id = op_obj.get("operationId") or "-"
         state = op_obj.get("receiptState") or "-"
+        dstate = op_obj.get("deliveryState")
+        d_part = f" | delivery={dstate}" if dstate else ""
+        late_part = " | lateConfirmed=true" if op_obj.get("lateConfirmed") else ""
         mode = op_obj.get("effectiveMode") or op_obj.get("requestedMode") or "-"
-        return f"Operation {op_id} ({ref}) | state={state} | mode={mode}\n{op_obj.get('text') or '(no text)'}"
+        lines = [
+            f"Operation {op_id} ({ref}) | state={state}{d_part}{late_part} | mode={mode}",
+            str(op_obj.get("text") or "(no text)"),
+        ]
+        atts = op_obj.get("attachments") or []
+        if atts:
+            att_lines = [
+                f"{a.get('id')} ({a.get('name', '?')}, {a.get('mediaType', '?')}, {a.get('byteLength', '?')}B, sha256={a.get('sha256', '-')})"
+                if not a.get("missing") else f"{a.get('id')} (missing)"
+                for a in atts if isinstance(a, dict)
+            ]
+            if att_lines:
+                lines.append("Attachments: " + "; ".join(att_lines))
+        elif op_obj.get("attachmentIds"):
+            lines.append("Attachments: " + ", ".join(str(x) for x in op_obj["attachmentIds"]))
+        return "\n".join(lines)
     if action == "queue_action":
         op_obj = result.get("operation") or {}
         ref = op_obj.get("reference") or "-"
@@ -447,6 +492,13 @@ def format_text(result: dict) -> str:
         return f"Session {result.get('sessionKey')} updated | model={cur.get('modelId')} | thinking={cur.get('thinking')}"
     if action == "archive":
         return f"Session {result.get('sessionKey')} archived={result.get('archived', True)}"
+    if action == "verify_origin":
+        mismatches = ", ".join(result.get("mismatches") or []) or "none"
+        return (
+            f"VerifyOrigin {result.get('sessionKey')} | verified={result.get('verified')} | "
+            f"createOp={result.get('createOperationId')} | initialOp={result.get('initialOperationId') or '-'} | "
+            f"extraOps={result.get('extraOperationCount', 0)} | mismatches={mismatches}"
+        )
     return json.dumps(result, ensure_ascii=False)
 
 

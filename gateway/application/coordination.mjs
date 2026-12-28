@@ -843,7 +843,34 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
               : control.startIdle(id, transport, operationId, reference, selection, nativeParts));
             if (result?.applied || result?.idleStartUnconfirmed) return result;
             if (result?.turnId) return { ...result, applied: true };
-            if (!queuedStart && result?.idleAdmissionConfirmed) return result;
+            if (!queuedStart && result?.idleAdmissionConfirmed) {
+              if (requestedMode === "immediate" && adapter.observe) {
+                const settleDelays = [0, 80, 150, 250, 350];
+                const createdAt = deliveries.get(operationId)?.createdAt;
+                for (const waitMs of settleDelays) {
+                  if (waitMs > 0) await delay(waitMs, undefined, { ref: false });
+                  const fact = await Promise.resolve().then(() => adapter.observe(
+                    id, operationId, reference, observationOffset, false, createdAt, result,
+                  )).catch(() => undefined);
+                  if (fact && ["applied", "completed"].includes(fact.state) &&
+                      (fact.inputId || fact.turnId || fact.nativeRef)) {
+                    return {
+                      ...result,
+                      ...(fact.state === "completed"
+                        ? { completed: true, ...(fact.turnOutcome ? { turnOutcome: fact.turnOutcome } : {}),
+                            ...(typeof fact.result === "string" ? { result: fact.result } : {}) }
+                        : { applied: true }),
+                      deferred: false,
+                      startUnconfirmed: false,
+                      ...(fact.inputId ? { inputId: fact.inputId } : {}),
+                      ...(fact.turnId ? { turnId: fact.turnId } : {}),
+                      ...(fact.nativeRef ? { ticket: fact.nativeRef } : {}),
+                    };
+                  }
+                }
+              }
+              return result;
+            }
             const current = await adapter.describe(id, { fresh: true }).catch(() => undefined);
             if (current && (current.currentTurnId || ["running", "streaming", "in_progress"].includes(current.status))) {
               const fact = await Promise.resolve().then(() => adapter.observe?.(id, operationId, reference, observationOffset,
@@ -996,9 +1023,37 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         send({ clientOpId, text, work, attachmentIds = [], mode, nativeTarget, useMobileModel = false, isolated = false, relation, firstMessage = false, recovery = false }) {
           const modelProfile = useMobileModel || firstMessage ? adapter.modelSettings?.deliveryProfile?.(id, { firstMessage }) : undefined;
           const queuePath = buildQueuePath({ clientOpId, text, work, attachmentIds, mode });
+          const dispatch = firstMessage && !mode ? async (selection, combined) => {
+            const result = await queuePath.dispatch(selection, combined);
+            if (result?.applied || result?.completed) return result;
+            if (result?.turnId && !result?.startUnconfirmed) return { ...result, applied: true };
+            if (result?.nativeAccepted && !result?.inputId && !result?.turnId && adapter.observe) {
+              const reference = deliveries.get(clientOpId)?.reference;
+              const createdAt = deliveries.get(clientOpId)?.createdAt;
+              for (const waitMs of [0, 80, 150, 250, 350]) {
+                if (waitMs > 0) await delay(waitMs, undefined, { ref: false });
+                const fact = await Promise.resolve().then(() => adapter.observe(
+                  id, clientOpId, reference, selection?.observationOffset, false, createdAt, result,
+                )).catch(() => undefined);
+                if (fact && ["applied", "completed"].includes(fact.state) && (fact.inputId || fact.turnId || fact.nativeRef)) {
+                  return {
+                    ...result,
+                    ...(fact.state === "completed"
+                      ? { completed: true, ...(fact.turnOutcome ? { turnOutcome: fact.turnOutcome } : {}),
+                          ...(typeof fact.result === "string" ? { result: fact.result } : {}) }
+                      : { applied: true }),
+                    ...(fact.inputId ? { inputId: fact.inputId } : {}),
+                    ...(fact.turnId ? { turnId: fact.turnId } : {}),
+                    ...(fact.nativeRef ? { ticket: fact.nativeRef } : {}),
+                  };
+                }
+              }
+            }
+            return result;
+          } : queuePath.dispatch;
           return directoryWrite(registry, deliveries.send(key, clientOpId, text,
             queuePath.validate,
-            queuePath.dispatch,
+            dispatch,
             {
               work, canReconcile: queuePath.canReconcile, attachmentIds, mode, nativeTarget, modelProfile, isolated, relation, validateWork, recovery,
               expectedText: queuePath.expectedText,

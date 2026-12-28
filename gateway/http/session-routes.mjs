@@ -23,7 +23,8 @@ import { body, number, searchQuery } from "./request.mjs";
 import { json, sendNotModified } from "./json-response.mjs";
 import { searchSessionMessages } from "../application/session-search.mjs";
 import { validateRuntimeOperation } from "./runtime-routes.mjs";
-import { executionReceipt } from "./session-commands.mjs";
+import { executionReceipt, resolveInitialDelivery } from "./session-commands.mjs";
+import { normalizeDeliveryReceipt } from "../contracts/delivery-receipt.mjs";
 import { permissionPatch } from "../contracts/session-permissions.mjs";
 import { modelSettingsPatch } from "../contracts/model-settings.mjs";
 import { validateSlashInput } from "../application/slash-commands.mjs";
@@ -275,7 +276,60 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       const scheduledTasks = !executionOnly && url.searchParams.get("include") === "scheduledTasks"
         ? await readTasks() : undefined;
       const fullQueueText = runtime && url.searchParams.get("fullQueueText") === "1";
-      json(res, 200, { ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status, { fullQueueText })), scheduledTasks });
+      let creationProvenance;
+      if (runtime) {
+        const creation = lifecycle.creationBySession?.(key);
+        const opSummary = sends.sessionOperationsSummary?.(key, creation?.initialOperationId ?? null, creation?.createdAt ?? null)
+          ?? { totalOperations: 0, extraOperationCount: 0, extraOperationIds: [], provenanceEvidenceComplete: false };
+        if (creation) {
+          const initOpRaw = creation.initialOperationId && creation.initialOperationId !== creation.createOperationId
+            ? sends.get(creation.initialOperationId) : undefined;
+          const initOp = initOpRaw ? executionReceipt(normalizeDeliveryReceipt(initOpRaw)) : undefined;
+          const createReceipt = lifecycle.receipt?.(creation.createOperationId);
+          const deliveryInfo = resolveInitialDelivery({
+            sessionId: creation.sessionId,
+            createOperationId: creation.createOperationId,
+            initialOperationId: creation.initialOperationId,
+            firstMessageMode: creation.firstMessageMode,
+            initialMessageSha256: creation.initialMessageSha256,
+            createReceipt,
+            sends,
+          });
+          const provenanceEvidenceComplete = Boolean(
+            opSummary.provenanceEvidenceComplete && deliveryInfo.initialDeliveryState !== "evidence_missing",
+          );
+          creationProvenance = {
+            recorded: true,
+            sessionId: creation.sessionId,
+            createOperationId: creation.createOperationId,
+            initialOperationId: creation.initialOperationId,
+            initialMessageSha256: creation.initialMessageSha256,
+            firstMessageMode: creation.firstMessageMode,
+            agent: creation.agent,
+            cwd: creation.cwd,
+            model: creation.model,
+            title: creation.title,
+            createdAt: creation.createdAt,
+            ...deliveryInfo,
+            ...(initOp ? { initialOperation: initOp } : {}),
+            ...opSummary,
+            provenanceEvidenceComplete,
+            crossInjectionDetected: opSummary.extraOperationCount > 0,
+          };
+        } else {
+          creationProvenance = {
+            recorded: false,
+            sessionId: key,
+            ...opSummary,
+            crossInjectionDetected: false,
+          };
+        }
+      }
+      json(res, 200, {
+        ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status, { fullQueueText })),
+        scheduledTasks,
+        ...(creationProvenance ? { creationProvenance } : {}),
+      });
     } else if (req.method === "GET" && action === "studio-config") {
       if (!peer.readStudioConfig) throw new HttpError(404, "UNSUPPORTED_CONFIG", "此会话没有页面设置");
       const result = await peer.readStudioConfig();
