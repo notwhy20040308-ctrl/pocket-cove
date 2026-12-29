@@ -6,6 +6,8 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+import kotlin.math.floor
 
 internal data class EdgeHubPullPillLayout(
     val centerX: Float,
@@ -219,41 +221,63 @@ internal fun resolveEdgeOrderedPillLayouts(
         return listOf(upper, middle, lower)
     }
 
-    // Reserve >= 14% of pill height as inter-pill gap so even when an active pill scales by
-    // EDGE_INWARD_HUB_ARMED_SCALE (1.08x, +4% per side), adjacent pills retain a crisp visual gap.
+    // Reserve >= 14% of pill height + 1px integer-rounding buffer as inter-pill gap so even after
+    // IntOffset rounding and EDGE_INWARD_HUB_ARMED_SCALE (1.08x) expansion, adjacent pills retain a
+    // strictly positive gap. If the safe band physically cannot fit `count` readable non-overlapping
+    // pills (e.g. an ultra-crushed viewport), return emptyList() so the overlay degrades cleanly.
     val gapFraction = 0.14f
-    val minFullGapPx = base.height * gapFraction
-    val minFullHeightSpan = count * base.height + (count - 1).toFloat() * minFullGapPx
+    fun minArmedGapPx(h: Float): Float = ceil(h * gapFraction) + 1f
+    val minTopPx = ceil(safeTop + margin)
+    val safeBottomBound = floor(safeBottom - margin)
+    val floorAvailable = (safeBottomBound - minTopPx).coerceAtLeast(0f)
+    val fullPillH = floor(base.height).coerceAtLeast(1f)
+    val fullStepPx = ceil(desiredStepPx)
+    val fullIntegerSpan = fullPillH + (count - 1).toFloat() * fullStepPx
+    val minReadablePillH = maxOf(1f, floor(12f * safeDensity))
+    val minPossibleSpan = count * minReadablePillH + (count - 1).toFloat() * minArmedGapPx(minReadablePillH)
+    if (floorAvailable < minPossibleSpan) {
+        return emptyList()
+    }
+
+    val minFullHeightSpan = count * fullPillH + (count - 1).toFloat() * minArmedGapPx(fullPillH)
     val pillH: Float
     val stepPx: Float
     when {
-        availableHeight >= fullRequiredSpan -> {
-            pillH = base.height
-            stepPx = desiredStepPx
+        floorAvailable >= fullIntegerSpan -> {
+            pillH = fullPillH
+            stepPx = fullStepPx
         }
-        availableHeight >= minFullHeightSpan -> {
-            pillH = base.height
-            stepPx = (availableHeight - pillH) / (count - 1).toFloat()
-        }
-        availableHeight > 0f -> {
-            pillH = minOf(base.height, availableHeight / (count + (count - 1).toFloat() * gapFraction)).coerceAtLeast(1f)
-            stepPx = ((availableHeight - pillH) / (count - 1).toFloat()).coerceAtLeast(pillH * (1f + gapFraction))
+        floorAvailable >= minFullHeightSpan -> {
+            pillH = fullPillH
+            stepPx = floor((floorAvailable - pillH) / (count - 1).toFloat())
         }
         else -> {
-            pillH = 1f
-            stepPx = 1f + gapFraction
+            var candidate = minOf(
+                fullPillH,
+                floor((floorAvailable - (count - 1).toFloat()) / (count + (count - 1).toFloat() * gapFraction)),
+            )
+            while (candidate > minReadablePillH &&
+                count * candidate + (count - 1).toFloat() * minArmedGapPx(candidate) > floorAvailable
+            ) {
+                candidate -= 1f
+            }
+            if (candidate < minReadablePillH ||
+                count * candidate + (count - 1).toFloat() * minArmedGapPx(candidate) > floorAvailable
+            ) {
+                return emptyList()
+            }
+            pillH = candidate
+            stepPx = floor((floorAvailable - pillH) / (count - 1).toFloat())
         }
     }
 
-    val minCenterY = safeTop + margin + pillH / 2f
-    val maxCenterY = (safeBottom - margin - pillH / 2f).coerceAtLeast(minCenterY)
-    val halfSpan = stepPx * (count - 1).toFloat() / 2f
-    val minMidY = (minCenterY + halfSpan).coerceAtMost(maxCenterY)
-    val maxMidY = (maxCenterY - halfSpan).coerceAtLeast(minMidY)
-    val midY = anchorY.coerceIn(minMidY, maxMidY)
+    val stackHeight = pillH + (count - 1).toFloat() * stepPx
+    val maxTopPx = (safeBottomBound - stackHeight).coerceAtLeast(minTopPx)
+    val idealTopPx = floor(anchorY - stackHeight / 2f)
+    val firstTopPx = idealTopPx.coerceIn(minTopPx, maxTopPx)
     return List(count) { idx ->
-        val centerY = (midY + (idx - (count - 1) / 2f) * stepPx).coerceIn(minCenterY, maxCenterY)
-        base.copy(centerY = centerY, height = pillH)
+        val topPx = firstTopPx + idx * stepPx
+        base.copy(centerY = topPx + pillH / 2f, height = pillH)
     }
 }
 

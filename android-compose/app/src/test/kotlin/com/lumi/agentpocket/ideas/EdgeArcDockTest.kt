@@ -548,10 +548,52 @@ class EdgeArcDockTest {
                                 "count=$count h=$safeHeightDp d=$testDensity prev($i)=${a.bottom} overlaps armed(${i + 1})=$bArmedTop",
                                 a.bottom < bArmedTop,
                             )
+                            // Integer-pixel IntOffset rounding check (matching EdgeArcDock rendering)
+                            val aTopInt = kotlin.math.round(a.centerY - a.height / 2f)
+                            val bTopInt = kotlin.math.round(b.centerY - b.height / 2f)
+                            val hInt = kotlin.math.round(a.height)
+                            val armedExtra = hInt * (EDGE_INWARD_HUB_ARMED_SCALE - 1f) * 0.5f
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity rounded armed bottom ${aTopInt + hInt + armedExtra} overlaps next $bTopInt",
+                                aTopInt + hInt + armedExtra < bTopInt,
+                            )
                         }
                     }
                 }
             }
         }
+
+        // Exact R2 boundary #1: 60dp 3-slot at density=1 must stay non-overlapping even after integer rounding + 1.08x armed scale
+        val tight60 = resolveEdgeOrderedPillLayouts(
+            count = 3,
+            leftSide = true,
+            anchorY = 40f,
+            pullProgress = 1f,
+            viewportWidth = 400f,
+            safeTop = 10f,
+            safeBottom = 70f,
+            density = 1f,
+        )
+        assertEquals(3, tight60.size)
+        for (i in 0 until tight60.lastIndex) {
+            val aTop = kotlin.math.round(tight60[i].centerY - tight60[i].height / 2f)
+            val bTop = kotlin.math.round(tight60[i + 1].centerY - tight60[i + 1].height / 2f)
+            val h = kotlin.math.round(tight60[i].height)
+            val armedExtra = h * (EDGE_INWARD_HUB_ARMED_SCALE - 1f) * 0.5f
+            assertTrue("60dp 3-slot rounded armed overlap at $i", aTop + h + armedExtra < bTop)
+        }
+
+        // Exact R2 boundary #2: ultra-crushed 4px safe band (16..20px) degrades cleanly to emptyList() instead of overlapping
+        val crushed = resolveEdgeOrderedPillLayouts(
+            count = 4,
+            leftSide = true,
+            anchorY = 18f,
+            pullProgress = 1f,
+            viewportWidth = 400f,
+            safeTop = 16f,
+            safeBottom = 20f,
+            density = 1f,
+        )
+        assertTrue("Ultra-crushed viewport must degrade cleanly to emptyList()", crushed.isEmpty())
     }
 }
