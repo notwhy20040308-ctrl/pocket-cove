@@ -29,6 +29,7 @@ internal fun PaperEdgeArcPill(
     goalActive: Boolean = false,
     scheduledVariant: Boolean = false,
     docsVariant: Boolean = false,
+    compactHeight: Boolean = false,
     label: String? = null,
 ) {
     val goalSpec = remember(night, palette, goalVariant, goalActive, scheduledVariant, docsVariant, armed) {
@@ -123,6 +124,7 @@ internal fun PaperEdgeArcPill(
             goalVariant = goalVariant,
             scheduledVariant = scheduledVariant,
             docsVariant = docsVariant,
+            compactHeight = compactHeight,
             label = label,
         )
     }

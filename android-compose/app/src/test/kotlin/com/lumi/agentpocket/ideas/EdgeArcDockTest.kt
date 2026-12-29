@@ -492,4 +492,66 @@ class EdgeArcDockTest {
         // Overflow menu fallback action dismisses the popup menu immediately
         assertTrue(ChatTopBarMenuPolicy.shouldDismissOnSelect(ChatTopBarMenuAction.OPEN_SESSION_DOCS))
     }
+
+    @Test
+    fun orderedPillLayoutsNeverOverlapOnShortLandscapeViewportsEvenWhenArmed() {
+        for (testDensity in listOf(1f, 3f)) {
+            for (safeHeightDp in listOf(120f, 140f, 190f, 220f)) {
+                val topPx = 16f * testDensity
+                val bottomPx = topPx + safeHeightDp * testDensity
+                for (count in listOf(2, 3, 4)) {
+                    for (anchorY in listOf(topPx, (topPx + bottomPx) / 2f, bottomPx)) {
+                        val layouts = resolveEdgeOrderedPillLayouts(
+                            count = count,
+                            leftSide = true,
+                            anchorY = anchorY,
+                            pullProgress = 1f,
+                            viewportWidth = 640f * testDensity,
+                            safeTop = topPx,
+                            safeBottom = bottomPx,
+                            density = testDensity,
+                        )
+                        assertEquals(count, layouts.size)
+                        for (pill in layouts) {
+                            val armedHalfH = pill.height * 0.5f * EDGE_INWARD_HUB_ARMED_SCALE
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity top=${pill.top} < safeTop=$topPx",
+                                pill.top >= topPx - 0.5f,
+                            )
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity bottom=${pill.bottom} > safeBottom=$bottomPx",
+                                pill.bottom <= bottomPx + 0.5f,
+                            )
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity armedTop=${pill.centerY - armedHalfH} < safeTop=$topPx",
+                                pill.centerY - armedHalfH >= topPx - 0.5f,
+                            )
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity armedBottom=${pill.centerY + armedHalfH} > safeBottom=$bottomPx",
+                                pill.centerY + armedHalfH <= bottomPx + 0.5f,
+                            )
+                        }
+                        for (i in 0 until layouts.lastIndex) {
+                            val a = layouts[i]
+                            val b = layouts[i + 1]
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity raw overlap between $i (${a.bottom}) and ${i + 1} (${b.top})",
+                                a.bottom < b.top,
+                            )
+                            val aArmedBottom = a.centerY + a.height * 0.5f * EDGE_INWARD_HUB_ARMED_SCALE
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity armed($i)=$aArmedBottom overlaps next(${i + 1})=${b.top}",
+                                aArmedBottom < b.top,
+                            )
+                            val bArmedTop = b.centerY - b.height * 0.5f * EDGE_INWARD_HUB_ARMED_SCALE
+                            assertTrue(
+                                "count=$count h=$safeHeightDp d=$testDensity prev($i)=${a.bottom} overlaps armed(${i + 1})=$bArmedTop",
+                                a.bottom < bArmedTop,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

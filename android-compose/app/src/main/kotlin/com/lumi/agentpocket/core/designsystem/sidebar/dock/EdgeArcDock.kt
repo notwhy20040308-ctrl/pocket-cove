@@ -354,11 +354,12 @@ internal fun EdgeArcDockOverlay(
                 }
                 val docsLabel = stringResource(R.string.docs_edge_arc_view_docs)
                 val hubLabel = stringResource(R.string.goal_edge_arc_open_hub)
-                val pillWidthDp = with(density) { peerPillLayouts[0].width.toDp() }
-                val pillHeightDp = with(density) { peerPillLayouts[0].height.toDp() }
 
                 peerSlots.forEachIndexed { idx, slot ->
                     val slotLayout = peerPillLayouts[idx]
+                    val pillWidthDp = with(density) { slotLayout.width.toDp() }
+                    val pillHeightDp = with(density) { slotLayout.height.toDp() }
+                    val compactPill = slotLayout.height < 36f * density.density
                     val slotLabel = when (slot) {
                         EdgeArcDualTarget.VIEW_GOAL -> goalLabel
                         EdgeArcDualTarget.VIEW_SCHEDULED_TASKS -> scheduledLabel
@@ -400,6 +401,7 @@ internal fun EdgeArcDockOverlay(
                                     goalActive = renderState.goalModeActive,
                                     scheduledVariant = isScheduled,
                                     docsVariant = isDocs,
+                                    compactHeight = compactPill,
                                     label = slotLabel,
                                 )
                             } else {
@@ -412,6 +414,7 @@ internal fun EdgeArcDockOverlay(
                                     goalActive = renderState.goalModeActive,
                                     scheduledVariant = isScheduled,
                                     docsVariant = isDocs,
+                                    compactHeight = compactPill,
                                     label = slotLabel,
                                 )
                             }

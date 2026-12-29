@@ -28,24 +28,26 @@ internal fun EdgeHubPillContent(
     goalVariant: Boolean = false,
     scheduledVariant: Boolean = false,
     docsVariant: Boolean = false,
+    compactHeight: Boolean = false,
     label: String? = null,
 ) {
+    val iconSize = if (compactHeight) 13.dp else 15.dp
     Row(
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.padding(horizontal = if (compactHeight) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compactHeight) 5.dp else 6.dp),
     ) {
         when {
-            scheduledVariant -> ScheduledClockIcon(tint = iconColor, sizeDp = 14.5.dp, strokeWidthDp = 1.4.dp)
-            docsVariant -> EdgeDocsPageIcon(tint = iconColor)
-            goalVariant -> EdgeGoalTargetIcon(tint = iconColor)
-            else -> EdgeHubGridIcon(tint = iconColor)
+            scheduledVariant -> ScheduledClockIcon(tint = iconColor, sizeDp = if (compactHeight) 13.dp else 14.5.dp, strokeWidthDp = 1.4.dp)
+            docsVariant -> EdgeDocsPageIcon(tint = iconColor, sizeDp = iconSize)
+            goalVariant -> EdgeGoalTargetIcon(tint = iconColor, sizeDp = iconSize)
+            else -> EdgeHubGridIcon(tint = iconColor, sizeDp = iconSize)
         }
         Text(
             text = label ?: stringResource(R.string.chat_edge_hub_pull),
             color = labelColor,
-            fontSize = 13.sp,
-            lineHeight = 17.sp,
+            fontSize = if (compactHeight) 11.5.sp else 13.sp,
+            lineHeight = if (compactHeight) 14.sp else 17.sp,
             fontWeight = if (armed) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
         )
@@ -85,11 +87,12 @@ internal fun EdgeDocsPageIcon(
 @Composable
 private fun EdgeGoalTargetIcon(
     tint: Color,
+    sizeDp: Dp = 15.dp,
 ) {
     GoalFlagIcon(
         tint = tint,
         fillTint = tint,
-        sizeDp = 15.dp,
+        sizeDp = sizeDp,
         strokeWidthDp = 1.4.dp
     )
 }
@@ -97,8 +100,9 @@ private fun EdgeGoalTargetIcon(
 @Composable
 private fun EdgeHubGridIcon(
     tint: Color,
+    sizeDp: Dp = 15.dp,
 ) {
-    Canvas(Modifier.size(15.dp)) {
+    Canvas(Modifier.size(sizeDp)) {
         val w = size.width
         val stroke = Stroke(width = 1.55.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val cell = w * 0.33f

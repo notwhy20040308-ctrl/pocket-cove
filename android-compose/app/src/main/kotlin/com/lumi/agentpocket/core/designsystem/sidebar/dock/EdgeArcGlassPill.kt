@@ -28,6 +28,7 @@ internal fun LiquidGlassEdgeArcPill(
     goalActive: Boolean = false,
     scheduledVariant: Boolean = false,
     docsVariant: Boolean = false,
+    compactHeight: Boolean = false,
     label: String? = null,
 ) {
     val spec = remember(night, palette) { resolveEdgeArcGlassSpec(night = night, palette = palette) }
@@ -149,6 +150,7 @@ internal fun LiquidGlassEdgeArcPill(
             goalVariant = goalVariant,
             scheduledVariant = scheduledVariant,
             docsVariant = docsVariant,
+            compactHeight = compactHeight,
             label = label,
         )
     }

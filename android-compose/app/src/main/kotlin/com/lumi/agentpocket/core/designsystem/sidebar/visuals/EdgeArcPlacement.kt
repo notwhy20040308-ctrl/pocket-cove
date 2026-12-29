@@ -145,10 +145,11 @@ internal fun resolveEdgeTriplePillLayouts(
 
 /**
  * Pure deterministic layout for `1..N` ordered vertical edge-arc peer pills:
- * - Preserves exact single/dual/triple layout contracts for counts `1..3`.
- * - For `4+` slots, stacks symmetrically around [anchorY] with `>= 10dp` inter-pill gap whenever
- *   safe viewport height permits, compressing step smoothly only inside very short viewports so
- *   all pills stay strictly clamped within `[safeTop, safeBottom]`.
+ * - Preserves exact single/dual/triple layout contracts when safe viewport height accommodates
+ *   full-height (`44dp`) pills cleanly.
+ * - On shorter viewports (e.g., landscape or split-screen) and for `4+` slots, adaptively scales
+ *   pill height and vertical step inside `[safeTop, safeBottom]` while preserving a positive gap
+ *   strictly larger than the `1.08x` armed-pill scale expansion so adjacent pills never overlap.
  */
 internal fun resolveEdgeOrderedPillLayouts(
     count: Int,
@@ -174,30 +175,6 @@ internal fun resolveEdgeOrderedPillLayouts(
             ),
         )
     }
-    if (count == 2) {
-        val (upper, lower) = resolveEdgeDualPillLayouts(
-            leftSide = leftSide,
-            anchorY = anchorY,
-            pullProgress = pullProgress,
-            viewportWidth = viewportWidth,
-            safeTop = safeTop,
-            safeBottom = safeBottom,
-            density = density,
-        )
-        return listOf(upper, lower)
-    }
-    if (count == 3) {
-        val (upper, middle, lower) = resolveEdgeTriplePillLayouts(
-            leftSide = leftSide,
-            anchorY = anchorY,
-            pullProgress = pullProgress,
-            viewportWidth = viewportWidth,
-            safeTop = safeTop,
-            safeBottom = safeBottom,
-            density = density,
-        )
-        return listOf(upper, middle, lower)
-    }
     val safeDensity = density.coerceAtLeast(0.5f)
     val base = resolveEdgeHubPullPillLayout(
         leftSide = leftSide,
@@ -208,19 +185,75 @@ internal fun resolveEdgeOrderedPillLayouts(
         safeBottom = safeBottom,
         density = safeDensity,
     )
-    val margin = EDGE_ARC_SAFE_MARGIN_DP * safeDensity
-    val minCenterY = safeTop + margin + base.height / 2f
-    val maxCenterY = (safeBottom - margin - base.height / 2f).coerceAtLeast(minCenterY)
-    val availableSpan = (maxCenterY - minCenterY).coerceAtLeast(0f)
-    val desiredStepPx = maxOf(EDGE_QUAD_PILL_VERTICAL_STEP_DP * safeDensity, base.height + 10f * safeDensity)
-    val stepPx = minOf(desiredStepPx, availableSpan / (count - 1).toFloat())
+    val safeSpan = (safeBottom - safeTop).coerceAtLeast(0f)
+    val margin = minOf(EDGE_ARC_SAFE_MARGIN_DP * safeDensity, safeSpan * 0.1f)
+    val availableHeight = (safeSpan - margin * 2f).coerceAtLeast(0f)
+    val desiredStepPx = when (count) {
+        2 -> maxOf(EDGE_DUAL_PILL_VERTICAL_OFFSET_DP * 2f * safeDensity, base.height + 10f * safeDensity)
+        3 -> maxOf(EDGE_TRIPLE_PILL_VERTICAL_OFFSET_DP * safeDensity, base.height + 10f * safeDensity)
+        else -> maxOf(EDGE_QUAD_PILL_VERTICAL_STEP_DP * safeDensity, base.height + 10f * safeDensity)
+    }
+    val fullRequiredSpan = base.height + (count - 1).toFloat() * desiredStepPx
+    if (count == 2 && availableHeight >= fullRequiredSpan) {
+        val (upper, lower) = resolveEdgeDualPillLayouts(
+            leftSide = leftSide,
+            anchorY = anchorY,
+            pullProgress = pullProgress,
+            viewportWidth = viewportWidth,
+            safeTop = safeTop,
+            safeBottom = safeBottom,
+            density = safeDensity,
+        )
+        return listOf(upper, lower)
+    }
+    if (count == 3 && availableHeight >= fullRequiredSpan) {
+        val (upper, middle, lower) = resolveEdgeTriplePillLayouts(
+            leftSide = leftSide,
+            anchorY = anchorY,
+            pullProgress = pullProgress,
+            viewportWidth = viewportWidth,
+            safeTop = safeTop,
+            safeBottom = safeBottom,
+            density = safeDensity,
+        )
+        return listOf(upper, middle, lower)
+    }
+
+    // Reserve >= 14% of pill height as inter-pill gap so even when an active pill scales by
+    // EDGE_INWARD_HUB_ARMED_SCALE (1.08x, +4% per side), adjacent pills retain a crisp visual gap.
+    val gapFraction = 0.14f
+    val minFullGapPx = base.height * gapFraction
+    val minFullHeightSpan = count * base.height + (count - 1).toFloat() * minFullGapPx
+    val pillH: Float
+    val stepPx: Float
+    when {
+        availableHeight >= fullRequiredSpan -> {
+            pillH = base.height
+            stepPx = desiredStepPx
+        }
+        availableHeight >= minFullHeightSpan -> {
+            pillH = base.height
+            stepPx = (availableHeight - pillH) / (count - 1).toFloat()
+        }
+        availableHeight > 0f -> {
+            pillH = minOf(base.height, availableHeight / (count + (count - 1).toFloat() * gapFraction)).coerceAtLeast(1f)
+            stepPx = ((availableHeight - pillH) / (count - 1).toFloat()).coerceAtLeast(pillH * (1f + gapFraction))
+        }
+        else -> {
+            pillH = 1f
+            stepPx = 1f + gapFraction
+        }
+    }
+
+    val minCenterY = safeTop + margin + pillH / 2f
+    val maxCenterY = (safeBottom - margin - pillH / 2f).coerceAtLeast(minCenterY)
     val halfSpan = stepPx * (count - 1).toFloat() / 2f
     val minMidY = (minCenterY + halfSpan).coerceAtMost(maxCenterY)
     val maxMidY = (maxCenterY - halfSpan).coerceAtLeast(minMidY)
     val midY = anchorY.coerceIn(minMidY, maxMidY)
     return List(count) { idx ->
         val centerY = (midY + (idx - (count - 1) / 2f) * stepPx).coerceIn(minCenterY, maxCenterY)
-        base.copy(centerY = centerY)
+        base.copy(centerY = centerY, height = pillH)
     }
 }
 
