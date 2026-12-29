@@ -1376,6 +1376,13 @@
     <string name="chat_bookmarks_session_empty">当前会话暂未出现文档链接</string>
     <string name="chat_bookmarks_executor_banner">当前为执行者 · 计划者：%1$s</string>
     <string name="hub_page_docs">文档</string>
+    <string name="docs_edge_arc_view_docs">看文档</string>
+    <string name="docs_edge_arc_action">查看会话与星标文档</string>
+    <string name="chat_menu_session_docs">会话与星标文档</string>
+    <string name="chat_session_docs_sheet_title">文档</string>
+    <string name="chat_session_docs_sheet_subtitle">本会话文档与全部星标收藏</string>
+    <string name="chat_session_docs_search_placeholder">筛选文档名或路径…</string>
+    <string name="chat_session_docs_search_clear">清空筛选</string>
     <string name="chat_topbar_density_menu_label">顶栏样式</string>
     <string name="chat_topbar_density_l1">极简数字</string>
     <string name="chat_topbar_density_l2">紧凑单行</string>

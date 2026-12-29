@@ -57,6 +57,12 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
         continuity = continuity,
     )
 
+    ChatSessionDocsSheetHost(
+        state = state,
+        session = session,
+        continuity = continuity,
+    )
+
     if (showRunProgressSheet) {
         val progressSnapshot = state.runProgress ?: state.lastCompletedRunProgress
         val progressActive = state.chatStatus in setOf("running", "waiting", "streaming")

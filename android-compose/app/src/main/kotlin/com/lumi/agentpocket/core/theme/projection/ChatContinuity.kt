@@ -21,6 +21,7 @@ internal class ChatContinuity(operations: SessionTurnOperations = SessionTurnOpe
     val showRunProgressSheet = mutableStateOf(false)
     val showGoalInspectorSheet = mutableStateOf(false)
     val showScheduledTasksSheet = mutableStateOf(false)
+    val showSessionDocsSheet = mutableStateOf(false)
     val goalCardExpandNonce = mutableIntStateOf(0)
     val showChatSearchBar = mutableStateOf(false)
     val chatSearchQuery = mutableStateOf("")

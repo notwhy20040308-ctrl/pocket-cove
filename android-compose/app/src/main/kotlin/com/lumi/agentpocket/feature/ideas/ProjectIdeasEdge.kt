@@ -497,6 +497,10 @@ private fun EdgeArcCaptureLayer(
                     captureOpen = false
                     continuity.showScheduledTasksSheet.value = true
                 },
+                onOpenDocs = {
+                    captureOpen = false
+                    continuity.showSessionDocsSheet.value = true
+                },
                 onOverlayChange = { next ->
                     overlayState = next
                     continuity.edgeArcActive.value = next.isEngaged

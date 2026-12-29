@@ -80,6 +80,7 @@ internal fun Modifier.edgeArcHandleSemantics(
     onQuickCapture: () -> Unit,
     onOpenGoalInspector: (() -> Unit)?,
     onOpenScheduledTasks: (() -> Unit)? = null,
+    onOpenDocs: (() -> Unit)? = null,
     onOpenHub: () -> Unit,
     onMove: (Boolean, Float) -> Unit,
     onPersist: (SidebarPosition) -> Unit,
@@ -95,6 +96,7 @@ internal fun Modifier.edgeArcHandleSemantics(
     val actionCapture = stringResource(R.string.chat_handle_action_capture)
     val actionViewGoal = stringResource(R.string.goal_edge_arc_view_goal)
     val actionScheduledTasks = stringResource(R.string.session_tasks_edge_arc_action)
+    val actionViewDocs = stringResource(R.string.docs_edge_arc_action)
     val actionHub = stringResource(R.string.chat_handle_action_hub)
     val actionSwitchSide = stringResource(R.string.chat_handle_action_switch_side)
     val actionMoveUp = stringResource(R.string.chat_handle_action_move_up)
@@ -111,6 +113,9 @@ internal fun Modifier.edgeArcHandleSemantics(
             }
             if (scheduledTaskSummary.hasAny && onOpenScheduledTasks != null) {
                 add(CustomAccessibilityAction(actionScheduledTasks) { onOpenScheduledTasks.invoke(); true })
+            }
+            if (onOpenDocs != null) {
+                add(CustomAccessibilityAction(actionViewDocs) { onOpenDocs.invoke(); true })
             }
             add(CustomAccessibilityAction(actionHub) { onOpenHub(); true })
             add(CustomAccessibilityAction(actionSwitchSide) {
@@ -262,10 +267,12 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
     onOpenHub: () -> Unit,
     onOpenGoalInspector: (() -> Unit)?,
     onOpenScheduledTasks: (() -> Unit)? = null,
+    onOpenDocs: (() -> Unit)? = null,
     onOverlayChange: (EdgeArcOverlayState) -> Unit,
     nextTransitionSeq: () -> Long,
 ) {
     val scheduledAvailable = dualEntries && scheduledTaskSummary.hasAny && onOpenScheduledTasks != null
+    val docsAvailable = dualEntries && onOpenDocs != null
     val overlayScheduledSummary = if (scheduledAvailable) scheduledTaskSummary else ScheduleCountSummary.EMPTY
     var pullState = initialPullState
     var selectedDualTarget = initialSelectedDualTarget
@@ -284,6 +291,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                 dualEntriesAvailable = dualEntries,
                 goalModeActive = activeGoalMode,
                 scheduledTaskSummary = overlayScheduledSummary,
+                docsAvailable = docsAvailable,
                 selectedDualTarget = selectedDualTarget,
             )
         )
@@ -304,12 +312,14 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                             dualEntriesAvailable = dualEntries,
                             goalModeActive = activeGoalMode,
                             scheduledTaskSummary = overlayScheduledSummary,
+                            docsAvailable = docsAvailable,
                             selectedDualTarget = selectedDualTarget,
                         )
                     )
                     when {
                         dualEntries && selectedDualTarget == EdgeArcDualTarget.VIEW_GOAL -> onOpenGoalInspector?.invoke()
                         scheduledAvailable && selectedDualTarget == EdgeArcDualTarget.VIEW_SCHEDULED_TASKS -> onOpenScheduledTasks.invoke()
+                        docsAvailable && selectedDualTarget == EdgeArcDualTarget.VIEW_DOCS -> onOpenDocs.invoke()
                         else -> onOpenHub()
                     }
                 } else {
@@ -320,13 +330,14 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                             dualEntriesAvailable = dualEntries,
                             goalModeActive = activeGoalMode,
                             scheduledTaskSummary = overlayScheduledSummary,
+                            docsAvailable = docsAvailable,
                         )
                     )
                 }
                 break
             }
 
-            // Strictly single-axis locked to the Pull-to-Hub / Goal-Tasks-Hub loop until release
+            // Strictly single-axis locked to the Pull-to-Hub / Goal-Tasks-Docs-Hub loop until release
             val inwardDxDp = (if (startPos.left) delta.x else -delta.x) / safeDensity
             val dyDp = delta.y / safeDensity
             val nextPull = resolveEdgeHoldPullToHubState(
@@ -343,6 +354,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                 previouslySelected = selectedDualTarget,
                 dualEntriesAvailable = dualEntries,
                 scheduledTasksAvailable = scheduledAvailable,
+                docsAvailable = docsAvailable,
             )
             if ((!pullState.armed && nextPull.armed) ||
                 (dualEntries && nextTarget != selectedDualTarget && nextTarget != EdgeArcDualTarget.NONE)
@@ -367,6 +379,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                         dualEntriesAvailable = dualEntries,
                         goalModeActive = activeGoalMode,
                         scheduledTaskSummary = overlayScheduledSummary,
+                        docsAvailable = docsAvailable,
                         selectedDualTarget = selectedDualTarget,
                     )
                 )

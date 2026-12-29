@@ -208,6 +208,53 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
     armed: Boolean,
 ): EdgeArcGoalPillVisualSpec {
     val visual = resolveScheduledTasksVisualSpec(paper = paper, night = night)
+    return resolveEdgeArcTintedPillVisualSpec(
+        paper = paper,
+        night = night,
+        palette = palette,
+        armed = armed,
+        paperAccent = visual.accent,
+        glassAccent = visual.accent,
+        paperUnarmedBorder = visual.badgeBorder,
+        glassArmedInk = if (night) Color(0xFF041C1A) else Color.White,
+    )
+}
+
+/**
+ * Pure dual-skin visual token resolver for the "Docs" (`看文档`) edge-arc peer pill:
+ * calm slate-indigo editorial ink distinct from Goal (warm amber/vermilion), Scheduled Tasks
+ * (cool teal), and Hub (primary accent), with strictly 0 GlassProbe hits in Paper Journal mode.
+ */
+internal fun resolveEdgeArcDocsPillVisualSpec(
+    paper: Boolean,
+    night: Boolean,
+    palette: String,
+    armed: Boolean,
+): EdgeArcGoalPillVisualSpec {
+    val paperAccent = if (night) Color(0xFF93B7E8) else Color(0xFF3A5A8C)
+    val glassAccent = if (night) Color(0xFF8AB4FF) else Color(0xFF3B66B8)
+    return resolveEdgeArcTintedPillVisualSpec(
+        paper = paper,
+        night = night,
+        palette = palette,
+        armed = armed,
+        paperAccent = paperAccent,
+        glassAccent = glassAccent,
+        paperUnarmedBorder = paperAccent.copy(alpha = if (night) 0.56f else 0.44f),
+        glassArmedInk = if (night) Color(0xFF07162E) else Color.White,
+    )
+}
+
+private fun resolveEdgeArcTintedPillVisualSpec(
+    paper: Boolean,
+    night: Boolean,
+    palette: String,
+    armed: Boolean,
+    paperAccent: Color,
+    glassAccent: Color,
+    paperUnarmedBorder: Color,
+    glassArmedInk: Color,
+): EdgeArcGoalPillVisualSpec {
     if (paper) {
         val stock = PaperMaterialSource.resolve(night)
         val ink = stock.ink
@@ -219,8 +266,8 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
                 goalModeActive = true,
                 armed = true,
                 useActiveGoalAccent = true,
-                surfaceFill = visual.accent,
-                borderColor = lerp(visual.accent, onSeal, 0.32f).copy(alpha = 0.86f),
+                surfaceFill = paperAccent,
+                borderColor = lerp(paperAccent, onSeal, 0.32f).copy(alpha = 0.86f),
                 borderWidthDp = 1.1f,
                 iconColor = onSeal,
                 labelColor = onSeal,
@@ -234,9 +281,9 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
                 armed = false,
                 useActiveGoalAccent = true,
                 surfaceFill = noteBg,
-                borderColor = visual.badgeBorder,
+                borderColor = paperUnarmedBorder,
                 borderWidthDp = 1.0f,
-                iconColor = visual.accent,
+                iconColor = paperAccent,
                 labelColor = ink,
                 haloPrimaryColor = Color.Transparent,
                 haloSecondaryColor = Color.Transparent,
@@ -245,20 +292,19 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
     }
     val spec = resolveEdgeArcGlassSpec(night = night, palette = palette)
     val inkMain = resolveGlassUiSkinTokens(night = night, palette = palette).colors.inkPrimary
-    val armedInk = if (night) Color(0xFF041C1A) else Color.White
     return if (armed) {
         EdgeArcGoalPillVisualSpec(
             paper = false,
             goalModeActive = true,
             armed = true,
             useActiveGoalAccent = true,
-            surfaceFill = visual.accent.copy(alpha = if (night) 0.90f else 0.92f),
+            surfaceFill = glassAccent.copy(alpha = if (night) 0.90f else 0.92f),
             borderColor = spec.activeBorderColor,
             borderWidthDp = spec.activeBorderWidthDp,
-            iconColor = armedInk,
-            labelColor = armedInk,
-            haloPrimaryColor = visual.accent,
-            haloSecondaryColor = visual.accent.copy(alpha = 0.65f),
+            iconColor = glassArmedInk,
+            labelColor = glassArmedInk,
+            haloPrimaryColor = glassAccent,
+            haloSecondaryColor = glassAccent.copy(alpha = 0.65f),
         )
     } else {
         EdgeArcGoalPillVisualSpec(
@@ -267,9 +313,9 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
             armed = false,
             useActiveGoalAccent = true,
             surfaceFill = spec.surfaceCore,
-            borderColor = visual.accent.copy(alpha = if (night) 0.46f else 0.38f),
+            borderColor = glassAccent.copy(alpha = if (night) 0.46f else 0.38f),
             borderWidthDp = 0.9f,
-            iconColor = visual.accent,
+            iconColor = glassAccent,
             labelColor = inkMain.copy(alpha = 0.94f),
             haloPrimaryColor = Color.Transparent,
             haloSecondaryColor = Color.Transparent,

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
@@ -26,6 +27,7 @@ internal fun EdgeHubPillContent(
     armed: Boolean,
     goalVariant: Boolean = false,
     scheduledVariant: Boolean = false,
+    docsVariant: Boolean = false,
     label: String? = null,
 ) {
     Row(
@@ -35,6 +37,7 @@ internal fun EdgeHubPillContent(
     ) {
         when {
             scheduledVariant -> ScheduledClockIcon(tint = iconColor, sizeDp = 14.5.dp, strokeWidthDp = 1.4.dp)
+            docsVariant -> EdgeDocsPageIcon(tint = iconColor)
             goalVariant -> EdgeGoalTargetIcon(tint = iconColor)
             else -> EdgeHubGridIcon(tint = iconColor)
         }
@@ -46,6 +49,36 @@ internal fun EdgeHubPillContent(
             fontWeight = if (armed) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+internal fun EdgeDocsPageIcon(
+    tint: Color,
+    sizeDp: Dp = 15.dp,
+) {
+    Canvas(Modifier.size(sizeDp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = 1.45.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val insetX = w * 0.16f
+        val insetY = h * 0.10f
+        val pageW = w - insetX * 2f
+        val pageH = h - insetY * 2f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(insetX, insetY),
+            size = Size(pageW, pageH),
+            cornerRadius = CornerRadius(2.2.dp.toPx()),
+            style = stroke,
+        )
+        val lineLeft = insetX + pageW * 0.22f
+        val lineRight = insetX + pageW * 0.78f
+        val shortRight = insetX + pageW * 0.58f
+        val lineStroke = 1.3.dp.toPx()
+        drawLine(tint, Offset(lineLeft, insetY + pageH * 0.34f), Offset(lineRight, insetY + pageH * 0.34f), lineStroke, StrokeCap.Round)
+        drawLine(tint, Offset(lineLeft, insetY + pageH * 0.54f), Offset(lineRight, insetY + pageH * 0.54f), lineStroke, StrokeCap.Round)
+        drawLine(tint, Offset(lineLeft, insetY + pageH * 0.74f), Offset(shortRight, insetY + pageH * 0.74f), lineStroke, StrokeCap.Round)
     }
 }
 

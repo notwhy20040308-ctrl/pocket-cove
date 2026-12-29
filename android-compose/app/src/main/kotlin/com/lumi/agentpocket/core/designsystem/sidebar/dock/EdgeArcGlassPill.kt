@@ -27,12 +27,19 @@ internal fun LiquidGlassEdgeArcPill(
     goalVariant: Boolean = false,
     goalActive: Boolean = false,
     scheduledVariant: Boolean = false,
+    docsVariant: Boolean = false,
     label: String? = null,
 ) {
     val spec = remember(night, palette) { resolveEdgeArcGlassSpec(night = night, palette = palette) }
-    val goalSpec = remember(night, palette, goalVariant, goalActive, scheduledVariant, armed, neonSpec) {
+    val goalSpec = remember(night, palette, goalVariant, goalActive, scheduledVariant, docsVariant, armed, neonSpec) {
         when {
             scheduledVariant -> resolveEdgeArcScheduledPillVisualSpec(
+                paper = false,
+                night = night,
+                palette = palette,
+                armed = armed,
+            )
+            docsVariant -> resolveEdgeArcDocsPillVisualSpec(
                 paper = false,
                 night = night,
                 palette = palette,
@@ -141,6 +148,7 @@ internal fun LiquidGlassEdgeArcPill(
             armed = armed,
             goalVariant = goalVariant,
             scheduledVariant = scheduledVariant,
+            docsVariant = docsVariant,
             label = label,
         )
     }

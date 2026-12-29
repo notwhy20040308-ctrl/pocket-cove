@@ -356,6 +356,7 @@ internal fun BoxScope.UnifiedChatTopBar(
                     onSessionMenu = onSessionMenu,
                     onOpenAppUpdate = onOpenAppUpdate,
                     onOpenSearch = onOpenSearch,
+                    onOpenDocs = { continuity.showSessionDocsSheet.value = true },
                     onFetchOutline = onFetchOutline,
                     onShowOutlineSheet = { showOutlineSheet = true },
                     onOpenRemoteModelControls = onOpenRemoteModelControls,

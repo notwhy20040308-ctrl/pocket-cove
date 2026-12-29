@@ -1376,6 +1376,13 @@
     <string name="chat_bookmarks_session_empty">No documents mentioned in this chat yet</string>
     <string name="chat_bookmarks_executor_banner">Viewing as Executor · Planner: %1$s</string>
     <string name="hub_page_docs">Docs</string>
+    <string name="docs_edge_arc_view_docs">Docs</string>
+    <string name="docs_edge_arc_action">View session &amp; starred documents</string>
+    <string name="chat_menu_session_docs">Session &amp; Starred Docs</string>
+    <string name="chat_session_docs_sheet_title">Documents</string>
+    <string name="chat_session_docs_sheet_subtitle">This chat mentions &amp; starred bookmarks</string>
+    <string name="chat_session_docs_search_placeholder">Filter documents…</string>
+    <string name="chat_session_docs_search_clear">Clear filter</string>
     <string name="chat_topbar_density_menu_label">Top bar style</string>
     <string name="chat_topbar_density_l1">Minimal</string>
     <string name="chat_topbar_density_l2">Compact</string>

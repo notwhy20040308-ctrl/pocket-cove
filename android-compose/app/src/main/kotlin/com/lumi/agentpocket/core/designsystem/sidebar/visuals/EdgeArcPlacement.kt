@@ -144,6 +144,87 @@ internal fun resolveEdgeTriplePillLayouts(
 }
 
 /**
+ * Pure deterministic layout for `1..N` ordered vertical edge-arc peer pills:
+ * - Preserves exact single/dual/triple layout contracts for counts `1..3`.
+ * - For `4+` slots, stacks symmetrically around [anchorY] with `>= 10dp` inter-pill gap whenever
+ *   safe viewport height permits, compressing step smoothly only inside very short viewports so
+ *   all pills stay strictly clamped within `[safeTop, safeBottom]`.
+ */
+internal fun resolveEdgeOrderedPillLayouts(
+    count: Int,
+    leftSide: Boolean,
+    anchorY: Float,
+    pullProgress: Float,
+    viewportWidth: Float,
+    safeTop: Float,
+    safeBottom: Float,
+    density: Float,
+): List<EdgeHubPullPillLayout> {
+    if (count <= 0) return emptyList()
+    if (count == 1) {
+        return listOf(
+            resolveEdgeHubPullPillLayout(
+                leftSide = leftSide,
+                anchorY = anchorY,
+                pullProgress = pullProgress,
+                viewportWidth = viewportWidth,
+                safeTop = safeTop,
+                safeBottom = safeBottom,
+                density = density,
+            ),
+        )
+    }
+    if (count == 2) {
+        val (upper, lower) = resolveEdgeDualPillLayouts(
+            leftSide = leftSide,
+            anchorY = anchorY,
+            pullProgress = pullProgress,
+            viewportWidth = viewportWidth,
+            safeTop = safeTop,
+            safeBottom = safeBottom,
+            density = density,
+        )
+        return listOf(upper, lower)
+    }
+    if (count == 3) {
+        val (upper, middle, lower) = resolveEdgeTriplePillLayouts(
+            leftSide = leftSide,
+            anchorY = anchorY,
+            pullProgress = pullProgress,
+            viewportWidth = viewportWidth,
+            safeTop = safeTop,
+            safeBottom = safeBottom,
+            density = density,
+        )
+        return listOf(upper, middle, lower)
+    }
+    val safeDensity = density.coerceAtLeast(0.5f)
+    val base = resolveEdgeHubPullPillLayout(
+        leftSide = leftSide,
+        anchorY = anchorY,
+        pullProgress = pullProgress,
+        viewportWidth = viewportWidth,
+        safeTop = safeTop,
+        safeBottom = safeBottom,
+        density = safeDensity,
+    )
+    val margin = EDGE_ARC_SAFE_MARGIN_DP * safeDensity
+    val minCenterY = safeTop + margin + base.height / 2f
+    val maxCenterY = (safeBottom - margin - base.height / 2f).coerceAtLeast(minCenterY)
+    val availableSpan = (maxCenterY - minCenterY).coerceAtLeast(0f)
+    val desiredStepPx = maxOf(EDGE_QUAD_PILL_VERTICAL_STEP_DP * safeDensity, base.height + 10f * safeDensity)
+    val stepPx = minOf(desiredStepPx, availableSpan / (count - 1).toFloat())
+    val halfSpan = stepPx * (count - 1).toFloat() / 2f
+    val minMidY = (minCenterY + halfSpan).coerceAtMost(maxCenterY)
+    val maxMidY = (maxCenterY - halfSpan).coerceAtLeast(minMidY)
+    val midY = anchorY.coerceIn(minMidY, maxMidY)
+    return List(count) { idx ->
+        val centerY = (midY + (idx - (count - 1) / 2f) * stepPx).coerceIn(minCenterY, maxCenterY)
+        base.copy(centerY = centerY)
+    }
+}
+
+/**
  * Pure same-side vertical height resolver for P14 vertical handle sliding (P-1JF).
  * Structurally locks `left = startLeft` so vertical/edge sliding can NEVER flip the handle
  * to the opposite edge regardless of horizontal drift.

@@ -104,6 +104,7 @@ internal fun ChatOverflowMenu(
     onSessionMenu: (Boolean) -> Unit,
     onOpenAppUpdate: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    onOpenDocs: (() -> Unit)? = null,
     onOpenOutline: () -> Unit,
     onOpenRemoteModelControls: () -> Unit,
     onOpenCodexPermissions: (() -> Unit)? = null,
@@ -443,6 +444,20 @@ internal fun ChatOverflowMenu(
                         action = ChatTopBarMenuAction.SEARCH_CHAT,
                         onSessionMenu = onSessionMenu,
                         perform = onOpenSearch
+                    )
+                }
+            )
+        }
+
+        if (onOpenDocs != null) {
+            AdaptiveDropdownMenuItem(
+                label = stringResource(R.string.chat_menu_session_docs),
+                leadingIcon = { EdgeDocsPageIcon(tint = it, sizeDp = 16.dp) },
+                onClick = {
+                    ChatTopBarMenuPolicy.dispatchMenuAction(
+                        action = ChatTopBarMenuAction.OPEN_SESSION_DOCS,
+                        onSessionMenu = onSessionMenu,
+                        perform = onOpenDocs
                     )
                 }
             )

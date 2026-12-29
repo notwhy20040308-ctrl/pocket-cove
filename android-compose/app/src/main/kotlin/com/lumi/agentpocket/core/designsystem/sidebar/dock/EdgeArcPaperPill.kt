@@ -28,11 +28,18 @@ internal fun PaperEdgeArcPill(
     goalVariant: Boolean = false,
     goalActive: Boolean = false,
     scheduledVariant: Boolean = false,
+    docsVariant: Boolean = false,
     label: String? = null,
 ) {
-    val goalSpec = remember(night, palette, goalVariant, goalActive, scheduledVariant, armed) {
+    val goalSpec = remember(night, palette, goalVariant, goalActive, scheduledVariant, docsVariant, armed) {
         when {
             scheduledVariant -> resolveEdgeArcScheduledPillVisualSpec(
+                paper = true,
+                night = night,
+                palette = palette,
+                armed = armed,
+            )
+            docsVariant -> resolveEdgeArcDocsPillVisualSpec(
                 paper = true,
                 night = night,
                 palette = palette,
@@ -115,6 +122,7 @@ internal fun PaperEdgeArcPill(
             armed = armed,
             goalVariant = goalVariant,
             scheduledVariant = scheduledVariant,
+            docsVariant = docsVariant,
             label = label,
         )
     }

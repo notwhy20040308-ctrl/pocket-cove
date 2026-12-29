@@ -281,4 +281,215 @@ class EdgeArcDockTest {
         assertTrue(imeLift.topPx + cardH <= viewportH - 300f * density - 10f * density + 0.5f)
         assertTrue(imeLift.topPx >= safeTop + 10f * density - 0.5f)
     }
+
+    @Test
+    fun edgeArcSlotsClassifyThreeSlotGoalDocsHubAndFourSlotWithScheduledTasks() {
+        // 1. Ordered slot composition and vertical cancel budgets
+        assertEquals(listOf(EdgeArcDualTarget.OPEN_HUB), resolveEdgeArcSlots(dualEntriesAvailable = false, docsAvailable = true))
+        assertEquals(
+            listOf(EdgeArcDualTarget.VIEW_GOAL, EdgeArcDualTarget.OPEN_HUB),
+            resolveEdgeArcSlots(dualEntriesAvailable = true, scheduledTasksAvailable = false, docsAvailable = false),
+        )
+        assertEquals(
+            listOf(EdgeArcDualTarget.VIEW_GOAL, EdgeArcDualTarget.VIEW_DOCS, EdgeArcDualTarget.OPEN_HUB),
+            resolveEdgeArcSlots(dualEntriesAvailable = true, scheduledTasksAvailable = false, docsAvailable = true),
+        )
+        assertEquals(
+            listOf(
+                EdgeArcDualTarget.VIEW_GOAL,
+                EdgeArcDualTarget.VIEW_SCHEDULED_TASKS,
+                EdgeArcDualTarget.VIEW_DOCS,
+                EdgeArcDualTarget.OPEN_HUB,
+            ),
+            resolveEdgeArcSlots(dualEntriesAvailable = true, scheduledTasksAvailable = true, docsAvailable = true),
+        )
+        assertEquals(EDGE_HOLD_VERTICAL_CANCEL_DP, resolveEdgeHoldVerticalCancelDp(1), 0.001f)
+        assertEquals(EDGE_HOLD_DUAL_VERTICAL_CANCEL_DP, resolveEdgeHoldVerticalCancelDp(2), 0.001f)
+        assertEquals(EDGE_HOLD_TRIPLE_VERTICAL_CANCEL_DP, resolveEdgeHoldVerticalCancelDp(3), 0.001f)
+        assertEquals(EDGE_HOLD_QUAD_VERTICAL_CANCEL_DP, resolveEdgeHoldVerticalCancelDp(4), 0.001f)
+
+        // 2. 3-slot standard chat [VIEW_GOAL, VIEW_DOCS, OPEN_HUB]
+        assertEquals(
+            EdgeArcDualTarget.NONE,
+            classifyEdgeArcDualTarget(goalModeActive = false, armed = false, dyDp = 0f, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_DOCS,
+            classifyEdgeArcDualTarget(goalModeActive = false, armed = true, dyDp = 0f, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_GOAL,
+            classifyEdgeArcDualTarget(goalModeActive = false, armed = true, dyDp = -30f, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.OPEN_HUB,
+            classifyEdgeArcDualTarget(goalModeActive = true, armed = true, dyDp = 30f, docsAvailable = true),
+        )
+        // Hysteresis bands preserve outer selection in 3-slot mode
+        assertEquals(
+            EdgeArcDualTarget.VIEW_GOAL,
+            classifyEdgeArcDualTarget(
+                goalModeActive = false,
+                armed = true,
+                dyDp = -20f,
+                previouslySelected = EdgeArcDualTarget.VIEW_GOAL,
+                docsAvailable = true,
+            ),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_DOCS,
+            classifyEdgeArcDualTarget(
+                goalModeActive = false,
+                armed = true,
+                dyDp = -20f,
+                previouslySelected = EdgeArcDualTarget.VIEW_DOCS,
+                docsAvailable = true,
+            ),
+        )
+        assertEquals(
+            EdgeArcDualTarget.OPEN_HUB,
+            classifyEdgeArcDualTarget(
+                goalModeActive = false,
+                armed = true,
+                dyDp = 20f,
+                previouslySelected = EdgeArcDualTarget.OPEN_HUB,
+                docsAvailable = true,
+            ),
+        )
+
+        // 3. 4-slot chat with scheduled tasks [VIEW_GOAL, VIEW_SCHEDULED_TASKS, VIEW_DOCS, OPEN_HUB]
+        assertEquals(
+            EdgeArcDualTarget.VIEW_GOAL,
+            classifyEdgeArcDualTarget(goalModeActive = false, armed = true, dyDp = -55f, scheduledTasksAvailable = true, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_SCHEDULED_TASKS,
+            classifyEdgeArcDualTarget(goalModeActive = false, armed = true, dyDp = -20f, scheduledTasksAvailable = true, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_DOCS,
+            classifyEdgeArcDualTarget(goalModeActive = false, armed = true, dyDp = 0f, scheduledTasksAvailable = true, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_SCHEDULED_TASKS,
+            classifyEdgeArcDualTarget(goalModeActive = true, armed = true, dyDp = 0f, scheduledTasksAvailable = true, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_DOCS,
+            classifyEdgeArcDualTarget(goalModeActive = true, armed = true, dyDp = 20f, scheduledTasksAvailable = true, docsAvailable = true),
+        )
+        assertEquals(
+            EdgeArcDualTarget.OPEN_HUB,
+            classifyEdgeArcDualTarget(goalModeActive = true, armed = true, dyDp = 55f, scheduledTasksAvailable = true, docsAvailable = true),
+        )
+        // 4-slot outer and center hysteresis bands
+        assertEquals(
+            EdgeArcDualTarget.VIEW_GOAL,
+            classifyEdgeArcDualTarget(
+                goalModeActive = false,
+                armed = true,
+                dyDp = -44f,
+                previouslySelected = EdgeArcDualTarget.VIEW_GOAL,
+                scheduledTasksAvailable = true,
+                docsAvailable = true,
+            ),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_SCHEDULED_TASKS,
+            classifyEdgeArcDualTarget(
+                goalModeActive = false,
+                armed = true,
+                dyDp = -44f,
+                previouslySelected = EdgeArcDualTarget.VIEW_SCHEDULED_TASKS,
+                scheduledTasksAvailable = true,
+                docsAvailable = true,
+            ),
+        )
+        assertEquals(
+            EdgeArcDualTarget.OPEN_HUB,
+            classifyEdgeArcDualTarget(
+                goalModeActive = false,
+                armed = true,
+                dyDp = 44f,
+                previouslySelected = EdgeArcDualTarget.OPEN_HUB,
+                scheduledTasksAvailable = true,
+                docsAvailable = true,
+            ),
+        )
+        assertEquals(
+            EdgeArcDualTarget.VIEW_DOCS,
+            classifyEdgeArcDualTarget(
+                goalModeActive = true,
+                armed = true,
+                dyDp = -2f,
+                previouslySelected = EdgeArcDualTarget.VIEW_DOCS,
+                scheduledTasksAvailable = true,
+                docsAvailable = true,
+            ),
+        )
+        // Jumping straight from outer slot to center does not stick to outer slot
+        assertEquals(
+            EdgeArcDualTarget.VIEW_DOCS,
+            classifyEdgeArcDualTarget(
+                goalModeActive = false,
+                armed = true,
+                dyDp = 0f,
+                previouslySelected = EdgeArcDualTarget.VIEW_GOAL,
+                scheduledTasksAvailable = true,
+                docsAvailable = true,
+            ),
+        )
+    }
+
+    @Test
+    fun orderedPillLayoutsClampNonOverlappingAcrossThreeAndFourSlotsAndDocsVisualSpecIsClean() {
+        for (count in listOf(1, 2, 3, 4)) {
+            for (leftSide in listOf(true, false)) {
+                for (anchorY in listOf(safeTop, (safeTop + safeBottom) / 2f, safeBottom)) {
+                    val layouts = resolveEdgeOrderedPillLayouts(
+                        count = count,
+                        leftSide = leftSide,
+                        anchorY = anchorY,
+                        pullProgress = 1f,
+                        viewportWidth = viewportW,
+                        safeTop = safeTop,
+                        safeBottom = safeBottom,
+                        density = density,
+                    )
+                    assertEquals(count, layouts.size)
+                    for (pill in layouts) {
+                        assertTrue("pill left=${pill.left} must stay >= 0", pill.left >= 0f)
+                        assertTrue("pill right=${pill.right} must stay <= viewportW", pill.right <= viewportW)
+                        assertTrue("pill top=${pill.top} must stay >= safeTop", pill.top >= safeTop - 0.5f)
+                        assertTrue("pill bottom=${pill.bottom} must stay <= safeBottom", pill.bottom <= safeBottom + 0.5f)
+                    }
+                    for (i in 0 until layouts.lastIndex) {
+                        assertTrue(
+                            "count=$count slot $i bottom=${layouts[i].bottom} must sit strictly above slot ${i + 1} top=${layouts[i + 1].top}",
+                            layouts[i].bottom < layouts[i + 1].top,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Paper docs visual spec must stay strictly zero-halo; Glass docs spec must have distinct armed halo
+        for (night in listOf(false, true)) {
+            val paperArmed = resolveEdgeArcDocsPillVisualSpec(paper = true, night = night, palette = "mint", armed = true)
+            assertTrue(paperArmed.paper)
+            assertEquals(0f, paperArmed.haloPrimaryColor.alpha, 0.0001f)
+            assertEquals(0f, paperArmed.haloSecondaryColor.alpha, 0.0001f)
+
+            val glassArmed = resolveEdgeArcDocsPillVisualSpec(paper = false, night = night, palette = "mint", armed = true)
+            assertFalse(glassArmed.paper)
+            assertTrue(glassArmed.haloPrimaryColor.alpha > 0f)
+            assertNotEquals(
+                resolveEdgeArcGoalPillVisualSpec(paper = false, night = night, palette = "mint", goalModeActive = true, armed = true).surfaceFill,
+                glassArmed.surfaceFill,
+            )
+        }
+
+        // Overflow menu fallback action dismisses the popup menu immediately
+        assertTrue(ChatTopBarMenuPolicy.shouldDismissOnSelect(ChatTopBarMenuAction.OPEN_SESSION_DOCS))
+    }
 }

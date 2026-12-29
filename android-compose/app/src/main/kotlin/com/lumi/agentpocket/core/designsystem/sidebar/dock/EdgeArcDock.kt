@@ -225,35 +225,24 @@ internal fun EdgeArcDockOverlay(
     }
 
     val showHubPill = (renderState.active || exiting) && effectivePillAlpha > 0.01f
-    val showDualPeerPills = renderState.dualEntriesAvailable || renderState.goalModeActive
-    val showTriplePeerPills = showDualPeerPills && renderState.scheduledTaskSummary.hasAny
-    val triplePillLayouts = remember(
-        showTriplePeerPills,
-        renderState.leftSide,
-        renderState.anchorY,
-        animatedPullProgress,
-        viewportWidthPx,
-        safeTopPx,
-        safeBottomPx,
-        density.density,
+    val showPeerPills = renderState.dualEntriesAvailable || renderState.goalModeActive
+    val peerSlots = remember(
+        showPeerPills,
+        renderState.scheduledTaskSummary.hasAny,
+        renderState.docsAvailable,
     ) {
-        if (showTriplePeerPills) {
-            resolveEdgeTriplePillLayouts(
-                leftSide = renderState.leftSide,
-                anchorY = renderState.anchorY,
-                pullProgress = animatedPullProgress,
-                viewportWidth = viewportWidthPx,
-                safeTop = safeTopPx,
-                safeBottom = safeBottomPx,
-                density = density.density,
+        if (showPeerPills) {
+            resolveEdgeArcSlots(
+                dualEntriesAvailable = true,
+                scheduledTasksAvailable = renderState.scheduledTaskSummary.hasAny,
+                docsAvailable = renderState.docsAvailable,
             )
         } else {
-            null
+            emptyList()
         }
     }
-    val dualPillLayouts = remember(
-        showDualPeerPills,
-        showTriplePeerPills,
+    val peerPillLayouts = remember(
+        peerSlots.size,
         renderState.leftSide,
         renderState.anchorY,
         animatedPullProgress,
@@ -262,8 +251,9 @@ internal fun EdgeArcDockOverlay(
         safeBottomPx,
         density.density,
     ) {
-        if (showDualPeerPills && !showTriplePeerPills) {
-            resolveEdgeDualPillLayouts(
+        if (peerSlots.size >= 2) {
+            resolveEdgeOrderedPillLayouts(
+                count = peerSlots.size,
                 leftSide = renderState.leftSide,
                 anchorY = renderState.anchorY,
                 pullProgress = animatedPullProgress,
@@ -273,7 +263,7 @@ internal fun EdgeArcDockOverlay(
                 density = density.density,
             )
         } else {
-            null
+            emptyList()
         }
     }
     val showVerticalTrack = renderState.verticalSliding
@@ -309,21 +299,16 @@ internal fun EdgeArcDockOverlay(
 
             // 3. Soft Directional Neon Aura + Ambient Bounce Glow when Pull-to-Hub is armed
             if (showHubPill && pillArmedVisual) {
-                val activeDualLayout = when {
-                    showTriplePeerPills && triplePillLayouts != null -> when (renderState.selectedDualTarget) {
-                        EdgeArcDualTarget.VIEW_GOAL -> triplePillLayouts.first
-                        EdgeArcDualTarget.VIEW_SCHEDULED_TASKS -> triplePillLayouts.second
-                        else -> triplePillLayouts.third
-                    }
-                    showDualPeerPills && dualPillLayouts != null -> {
-                        if (renderState.selectedDualTarget == EdgeArcDualTarget.VIEW_GOAL) dualPillLayouts.first else dualPillLayouts.second
-                    }
-                    else -> null
+                val activePeerLayout = if (peerPillLayouts.size == peerSlots.size && peerPillLayouts.isNotEmpty()) {
+                    val idx = peerSlots.indexOf(renderState.selectedDualTarget)
+                    peerPillLayouts.getOrNull(if (idx >= 0) idx else peerPillLayouts.lastIndex)
+                } else {
+                    null
                 }
-                val target = if (activeDualLayout != null) {
+                val target = if (activePeerLayout != null) {
                     Offset(
-                        edgeOriginX + (activeDualLayout.centerX - edgeOriginX) * glideFactor,
-                        activeDualLayout.centerY,
+                        edgeOriginX + (activePeerLayout.centerX - edgeOriginX) * glideFactor,
+                        activePeerLayout.centerY,
                     )
                 } else {
                     Offset(currentPillCenterX, currentPillCenterY)
@@ -356,240 +341,81 @@ internal fun EdgeArcDockOverlay(
             }
         }
 
-        // 5. Focused Pull-to-Hub Capsule Pills (2-slot Goal/Hub or 3-slot Goal/ScheduledTasks/Hub)
+        // 5. Focused Pull-to-Hub Capsule Pills (1/2/3/4 ordered peer slots: Goal / Tasks / Docs / Hub)
         if (showHubPill) {
-            if (showTriplePeerPills && triplePillLayouts != null) {
-                val (upperGoalLayout, middleScheduledLayout, lowerHubLayout) = triplePillLayouts
-                val goalArmed = pillArmedVisual && renderState.selectedDualTarget == EdgeArcDualTarget.VIEW_GOAL
-                val scheduledArmed = pillArmedVisual && renderState.selectedDualTarget == EdgeArcDualTarget.VIEW_SCHEDULED_TASKS
-                val hubArmed = pillArmedVisual && renderState.selectedDualTarget == EdgeArcDualTarget.OPEN_HUB
-                val goalScale by animateFloatAsState(
-                    targetValue = if (!reduceMotion && goalArmed) EDGE_INWARD_HUB_ARMED_SCALE else 1f,
-                    animationSpec = if (reduceMotion) tween(60, easing = FastOutSlowInEasing) else spring(0.64f, 520f),
-                    label = "edgeTripleGoalPillScale",
-                )
-                val scheduledScale by animateFloatAsState(
-                    targetValue = if (!reduceMotion && scheduledArmed) EDGE_INWARD_HUB_ARMED_SCALE else 1f,
-                    animationSpec = if (reduceMotion) tween(60, easing = FastOutSlowInEasing) else spring(0.64f, 520f),
-                    label = "edgeTripleScheduledPillScale",
-                )
-                val hubScale by animateFloatAsState(
-                    targetValue = if (!reduceMotion && hubArmed) EDGE_INWARD_HUB_ARMED_SCALE else 1f,
-                    animationSpec = if (reduceMotion) tween(60, easing = FastOutSlowInEasing) else spring(0.64f, 520f),
-                    label = "edgeTripleHubPillScale",
-                )
+            if (peerPillLayouts.size == peerSlots.size && peerSlots.size >= 2) {
                 val goalLabel = stringResource(R.string.goal_edge_arc_view_goal)
-                val scheduledLabel = renderState.scheduledTaskSummary.localizedText(
-                    renderState.scheduledTaskSummary.edgeArcPillLabelRes(),
-                )
+                val scheduledLabel = if (renderState.scheduledTaskSummary.hasAny) {
+                    renderState.scheduledTaskSummary.localizedText(
+                        renderState.scheduledTaskSummary.edgeArcPillLabelRes(),
+                    )
+                } else {
+                    ""
+                }
+                val docsLabel = stringResource(R.string.docs_edge_arc_view_docs)
                 val hubLabel = stringResource(R.string.goal_edge_arc_open_hub)
-                val pillWidthDp = with(density) { upperGoalLayout.width.toDp() }
-                val pillHeightDp = with(density) { upperGoalLayout.height.toDp() }
+                val pillWidthDp = with(density) { peerPillLayouts[0].width.toDp() }
+                val pillHeightDp = with(density) { peerPillLayouts[0].height.toDp() }
 
-                // Upper slot: View Goal (warm amber / vermilion)
-                Box(
-                    modifier = Modifier
-                        .absoluteOffset {
-                            IntOffset(
-                                (edgeOriginX + (upperGoalLayout.centerX - edgeOriginX) * glideFactor - upperGoalLayout.width / 2f).roundToInt(),
-                                (upperGoalLayout.centerY - upperGoalLayout.height / 2f).roundToInt(),
-                            )
-                        }
-                        .size(pillWidthDp, pillHeightDp)
-                        .graphicsLayer {
-                            scaleX = liquidScale * goalScale
-                            scaleY = liquidScale * goalScale
-                            alpha = effectivePillAlpha * (if (goalArmed || !pillArmedVisual) 1f else 0.78f)
-                        }
-                        .semantics { contentDescription = goalLabel },
-                ) {
-                    if (paper) {
-                        PaperEdgeArcPill(
-                            armed = goalArmed,
-                            night = night,
-                            palette = palette,
-                            goalVariant = true,
-                            goalActive = renderState.goalModeActive,
-                            label = goalLabel,
-                        )
-                    } else {
-                        LiquidGlassEdgeArcPill(
-                            armed = goalArmed,
-                            night = night,
-                            palette = palette,
-                            neonSpec = neonSpec,
-                            goalVariant = true,
-                            goalActive = renderState.goalModeActive,
-                            label = goalLabel,
-                        )
+                peerSlots.forEachIndexed { idx, slot ->
+                    val slotLayout = peerPillLayouts[idx]
+                    val slotLabel = when (slot) {
+                        EdgeArcDualTarget.VIEW_GOAL -> goalLabel
+                        EdgeArcDualTarget.VIEW_SCHEDULED_TASKS -> scheduledLabel
+                        EdgeArcDualTarget.VIEW_DOCS -> docsLabel
+                        else -> hubLabel
                     }
-                }
-
-                // Middle slot: Scheduled Tasks (cool slate-teal clock)
-                Box(
-                    modifier = Modifier
-                        .absoluteOffset {
-                            IntOffset(
-                                (edgeOriginX + (middleScheduledLayout.centerX - edgeOriginX) * glideFactor - middleScheduledLayout.width / 2f).roundToInt(),
-                                (middleScheduledLayout.centerY - middleScheduledLayout.height / 2f).roundToInt(),
-                            )
-                        }
-                        .size(pillWidthDp, pillHeightDp)
-                        .graphicsLayer {
-                            scaleX = liquidScale * scheduledScale
-                            scaleY = liquidScale * scheduledScale
-                            alpha = effectivePillAlpha * (if (scheduledArmed || !pillArmedVisual) 1f else 0.78f)
-                        }
-                        .semantics { contentDescription = scheduledLabel },
-                ) {
-                    if (paper) {
-                        PaperEdgeArcPill(
-                            armed = scheduledArmed,
-                            night = night,
-                            palette = palette,
-                            scheduledVariant = true,
-                            label = scheduledLabel,
+                    key(slot) {
+                        val slotArmed = pillArmedVisual && renderState.selectedDualTarget == slot
+                        val slotScale by animateFloatAsState(
+                            targetValue = if (!reduceMotion && slotArmed) EDGE_INWARD_HUB_ARMED_SCALE else 1f,
+                            animationSpec = if (reduceMotion) tween(60, easing = FastOutSlowInEasing) else spring(0.64f, 520f),
+                            label = "edgePeerPillScale_${slot.name}",
                         )
-                    } else {
-                        LiquidGlassEdgeArcPill(
-                            armed = scheduledArmed,
-                            night = night,
-                            palette = palette,
-                            neonSpec = neonSpec,
-                            scheduledVariant = true,
-                            label = scheduledLabel,
-                        )
-                    }
-                }
-
-                // Lower slot: Engineering Hub
-                Box(
-                    modifier = Modifier
-                        .absoluteOffset {
-                            IntOffset(
-                                (edgeOriginX + (lowerHubLayout.centerX - edgeOriginX) * glideFactor - lowerHubLayout.width / 2f).roundToInt(),
-                                (lowerHubLayout.centerY - lowerHubLayout.height / 2f).roundToInt(),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .absoluteOffset {
+                                    IntOffset(
+                                        (edgeOriginX + (slotLayout.centerX - edgeOriginX) * glideFactor - slotLayout.width / 2f).roundToInt(),
+                                        (slotLayout.centerY - slotLayout.height / 2f).roundToInt(),
+                                    )
+                                }
+                                .size(pillWidthDp, pillHeightDp)
+                                .graphicsLayer {
+                                    scaleX = liquidScale * slotScale
+                                    scaleY = liquidScale * slotScale
+                                    alpha = effectivePillAlpha * (if (slotArmed || !pillArmedVisual) 1f else 0.78f)
+                                }
+                                .semantics { contentDescription = slotLabel },
+                        ) {
+                            val isGoal = slot == EdgeArcDualTarget.VIEW_GOAL
+                            val isScheduled = slot == EdgeArcDualTarget.VIEW_SCHEDULED_TASKS
+                            val isDocs = slot == EdgeArcDualTarget.VIEW_DOCS
+                            if (paper) {
+                                PaperEdgeArcPill(
+                                    armed = slotArmed,
+                                    night = night,
+                                    palette = palette,
+                                    goalVariant = isGoal,
+                                    goalActive = renderState.goalModeActive,
+                                    scheduledVariant = isScheduled,
+                                    docsVariant = isDocs,
+                                    label = slotLabel,
+                                )
+                            } else {
+                                LiquidGlassEdgeArcPill(
+                                    armed = slotArmed,
+                                    night = night,
+                                    palette = palette,
+                                    neonSpec = neonSpec,
+                                    goalVariant = isGoal,
+                                    goalActive = renderState.goalModeActive,
+                                    scheduledVariant = isScheduled,
+                                    docsVariant = isDocs,
+                                    label = slotLabel,
+                                )
+                            }
                         }
-                        .size(pillWidthDp, pillHeightDp)
-                        .graphicsLayer {
-                            scaleX = liquidScale * hubScale
-                            scaleY = liquidScale * hubScale
-                            alpha = effectivePillAlpha * (if (hubArmed || !pillArmedVisual) 1f else 0.78f)
-                        }
-                        .semantics { contentDescription = hubLabel },
-                ) {
-                    if (paper) {
-                        PaperEdgeArcPill(
-                            armed = hubArmed,
-                            night = night,
-                            palette = palette,
-                            goalVariant = false,
-                            label = hubLabel,
-                        )
-                    } else {
-                        LiquidGlassEdgeArcPill(
-                            armed = hubArmed,
-                            night = night,
-                            palette = palette,
-                            neonSpec = neonSpec,
-                            goalVariant = false,
-                            label = hubLabel,
-                        )
-                    }
-                }
-            } else if (showDualPeerPills && dualPillLayouts != null) {
-                val (upperGoalLayout, lowerHubLayout) = dualPillLayouts
-                val goalArmed = pillArmedVisual && renderState.selectedDualTarget == EdgeArcDualTarget.VIEW_GOAL
-                val hubArmed = pillArmedVisual && renderState.selectedDualTarget == EdgeArcDualTarget.OPEN_HUB
-                val goalScale by animateFloatAsState(
-                    targetValue = if (!reduceMotion && goalArmed) EDGE_INWARD_HUB_ARMED_SCALE else 1f,
-                    animationSpec = if (reduceMotion) tween(60, easing = FastOutSlowInEasing) else spring(0.64f, 520f),
-                    label = "edgeDualGoalPillScale",
-                )
-                val hubScale by animateFloatAsState(
-                    targetValue = if (!reduceMotion && hubArmed) EDGE_INWARD_HUB_ARMED_SCALE else 1f,
-                    animationSpec = if (reduceMotion) tween(60, easing = FastOutSlowInEasing) else spring(0.64f, 520f),
-                    label = "edgeDualHubPillScale",
-                )
-                val goalLabel = stringResource(R.string.goal_edge_arc_view_goal)
-                val hubLabel = stringResource(R.string.goal_edge_arc_open_hub)
-                val pillWidthDp = with(density) { upperGoalLayout.width.toDp() }
-                val pillHeightDp = with(density) { upperGoalLayout.height.toDp() }
-
-                // Upper slot: View Goal (amber/vermilion highlighted when active, restrained neutral when inactive)
-                Box(
-                    modifier = Modifier
-                        .absoluteOffset {
-                            IntOffset(
-                                (edgeOriginX + (upperGoalLayout.centerX - edgeOriginX) * glideFactor - upperGoalLayout.width / 2f).roundToInt(),
-                                (upperGoalLayout.centerY - upperGoalLayout.height / 2f).roundToInt(),
-                            )
-                        }
-                        .size(pillWidthDp, pillHeightDp)
-                        .graphicsLayer {
-                            scaleX = liquidScale * goalScale
-                            scaleY = liquidScale * goalScale
-                            alpha = effectivePillAlpha * (if (goalArmed || !pillArmedVisual) 1f else 0.78f)
-                        }
-                        .semantics { contentDescription = goalLabel },
-                ) {
-                    if (paper) {
-                        PaperEdgeArcPill(
-                            armed = goalArmed,
-                            night = night,
-                            palette = palette,
-                            goalVariant = true,
-                            goalActive = renderState.goalModeActive,
-                            label = goalLabel,
-                        )
-                    } else {
-                        LiquidGlassEdgeArcPill(
-                            armed = goalArmed,
-                            night = night,
-                            palette = palette,
-                            neonSpec = neonSpec,
-                            goalVariant = true,
-                            goalActive = renderState.goalModeActive,
-                            label = goalLabel,
-                        )
-                    }
-                }
-
-                // Lower slot: Engineering Hub
-                Box(
-                    modifier = Modifier
-                        .absoluteOffset {
-                            IntOffset(
-                                (edgeOriginX + (lowerHubLayout.centerX - edgeOriginX) * glideFactor - lowerHubLayout.width / 2f).roundToInt(),
-                                (lowerHubLayout.centerY - lowerHubLayout.height / 2f).roundToInt(),
-                            )
-                        }
-                        .size(pillWidthDp, pillHeightDp)
-                        .graphicsLayer {
-                            scaleX = liquidScale * hubScale
-                            scaleY = liquidScale * hubScale
-                            alpha = effectivePillAlpha * (if (hubArmed || !pillArmedVisual) 1f else 0.78f)
-                        }
-                        .semantics { contentDescription = hubLabel },
-                ) {
-                    if (paper) {
-                        PaperEdgeArcPill(
-                            armed = hubArmed,
-                            night = night,
-                            palette = palette,
-                            goalVariant = false,
-                            label = hubLabel,
-                        )
-                    } else {
-                        LiquidGlassEdgeArcPill(
-                            armed = hubArmed,
-                            night = night,
-                            palette = palette,
-                            neonSpec = neonSpec,
-                            goalVariant = false,
-                            label = hubLabel,
-                        )
                     }
                 }
             } else {

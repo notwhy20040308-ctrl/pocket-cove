@@ -109,6 +109,7 @@ internal fun EdgeArcHandle(
     onOpenHub: () -> Unit,
     onOpenGoalInspector: (() -> Unit)? = null,
     onOpenScheduledTasks: (() -> Unit)? = null,
+    onOpenDocs: (() -> Unit)? = null,
     onOverlayChange: (EdgeArcOverlayState) -> Unit,
     onMove: (Boolean, Float) -> Unit,
     onPersist: (SidebarPosition) -> Unit,
@@ -123,6 +124,7 @@ internal fun EdgeArcHandle(
     val openHubCb by rememberUpdatedState(onOpenHub)
     val openGoalInspectorCb by rememberUpdatedState(onOpenGoalInspector)
     val openScheduledTasksCb by rememberUpdatedState(onOpenScheduledTasks)
+    val openDocsCb by rememberUpdatedState(onOpenDocs)
     val overlayCb by rememberUpdatedState(onOverlayChange)
     val moveCb by rememberUpdatedState(onMove)
     val persistCb by rememberUpdatedState(onPersist)
@@ -144,6 +146,7 @@ internal fun EdgeArcHandle(
                 onQuickCapture = { quickCaptureCb() },
                 onOpenGoalInspector = openGoalInspectorCb,
                 onOpenScheduledTasks = openScheduledTasksCb,
+                onOpenDocs = openDocsCb,
                 onOpenHub = { openHubCb() },
                 onMove = { side, h -> moveCb(side, h) },
                 onPersist = { persistCb(it) },
@@ -226,11 +229,13 @@ internal fun EdgeArcHandle(
                     val activeGoalMode = latestGoalModeActive
                     val currentScheduledSummary = latestScheduledTaskSummary
                     val scheduledAvailable = dualEntries && currentScheduledSummary.hasAny && openScheduledTasksCb != null
-                    val holdVerticalCancelDp = when {
-                        scheduledAvailable -> EDGE_HOLD_TRIPLE_VERTICAL_CANCEL_DP
-                        dualEntries -> EDGE_HOLD_DUAL_VERTICAL_CANCEL_DP
-                        else -> EDGE_HOLD_VERTICAL_CANCEL_DP
-                    }
+                    val docsAvailable = dualEntries && openDocsCb != null
+                    val slotCount = resolveEdgeArcSlots(
+                        dualEntriesAvailable = dualEntries,
+                        scheduledTasksAvailable = scheduledAvailable,
+                        docsAvailable = docsAvailable,
+                    ).size
+                    val holdVerticalCancelDp = resolveEdgeHoldVerticalCancelDp(slotCount)
                     val initialDelta = latestViewport - downViewport
                     val initialInwardDp = (if (startPos.left) initialDelta.x else -initialDelta.x) / safeDensity
                     val initialDyDp = initialDelta.y / safeDensity
@@ -248,6 +253,7 @@ internal fun EdgeArcHandle(
                         previouslySelected = EdgeArcDualTarget.NONE,
                         dualEntriesAvailable = dualEntries,
                         scheduledTasksAvailable = scheduledAvailable,
+                        docsAvailable = docsAvailable,
                     )
                     if (fromStationaryHold) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     else if (initialPullState.armed) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -260,6 +266,7 @@ internal fun EdgeArcHandle(
                         initialPullState = initialPullState, initialSelectedDualTarget = initialSelectedTarget,
                         toViewport = ::toViewport, haptics = haptics, onOpenHub = openHubCb,
                         onOpenGoalInspector = openGoalInspectorCb, onOpenScheduledTasks = openScheduledTasksCb,
+                        onOpenDocs = openDocsCb,
                         onOverlayChange = overlayCb,
                         nextTransitionSeq = { ++transitionSeq },
                     )

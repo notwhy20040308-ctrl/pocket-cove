@@ -60,6 +60,7 @@ internal fun UnifiedTopBarTrailingActions(
     onSessionMenu: (Boolean) -> Unit,
     onOpenAppUpdate: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenDocs: (() -> Unit)? = null,
     onFetchOutline: () -> Unit,
     onShowOutlineSheet: () -> Unit,
     onOpenRemoteModelControls: () -> Unit,
@@ -194,6 +195,7 @@ internal fun UnifiedTopBarTrailingActions(
                     onSessionMenu = onSessionMenu,
                     onOpenAppUpdate = onOpenAppUpdate,
                     onOpenSearch = onOpenSearch,
+                    onOpenDocs = onOpenDocs,
                     onOpenOutline = {
                         onFetchOutline()
                         if (isLandscapePad) {

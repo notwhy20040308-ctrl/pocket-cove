@@ -33,6 +33,7 @@ internal const val EDGE_HOLD_OUTWARD_CANCEL_DP = -10f
 internal const val EDGE_HOLD_VERTICAL_CANCEL_DP = 56f
 internal const val EDGE_HOLD_DUAL_VERTICAL_CANCEL_DP = 96f
 internal const val EDGE_HOLD_TRIPLE_VERTICAL_CANCEL_DP = 136f
+internal const val EDGE_HOLD_QUAD_VERTICAL_CANCEL_DP = 176f
 internal const val EDGE_HOLD_REARM_INWARD_DP = 24f
 internal const val EDGE_INWARD_HUB_ARMED_SCALE = 1.08f
 internal const val EDGE_INWARD_HUB_PILL_WIDTH_DP = 104f
@@ -41,9 +42,13 @@ internal const val EDGE_INWARD_HUB_REST_GAP_DP = 88f
 internal const val EDGE_INWARD_HUB_GLIDE_TRAVEL_DP = 38f
 internal const val EDGE_DUAL_PILL_VERTICAL_OFFSET_DP = 32f
 internal const val EDGE_TRIPLE_PILL_VERTICAL_OFFSET_DP = 56f
+internal const val EDGE_QUAD_PILL_VERTICAL_STEP_DP = 54f
 internal const val EDGE_DUAL_HYSTERESIS_DP = 8f
 internal const val EDGE_TRIPLE_OUTER_ENTER_DP = 24f
 internal const val EDGE_TRIPLE_MIDDLE_ENTER_DP = 16f
+internal const val EDGE_QUAD_OUTER_ENTER_DP = 50f
+internal const val EDGE_QUAD_INNER_RETURN_DP = 38f
+internal const val EDGE_QUAD_CENTER_HYSTERESIS_DP = 6f
 internal const val EDGE_HANDLE_GOAL_FLOW_DURATION_MS = 4200
 internal const val EDGE_HANDLE_GOAL_FLOW_STATIC_DEG = 45f
 
@@ -62,18 +67,47 @@ internal enum class EdgeArcDualTarget {
     NONE,
     VIEW_GOAL,
     VIEW_SCHEDULED_TASKS,
+    VIEW_DOCS,
     OPEN_HUB,
 }
 
 /**
- * Pure deterministic upper/middle/lower arc target classifier for peer edge entries:
- * - When [dualEntriesAvailable] is false, preserves single-entry Hub behavior (OPEN_HUB when armed, NONE otherwise).
- * - When [scheduledTasksAvailable] is true (with [dualEntriesAvailable] = true):
- *   - Upper slot (`dyDp <= -24dp`): [EdgeArcDualTarget.VIEW_GOAL]
- *   - Middle slot (`-16dp .. +16dp`, resting center): [EdgeArcDualTarget.VIEW_SCHEDULED_TASKS]
- *   - Lower slot (`dyDp >= +24dp`): [EdgeArcDualTarget.OPEN_HUB]
- *   - Hysteresis bands `(-24..-16)` and `(+16..+24)` preserve [previouslySelected] to prevent jitter.
- * - When [scheduledTasksAvailable] is false: preserves exact 2-slot Goal/Hub behavior.
+ * Pure ordered list of peer edge-arc pill slots from top to bottom:
+ * - Non-chat (`dualEntriesAvailable = false`): `[OPEN_HUB]`
+ * - 2-slot chat (`scheduled = false, docs = false`): `[VIEW_GOAL, OPEN_HUB]`
+ * - 3-slot chat (`scheduled = false, docs = true`): `[VIEW_GOAL, VIEW_DOCS, OPEN_HUB]`
+ * - 3-slot legacy scheduled chat (`scheduled = true, docs = false`): `[VIEW_GOAL, VIEW_SCHEDULED_TASKS, OPEN_HUB]`
+ * - 4-slot chat (`scheduled = true, docs = true`): `[VIEW_GOAL, VIEW_SCHEDULED_TASKS, VIEW_DOCS, OPEN_HUB]`
+ */
+internal fun resolveEdgeArcSlots(
+    dualEntriesAvailable: Boolean,
+    scheduledTasksAvailable: Boolean = false,
+    docsAvailable: Boolean = false,
+): List<EdgeArcDualTarget> {
+    if (!dualEntriesAvailable) return listOf(EdgeArcDualTarget.OPEN_HUB)
+    return buildList(4) {
+        add(EdgeArcDualTarget.VIEW_GOAL)
+        if (scheduledTasksAvailable) add(EdgeArcDualTarget.VIEW_SCHEDULED_TASKS)
+        if (docsAvailable) add(EdgeArcDualTarget.VIEW_DOCS)
+        add(EdgeArcDualTarget.OPEN_HUB)
+    }
+}
+
+internal fun resolveEdgeHoldVerticalCancelDp(slotCount: Int): Float = when {
+    slotCount >= 4 -> EDGE_HOLD_QUAD_VERTICAL_CANCEL_DP
+    slotCount == 3 -> EDGE_HOLD_TRIPLE_VERTICAL_CANCEL_DP
+    slotCount == 2 -> EDGE_HOLD_DUAL_VERTICAL_CANCEL_DP
+    else -> EDGE_HOLD_VERTICAL_CANCEL_DP
+}
+
+/**
+ * Pure deterministic vertical arc target classifier for 1/2/3/4 ordered peer edge entries:
+ * - 1-slot: preserves single-entry Hub behavior (`OPEN_HUB` when armed, `NONE` otherwise).
+ * - 2-slot (`[VIEW_GOAL, OPEN_HUB]`): preserves exact 2-slot Goal/Hub behavior with `8dp` hysteresis.
+ * - 3-slot (`[upper, middle, lower]`): upper `<= -24dp`, middle `-16..+16dp`, lower `>= +24dp`,
+ *   with `(-24..-16)` and `(+16..+24)` hysteresis bands preserving outer selection.
+ * - 4-slot (`[VIEW_GOAL, VIEW_SCHEDULED_TASKS, VIEW_DOCS, OPEN_HUB]`): outer thresholds at `±50dp`
+ *   (return at `±38dp`) and center hysteresis `±6dp` between the two middle slots.
  */
 internal fun classifyEdgeArcDualTarget(
     goalModeActive: Boolean,
@@ -82,26 +116,58 @@ internal fun classifyEdgeArcDualTarget(
     previouslySelected: EdgeArcDualTarget = EdgeArcDualTarget.NONE,
     dualEntriesAvailable: Boolean = true,
     scheduledTasksAvailable: Boolean = false,
+    docsAvailable: Boolean = false,
 ): EdgeArcDualTarget {
     if (!armed) return EdgeArcDualTarget.NONE
-    if (!dualEntriesAvailable) return EdgeArcDualTarget.OPEN_HUB
-    if (scheduledTasksAvailable) {
-        return when {
-            dyDp <= -EDGE_TRIPLE_OUTER_ENTER_DP -> EdgeArcDualTarget.VIEW_GOAL
-            dyDp >= EDGE_TRIPLE_OUTER_ENTER_DP -> EdgeArcDualTarget.OPEN_HUB
-            abs(dyDp) <= EDGE_TRIPLE_MIDDLE_ENTER_DP -> EdgeArcDualTarget.VIEW_SCHEDULED_TASKS
-            dyDp < 0f && previouslySelected == EdgeArcDualTarget.VIEW_GOAL -> EdgeArcDualTarget.VIEW_GOAL
-            dyDp > 0f && previouslySelected == EdgeArcDualTarget.OPEN_HUB -> EdgeArcDualTarget.OPEN_HUB
-            else -> EdgeArcDualTarget.VIEW_SCHEDULED_TASKS
+    val slots = resolveEdgeArcSlots(
+        dualEntriesAvailable = dualEntriesAvailable,
+        scheduledTasksAvailable = scheduledTasksAvailable,
+        docsAvailable = docsAvailable,
+    )
+    return when (slots.size) {
+        1 -> slots[0]
+        2 -> {
+            val upper = slots[0]
+            val lower = slots[1]
+            val hysteresis = EDGE_DUAL_HYSTERESIS_DP
+            when {
+                dyDp <= -hysteresis -> upper
+                dyDp >= hysteresis -> lower
+                previouslySelected == upper || previouslySelected == lower -> previouslySelected
+                goalModeActive -> if (dyDp <= 0f) upper else lower
+                else -> if (dyDp < 0f) upper else lower
+            }
         }
-    }
-    val hysteresis = EDGE_DUAL_HYSTERESIS_DP
-    return when {
-        dyDp <= -hysteresis -> EdgeArcDualTarget.VIEW_GOAL
-        dyDp >= hysteresis -> EdgeArcDualTarget.OPEN_HUB
-        previouslySelected == EdgeArcDualTarget.VIEW_GOAL || previouslySelected == EdgeArcDualTarget.OPEN_HUB -> previouslySelected
-        goalModeActive -> if (dyDp <= 0f) EdgeArcDualTarget.VIEW_GOAL else EdgeArcDualTarget.OPEN_HUB
-        else -> if (dyDp < 0f) EdgeArcDualTarget.VIEW_GOAL else EdgeArcDualTarget.OPEN_HUB
+        3 -> {
+            val upper = slots[0]
+            val middle = slots[1]
+            val lower = slots[2]
+            when {
+                dyDp <= -EDGE_TRIPLE_OUTER_ENTER_DP -> upper
+                dyDp >= EDGE_TRIPLE_OUTER_ENTER_DP -> lower
+                abs(dyDp) <= EDGE_TRIPLE_MIDDLE_ENTER_DP -> middle
+                dyDp < 0f && previouslySelected == upper -> upper
+                dyDp > 0f && previouslySelected == lower -> lower
+                else -> middle
+            }
+        }
+        else -> {
+            val top = slots[0]
+            val upperMid = slots[1]
+            val lowerMid = slots[2]
+            val bottom = slots[3]
+            when {
+                dyDp <= -EDGE_QUAD_OUTER_ENTER_DP -> top
+                dyDp >= EDGE_QUAD_OUTER_ENTER_DP -> bottom
+                dyDp < -EDGE_QUAD_INNER_RETURN_DP -> if (previouslySelected == top) top else upperMid
+                dyDp > EDGE_QUAD_INNER_RETURN_DP -> if (previouslySelected == bottom) bottom else lowerMid
+                dyDp <= -EDGE_QUAD_CENTER_HYSTERESIS_DP -> upperMid
+                dyDp >= EDGE_QUAD_CENTER_HYSTERESIS_DP -> lowerMid
+                previouslySelected == upperMid || previouslySelected == lowerMid -> previouslySelected
+                goalModeActive -> if (dyDp <= 0f) upperMid else lowerMid
+                else -> if (dyDp < 0f) upperMid else lowerMid
+            }
+        }
     }
 }
 
@@ -208,6 +274,7 @@ internal data class EdgeArcOverlayState(
     val dualEntriesAvailable: Boolean = false,
     val goalModeActive: Boolean = false,
     val scheduledTaskSummary: ScheduleCountSummary = ScheduleCountSummary.EMPTY,
+    val docsAvailable: Boolean = false,
     val selectedDualTarget: EdgeArcDualTarget = EdgeArcDualTarget.NONE,
 ) {
     val isEngaged: Boolean get() = pressing || active || verticalSliding
