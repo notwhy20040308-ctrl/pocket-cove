@@ -1618,5 +1618,182 @@ class AutoRouteVpnWifiAdmissionTest {
         assertEquals(LanAdmissionState.NEGATIVE_UNREACHABLE, LanAdmissionController.awaitAdmission(null, dualLanStore, homeLan1).state)
         assertEquals(LanAdmissionState.NEGATIVE_UNREACHABLE, LanAdmissionController.awaitAdmission(null, dualLanStore, homeLan2).state)
         assertEquals(2, dualProbes.get())
+
+        // 5. Full pingAnyHealthyEndpointWithOpener chain:
+        //    HTTP 429, HTTP 401, TLS handshake error, and GatewayIdentityMismatchException MUST ALL hard-stop
+        //    (1 attempt, hardFailure=true, zero retry, zero failover) even when preemption fires concurrently;
+        //    while a genuine SocketException during preemption immediately jumps to admitted home LAN before public_base!
+        val pubRemote = "https://pub.example.com"
+        val otherGwId = "11111111-2222-4333-8444-555555555555"
+
+        fun newPingStore(hostId: String): InMemoryRouteStore = InMemoryRouteStore(
+            hostId,
+            mapOf(
+                "net_mode" to "auto",
+                "host_gateway_id" to homeGwId,
+                "lan_base" to homeLan1,
+                "tailscale_base" to tsRemote,
+                "public_base" to pubRemote,
+                "last_good_base" to tsRemote,
+                "last_good_channel" to "lan",
+                "app_key" to "secret-home-key-12345",
+            ),
+        )
+
+        fun setDiffSubnetVpnOn(gen: Long) {
+            LocalWifiTracker.setTestSnapshotForTests(
+                wifiSnapshot(
+                    gen = gen,
+                    wifiHandle = 9300L + gen,
+                    defaultHandle = 9400L + gen,
+                    vpnActive = true,
+                    subnetOctets = byteArrayOf(10, 20, 0, 0),
+                )
+            )
+        }
+
+        fun fireVpnDrop(gen: Long) {
+            LocalWifiTracker.setTestSnapshotForTests(
+                wifiSnapshot(
+                    gen = gen,
+                    wifiHandle = 9300L + gen,
+                    defaultHandle = 9300L + gen,
+                    vpnActive = false,
+                    subnetOctets = byteArrayOf(192.toByte(), 168.toByte(), 1, 0),
+                ),
+                LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED,
+            )
+        }
+
+        fun fakeStatusConn(urlStr: String, status: Int, onBeforeReturn: () -> Unit): HttpURLConnection =
+            object : HttpURLConnection(URL("$urlStr/api/health")) {
+                override fun connect() {}
+                override fun disconnect() {}
+                override fun usingProxy(): Boolean = false
+                override fun getResponseCode(): Int {
+                    onBeforeReturn()
+                    return status
+                }
+            }
+
+        // (a) HTTP 429 on Tailscale + concurrent preemption -> hard-stop, 1 attempt, no failover!
+        LanAdmissionController.resetAllForTests()
+        LanAdmissionController.configureForTests(
+            testOpener = object : BoundConnectionOpener {
+                override fun open(
+                    url: String, mode: LanBindingMode, network: Network?, networkHandle: Long, connectTimeoutMs: Int, readTimeoutMs: Int
+                ): HttpURLConnection {
+                    throw java.net.ConnectException("Isolated test LAN unreachable")
+                }
+            },
+            requireRealNetwork = false,
+        )
+        setDiffSubnetVpnOn(210L)
+        val visited429 = mutableListOf<String>()
+        val res429 = PocketHttpRouting.pingAnyHealthyEndpointWithOpener(null, newPingStore("ping-429")) { ep, _, _ ->
+            visited429.add(ep.baseUrl)
+            fakeStatusConn(ep.baseUrl, 429) { fireVpnDrop(211L) }
+        }
+        assertFalse(res429.ok)
+        assertTrue("HTTP 429 ping must hard-stop", res429.hardFailure)
+        assertEquals("HTTP 429", res429.error)
+        assertEquals("HTTP 429 ping must not retry or fail over", listOf(tsRemote), visited429)
+
+        // (b) HTTP 401 on Tailscale + concurrent preemption -> hard-stop, 1 attempt, no failover!
+        LanAdmissionController.resetAllForTests()
+        setDiffSubnetVpnOn(212L)
+        val visited401 = mutableListOf<String>()
+        val res401 = PocketHttpRouting.pingAnyHealthyEndpointWithOpener(null, newPingStore("ping-401")) { ep, _, _ ->
+            visited401.add(ep.baseUrl)
+            fakeStatusConn(ep.baseUrl, 401) { fireVpnDrop(213L) }
+        }
+        assertFalse(res401.ok)
+        assertTrue("HTTP 401 ping must hard-stop", res401.hardFailure)
+        assertEquals("HTTP 401", res401.error)
+        assertEquals("HTTP 401 ping must not retry or fail over", listOf(tsRemote), visited401)
+
+        // (c) SSLHandshakeException during Tailscale ping + concurrent preemption -> hard-stop, no failover!
+        LanAdmissionController.resetAllForTests()
+        setDiffSubnetVpnOn(214L)
+        val visitedTls = mutableListOf<String>()
+        val resTls = PocketHttpRouting.pingAnyHealthyEndpointWithOpener(null, newPingStore("ping-tls")) { ep, _, _ ->
+            visitedTls.add(ep.baseUrl)
+            object : HttpURLConnection(URL("${ep.baseUrl}/api/health")) {
+                override fun connect() {}
+                override fun disconnect() {}
+                override fun usingProxy(): Boolean = false
+                override fun getResponseCode(): Int {
+                    fireVpnDrop(215L)
+                    throw javax.net.ssl.SSLHandshakeException("pinned cert mismatch")
+                }
+            }
+        }
+        assertFalse(resTls.ok)
+        assertTrue("TLS failure ping must hard-stop", resTls.hardFailure)
+        assertEquals("TLS failure ping must not fail over", listOf(tsRemote), visitedTls)
+
+        // (d) HTTP 200 with header/body gateway UUID mismatch + concurrent preemption -> hard-stop, no failover!
+        LanAdmissionController.resetAllForTests()
+        setDiffSubnetVpnOn(216L)
+        val visitedMismatch = mutableListOf<String>()
+        val resMismatch = PocketHttpRouting.pingAnyHealthyEndpointWithOpener(null, newPingStore("ping-mismatch")) { ep, _, _ ->
+            visitedMismatch.add(ep.baseUrl)
+            val bodyBytes = """{"ok":true,"app":"agent-pocket-gateway","gatewayId":"$otherGwId","version":"0.1.0"}""".toByteArray()
+            object : HttpURLConnection(URL("${ep.baseUrl}/api/health")) {
+                override fun connect() {}
+                override fun disconnect() {}
+                override fun usingProxy(): Boolean = false
+                override fun getResponseCode(): Int {
+                    fireVpnDrop(217L)
+                    return 200
+                }
+                override fun getHeaderField(name: String?): String? =
+                    if ("X-Pocket-Gateway-Id".equals(name, ignoreCase = true)) homeGwId else null
+                override fun getInputStream(): java.io.InputStream = java.io.ByteArrayInputStream(bodyBytes)
+            }
+        }
+        assertFalse(resMismatch.ok)
+        assertTrue("Gateway identity mismatch ping must hard-stop", resMismatch.hardFailure)
+        assertEquals("Gateway identity mismatch ping must not fail over", listOf(tsRemote), visitedMismatch)
+
+        // (e) Genuine socket preemption during Tailscale ping immediately jumps to admitted home LAN BEFORE public_base!
+        LanAdmissionController.resetAllForTests()
+        LocalGatewayFixture(homeGwId).use { homeGw ->
+            LanAdmissionController.configureForTests(
+                testOpener = redirectingOpener({ _, _, _ -> homeGw.port }),
+                requireRealNetwork = false,
+            )
+            // Start with negative cache bypassed by blocking background probe until VPN drop promotes home LAN.
+            setDiffSubnetVpnOn(218L)
+            val visitedPreempt = mutableListOf<String>()
+            val okHealthBytes = """{"ok":true,"app":"agent-pocket-gateway","gatewayId":"$homeGwId","version":"0.1.0-test"}""".toByteArray()
+            val resPreempt = PocketHttpRouting.pingAnyHealthyEndpointWithOpener(null, newPingStore("ping-preempt")) { ep, _, _ ->
+                visitedPreempt.add(ep.baseUrl)
+                if (ep.baseUrl == tsRemote) {
+                    object : HttpURLConnection(URL("${ep.baseUrl}/api/health")) {
+                        override fun connect() {}
+                        override fun disconnect() {}
+                        override fun usingProxy(): Boolean = false
+                        override fun getResponseCode(): Int {
+                            fireVpnDrop(219L)
+                            throw java.net.SocketException("Socket closed")
+                        }
+                    }
+                } else {
+                    object : HttpURLConnection(URL("${ep.baseUrl}/api/health")) {
+                        override fun connect() {}
+                        override fun disconnect() {}
+                        override fun usingProxy(): Boolean = false
+                        override fun getResponseCode(): Int = 200
+                        override fun getHeaderField(name: String?): String? =
+                            if ("X-Pocket-Gateway-Id".equals(name, ignoreCase = true)) homeGwId else null
+                        override fun getInputStream(): java.io.InputStream = java.io.ByteArrayInputStream(okHealthBytes)
+                    }
+                }
+            }
+            assertTrue("Preempted ping must succeed on admitted home LAN", resPreempt.ok)
+            assertEquals("lan", resPreempt.routeKind)
+            assertEquals("Preempted ping must jump straight to home LAN before public_base", listOf(tsRemote, homeLan1), visitedPreempt)
+        }
     }
 }
