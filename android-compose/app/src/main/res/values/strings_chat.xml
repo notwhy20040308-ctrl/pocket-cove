@@ -1195,6 +1195,7 @@
     <string name="progress_wait_subagent">Waiting for subagent</string>
     <string name="progress_wait_approval">Waiting for approval</string>
     <string name="progress_wait_queued">Queued</string>
+    <string name="progress_wait_timer">Waiting on timer</string>
     <string name="progress_activity_returned">Done</string>
     <string name="progress_activity_running">Running</string>
     <string name="progress_activity_scheduled">Queued</string>

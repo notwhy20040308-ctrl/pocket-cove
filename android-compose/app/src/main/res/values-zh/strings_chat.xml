@@ -1195,6 +1195,7 @@
     <string name="progress_wait_subagent">等待子代理</string>
     <string name="progress_wait_approval">等待确认</string>
     <string name="progress_wait_queued">排队中</string>
+    <string name="progress_wait_timer">倒计时等待</string>
     <string name="progress_activity_returned">已返回</string>
     <string name="progress_activity_running">运行中</string>
     <string name="progress_activity_scheduled">已调度</string>

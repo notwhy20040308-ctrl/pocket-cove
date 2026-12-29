@@ -423,6 +423,23 @@ object RunProgressModels {
         val at: String = ""
     )
 
+    data class WaitTimerItem(
+        val id: String,
+        val kind: String, // sleep | timer | wait_agent | wait_command | cron
+        val source: String, // codex.sleep | codex.wait_agent | codex.wait | antigravity.schedule
+        val label: String,
+        val startedAt: String,
+        val durationMs: Long? = null,
+        val dueAt: String? = null,
+        val cancellable: Boolean = false,
+        val condition: String? = null,
+        val cronExpression: String? = null,
+        val state: String = "active" // active | completed | interrupted
+    ) {
+        val isActive: Boolean get() = state.equals("active", ignoreCase = true)
+        val hasCountdown: Boolean get() = !dueAt.isNullOrBlank()
+    }
+
     data class ChangedFileItem(
         val path: String,
         val basename: String,
@@ -497,6 +514,7 @@ object RunProgressModels {
         "observedActivityCount",
         "changes",
         "backgroundTaskCount",
+        "waitTimers",
         "extensions",
     )
 
@@ -509,7 +527,7 @@ object RunProgressModels {
         val activeStepStartedAt: String = "",
         val lastEventAt: String = "",
         val updatedAt: String = "",
-        val waitReason: String? = null, // thinking | tool | subagent | approval | queued
+        val waitReason: String? = null, // thinking | tool | subagent | approval | queued | timer
         val waitDetail: String? = null,
         val headline: String = "",
         val phase: String? = null,
@@ -525,10 +543,14 @@ object RunProgressModels {
         val extensions: Map<String, Map<String, Any?>> = emptyMap(),
         val sessionId: String = "",
         val hasGoalField: Boolean = false,
-        val backgroundTaskCount: Int = 0
+        val backgroundTaskCount: Int = 0,
+        val waitTimers: List<WaitTimerItem> = emptyList()
     ) {
         val doneStepsCount: Int get() = steps.count { it.isDone }
         val activeStep: RunStepItem? get() = steps.firstOrNull { it.isInProgress }
+        val activeWaitTimers: List<WaitTimerItem> get() = waitTimers.filter { it.isActive }
+        val primaryWaitTimer: WaitTimerItem?
+            get() = activeWaitTimers.firstOrNull { it.hasCountdown } ?: activeWaitTimers.firstOrNull()
         val hasRichContent: Boolean
             get() = pendingApproval != null ||
                 goal != null ||
@@ -537,9 +559,16 @@ object RunProgressModels {
                 subagents.isNotEmpty() ||
                 activities.isNotEmpty() ||
                 backgroundTaskCount > 0 ||
+                activeWaitTimers.isNotEmpty() ||
                 (changes != null && !changes.isEmpty) ||
                 PocketExtensionRegistry.hasRunProgressContent(platform, extensions)
     }
+
+    fun hasActiveWaitTimers(snapshot: RunProgressSnapshot?): Boolean =
+        snapshot?.activeWaitTimers?.isNotEmpty() == true
+
+    fun hasActiveCountdownTimer(snapshot: RunProgressSnapshot?): Boolean =
+        snapshot?.activeWaitTimers?.any { it.hasCountdown } == true
 
     fun hasActiveBackgroundTasks(
         snapshot: RunProgressSnapshot?,
@@ -592,6 +621,7 @@ object RunProgressModels {
             "subagent" -> if (english) "Waiting for subagent" else "等待子代理"
             "approval" -> if (english) "Waiting for approval" else "等待确认"
             "queued" -> if (english) "Queued" else "排队中"
+            "timer" -> if (english) "Waiting on timer" else "倒计时等待"
             else -> ""
         }
 
@@ -601,6 +631,7 @@ object RunProgressModels {
         "subagent" -> context.getString(R.string.progress_wait_subagent)
         "approval" -> context.getString(R.string.progress_wait_approval)
         "queued" -> context.getString(R.string.progress_wait_queued)
+        "timer" -> context.getString(R.string.progress_wait_timer)
         else -> ""
     }
 
@@ -668,6 +699,50 @@ object RunProgressModels {
     fun isStaleWait(lastEventAtIso: String?, nowMs: Long, thresholdMs: Long = 45_000L): Boolean {
         val lastMs = PocketModels.parseIsoMs(lastEventAtIso)
         return lastMs > 0L && (nowMs - lastMs) >= thresholdMs
+    }
+
+    /**
+     * Exact remaining countdown for active wait/sleep/schedule timers:
+     * - Returns `"MM:SS"` (or `"H:MM:SS"` if >= 1h) while remaining > 0s.
+     * - Returns `""` when [dueAtIso] is invalid/blank or expired (`<= 0s`) so callers can
+     *   honestly render `"即将唤醒"` / `"Due now"` instead of negative numbers.
+     */
+    fun formatRemainingMmSs(dueAtIso: String?, nowMs: Long): String {
+        val dueMs = PocketModels.parseIsoMs(dueAtIso)
+        if (dueMs <= 0L) return ""
+        val remainingMs = dueMs - nowMs
+        if (remainingMs <= 0L) return ""
+        val totalSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
+
+    /**
+     * Returns remaining progress fraction in `[0f, 1f]` for a bounded wait timer (1f at start -> 0f at dueAt),
+     * or `null` if start/due bounds are missing or degenerate.
+     */
+    fun remainingProgressFraction(startedAtIso: String?, dueAtIso: String?, nowMs: Long, durationMs: Long? = null): Float? {
+        val dueMs = PocketModels.parseIsoMs(dueAtIso)
+        if (dueMs <= 0L) return null
+        val startMs = PocketModels.parseIsoMs(startedAtIso)
+        val totalMs = when {
+            durationMs != null && durationMs > 0L -> durationMs
+            startMs > 0L && dueMs > startMs -> dueMs - startMs
+            else -> return null
+        }
+        val remainingMs = (dueMs - nowMs).coerceIn(0L, totalMs)
+        return (remainingMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+    }
+
+    fun isTimerDueNow(dueAtIso: String?, nowMs: Long): Boolean {
+        val dueMs = PocketModels.parseIsoMs(dueAtIso)
+        return dueMs > 0L && nowMs >= dueMs
     }
 
     fun formatCountdown(dueAtIso: String?, nowMs: Long, english: Boolean = shouldUseEnglishModelLabels()): String {
@@ -856,6 +931,25 @@ object RunProgressModels {
         }
         snapshot.observedActivityCount?.takeIf { it > 0 }?.let { obj.put("observedActivityCount", it) }
         if (snapshot.backgroundTaskCount > 0) obj.put("backgroundTaskCount", snapshot.backgroundTaskCount)
+        if (snapshot.waitTimers.isNotEmpty()) {
+            val arr = org.json.JSONArray()
+            snapshot.waitTimers.forEach { timer ->
+                val to = JSONObject()
+                    .put("id", timer.id)
+                    .put("kind", timer.kind)
+                    .put("source", timer.source)
+                    .put("label", timer.label)
+                    .put("startedAt", timer.startedAt)
+                    .put("state", timer.state)
+                timer.durationMs?.let { to.put("durationMs", it) }
+                timer.dueAt?.takeIf { it.isNotBlank() }?.let { to.put("dueAt", it) }
+                if (timer.cancellable) to.put("cancellable", true)
+                timer.condition?.takeIf { it.isNotBlank() }?.let { to.put("condition", it) }
+                timer.cronExpression?.takeIf { it.isNotBlank() }?.let { to.put("cronExpression", it) }
+                arr.put(to)
+            }
+            obj.put("waitTimers", arr)
+        }
         if (snapshot.activities.isNotEmpty()) {
             val arr = org.json.JSONArray()
             snapshot.activities.forEach { act ->
@@ -1056,6 +1150,37 @@ object RunProgressModels {
             keepExisting -> existing!!.backgroundTaskCount
             else -> 0
         }
+        val waitTimers = if (raw.containsKey("waitTimers")) {
+            val arr = raw["waitTimers"] as? List<*> ?: emptyList<Any?>()
+            arr.mapNotNull { entry ->
+                val tm = entry as? Map<String, Any?> ?: return@mapNotNull null
+                val id = optStr(tm, "id") ?: return@mapNotNull null
+                val kind = optStr(tm, "kind")?.lowercase(Locale.ROOT) ?: return@mapNotNull null
+                val source = optStr(tm, "source") ?: return@mapNotNull null
+                val startedAt = optStr(tm, "startedAt") ?: return@mapNotNull null
+                val label = cleanDisplayText(optStr(tm, "label")) ?: waitReasonLabel("timer")
+                val state = optStr(tm, "state")?.lowercase(Locale.ROOT) ?: "active"
+                WaitTimerItem(
+                    id = id,
+                    kind = kind,
+                    source = source,
+                    label = label,
+                    startedAt = startedAt,
+                    durationMs = optLng(tm, "durationMs")?.takeIf { it > 0L },
+                    dueAt = optStr(tm, "dueAt"),
+                    cancellable = tm["cancellable"] == true,
+                    condition = optStr(tm, "condition"),
+                    cronExpression = optStr(tm, "cronExpression"),
+                    state = state
+                )
+            }.take(4)
+        } else if (isFullSnapshot) {
+            emptyList()
+        } else if (keepExisting) {
+            existing!!.waitTimers
+        } else {
+            emptyList()
+        }
         val parsedObservedActivityCount = optInt(raw, "observedActivityCount")?.takeIf { it > 0 }
         val maxKnownOrdinal = activities.mapNotNull { it.activityOrdinal }.maxOrNull()
         val observedActivityCount = when {
@@ -1149,7 +1274,8 @@ object RunProgressModels {
             changes = changes,
             extensions = parsedExtensions.toMap(),
             hasGoalField = goalField.present,
-            backgroundTaskCount = backgroundTaskCount
+            backgroundTaskCount = backgroundTaskCount,
+            waitTimers = waitTimers
         )
     }
 
