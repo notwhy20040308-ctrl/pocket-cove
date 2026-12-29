@@ -40,8 +40,22 @@ object BacklogModels {
         val operationId: String? = null,
         val notifyCoordinator: Boolean = false,
         val closedAt: String = "",
-        val handoffSessionId: String? = null
+        val handoffSessionId: String? = null,
+        val displayId: String = "",
+        val legacyId: String = "",
+        val keyPrefix: String = "",
+        val issueNumber: Long? = null
     ) {
+        fun displayKey(): String = displayId.ifBlank { id }
+
+        fun effectiveKeyPrefix(): String = keyPrefix.ifBlank {
+            val k = displayKey().trim()
+            val dash = k.indexOf('-')
+            if (dash > 0) k.substring(0, dash).uppercase(Locale.ROOT) else ""
+        }
+
+        fun effectiveIssueNumber(): Long? = issueNumber ?: BacklogIssueParser.extractIssueNumber(displayKey())
+
         fun severityRank(): Int = BacklogIssueParser.severityRank(severity)
 
         fun severityLabel(): String = BacklogIssueParser.severityLabel(severity)

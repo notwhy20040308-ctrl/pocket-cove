@@ -423,6 +423,60 @@ object RunProgressModels {
         val at: String = ""
     )
 
+    data class CompactionState(
+        val state: String, // active | completed | failed
+        val trigger: String = "unknown", // manual | auto | unknown
+        val eventId: String = "",
+        val source: String = "",
+        val startedAt: String = "",
+        val completedAt: String = "",
+        val durationMs: Long? = null,
+        val beforeTokens: Long? = null,
+        val afterTokens: Long? = null,
+        val windowTokens: Long? = null,
+        val beforePercent: Double? = null,
+        val afterPercent: Double? = null,
+        val compactionCount: Int? = null
+    ) {
+        val isActive: Boolean get() = state.equals("active", ignoreCase = true)
+        val isCompleted: Boolean get() = state.equals("completed", ignoreCase = true)
+        val isFailed: Boolean get() = state.equals("failed", ignoreCase = true)
+        val isAuto: Boolean get() = trigger.equals("auto", ignoreCase = true)
+        val isManual: Boolean get() = trigger.equals("manual", ignoreCase = true)
+
+        fun eventKey(sessionId: String): String {
+            val suffix = eventId.ifBlank { completedAt.ifBlank { startedAt } }
+            if (suffix.isBlank()) return ""
+            return if (sessionId.isBlank()) suffix else "$sessionId|$suffix"
+        }
+
+        fun formatReductionDelta(): String {
+            val bPct = beforePercent
+            val aPct = afterPercent
+            if (bPct != null && aPct != null) {
+                return "${formatCompactPercent(bPct)}% → ${formatCompactPercent(aPct)}%"
+            }
+            val bTok = beforeTokens
+            val aTok = afterTokens
+            if (bTok != null && bTok > 0L && aTok != null && aTok >= 0L) {
+                return "${WorkbenchModels.formatTokensCompact(bTok)} → ${WorkbenchModels.formatTokensCompact(aTok)}"
+            }
+            return ""
+        }
+
+        companion object {
+            private fun formatCompactPercent(pct: Double): String {
+                val clamped = pct.coerceIn(0.0, 100.0)
+                val rounded = kotlin.math.round(clamped * 10.0) / 10.0
+                return if (kotlin.math.abs(rounded - kotlin.math.round(rounded)) < 0.05) {
+                    kotlin.math.round(rounded).toInt().toString()
+                } else {
+                    String.format(Locale.US, "%.1f", rounded)
+                }
+            }
+        }
+    }
+
     data class WaitTimerItem(
         val id: String,
         val kind: String, // sleep | timer | wait_agent | wait_command | cron
@@ -515,6 +569,7 @@ object RunProgressModels {
         "changes",
         "backgroundTaskCount",
         "waitTimers",
+        "compaction",
         "extensions",
     )
 
@@ -527,7 +582,7 @@ object RunProgressModels {
         val activeStepStartedAt: String = "",
         val lastEventAt: String = "",
         val updatedAt: String = "",
-        val waitReason: String? = null, // thinking | tool | subagent | approval | queued | timer
+        val waitReason: String? = null, // thinking | tool | subagent | approval | queued | timer | compacting
         val waitDetail: String? = null,
         val headline: String = "",
         val phase: String? = null,
@@ -544,15 +599,18 @@ object RunProgressModels {
         val sessionId: String = "",
         val hasGoalField: Boolean = false,
         val backgroundTaskCount: Int = 0,
-        val waitTimers: List<WaitTimerItem> = emptyList()
+        val waitTimers: List<WaitTimerItem> = emptyList(),
+        val compaction: CompactionState? = null
     ) {
         val doneStepsCount: Int get() = steps.count { it.isDone }
         val activeStep: RunStepItem? get() = steps.firstOrNull { it.isInProgress }
         val activeWaitTimers: List<WaitTimerItem> get() = waitTimers.filter { it.isActive }
         val primaryWaitTimer: WaitTimerItem?
             get() = activeWaitTimers.firstOrNull { it.hasCountdown } ?: activeWaitTimers.firstOrNull()
+        val isCompacting: Boolean get() = compaction?.isActive == true
         val hasRichContent: Boolean
             get() = pendingApproval != null ||
+                compaction?.isActive == true ||
                 goal != null ||
                 !focus.isNullOrBlank() ||
                 steps.isNotEmpty() ||
@@ -588,6 +646,7 @@ object RunProgressModels {
             "execution", "executing", "coding" -> if (english) "Executing" else "执行"
             "verification", "verifying", "testing" -> if (english) "Verifying" else "验证"
             "review", "reviewing" -> if (english) "Reviewing" else "评审"
+            "compacting", "compaction" -> if (english) "Compacting" else "压缩中"
             else -> phase?.trim().orEmpty()
         }
 
@@ -596,6 +655,7 @@ object RunProgressModels {
         "execution", "executing", "coding" -> context.getString(R.string.progress_phase_execution)
         "verification", "verifying", "testing" -> context.getString(R.string.progress_phase_verification)
         "review", "reviewing" -> context.getString(R.string.progress_phase_review)
+        "compacting", "compaction" -> if (shouldUseEnglishModelLabels()) "Compacting" else "压缩中"
         else -> phase?.trim().orEmpty()
     }
 
@@ -622,6 +682,7 @@ object RunProgressModels {
             "approval" -> if (english) "Waiting for approval" else "等待确认"
             "queued" -> if (english) "Queued" else "排队中"
             "timer" -> if (english) "Waiting on timer" else "倒计时等待"
+            "compacting" -> if (english) "Compacting context" else "正在压缩上下文"
             else -> ""
         }
 
@@ -632,6 +693,7 @@ object RunProgressModels {
         "approval" -> context.getString(R.string.progress_wait_approval)
         "queued" -> context.getString(R.string.progress_wait_queued)
         "timer" -> context.getString(R.string.progress_wait_timer)
+        "compacting" -> if (shouldUseEnglishModelLabels()) "Compacting context" else "正在压缩上下文"
         else -> ""
     }
 
@@ -794,6 +856,13 @@ object RunProgressModels {
         english: Boolean = shouldUseEnglishModelLabels()
     ): String {
         snapshot?.pendingApproval?.title?.takeIf { it.isNotBlank() }?.let { return it }
+        snapshot?.compaction?.takeIf { it.isActive }?.let { c ->
+            return if (english) {
+                if (c.isAuto) "Auto-compacting context" else "Compacting context"
+            } else {
+                if (c.isAuto) "正在自动压缩上下文" else "正在压缩上下文"
+            }
+        }
         snapshot?.focus?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.activeStep?.title?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.let {
@@ -949,6 +1018,23 @@ object RunProgressModels {
                 arr.put(to)
             }
             obj.put("waitTimers", arr)
+        }
+        snapshot.compaction?.let { c ->
+            val co = JSONObject()
+                .put("state", c.state)
+                .put("trigger", c.trigger)
+            if (c.eventId.isNotBlank()) co.put("eventId", c.eventId)
+            if (c.source.isNotBlank()) co.put("source", c.source)
+            if (c.startedAt.isNotBlank()) co.put("startedAt", c.startedAt)
+            if (c.completedAt.isNotBlank()) co.put("completedAt", c.completedAt)
+            c.durationMs?.let { co.put("durationMs", it) }
+            c.beforeTokens?.let { co.put("beforeTokens", it) }
+            c.afterTokens?.let { co.put("afterTokens", it) }
+            c.windowTokens?.let { co.put("windowTokens", it) }
+            c.beforePercent?.let { co.put("beforePercent", it) }
+            c.afterPercent?.let { co.put("afterPercent", it) }
+            c.compactionCount?.let { co.put("compactionCount", it) }
+            obj.put("compaction", co)
         }
         if (snapshot.activities.isNotEmpty()) {
             val arr = org.json.JSONArray()
@@ -1181,6 +1267,38 @@ object RunProgressModels {
         } else {
             emptyList()
         }
+        val compaction = if (raw.containsKey("compaction")) {
+            val cm = optSubMap(raw, "compaction")
+            val cState = cm?.let { optStr(it, "state")?.lowercase(Locale.ROOT) }
+            if (cm != null && cState in setOf("active", "completed", "failed")) {
+                fun optDbl(m: Map<String, Any?>, k: String): Double? = when (val v = m[k]) {
+                    is Number -> v.toDouble().takeIf { it.isFinite() }
+                    is String -> v.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+                    else -> null
+                }
+                CompactionState(
+                    state = cState!!,
+                    trigger = optStr(cm, "trigger")?.lowercase(Locale.ROOT)?.takeIf { it in setOf("manual", "auto", "unknown") } ?: "unknown",
+                    eventId = optStr(cm, "eventId").orEmpty(),
+                    source = optStr(cm, "source").orEmpty(),
+                    startedAt = optStr(cm, "startedAt").orEmpty(),
+                    completedAt = optStr(cm, "completedAt").orEmpty(),
+                    durationMs = optLng(cm, "durationMs")?.takeIf { it >= 0L },
+                    beforeTokens = optLng(cm, "beforeTokens")?.takeIf { it > 0L },
+                    afterTokens = optLng(cm, "afterTokens")?.takeIf { it >= 0L },
+                    windowTokens = optLng(cm, "windowTokens")?.takeIf { it > 0L },
+                    beforePercent = optDbl(cm, "beforePercent")?.takeIf { it in 0.0..100.0 },
+                    afterPercent = optDbl(cm, "afterPercent")?.takeIf { it in 0.0..100.0 },
+                    compactionCount = optInt(cm, "compactionCount")?.takeIf { it > 0 }
+                )
+            } else null
+        } else if (isFullSnapshot) {
+            null
+        } else if (keepExisting) {
+            existing!!.compaction
+        } else {
+            null
+        }
         val parsedObservedActivityCount = optInt(raw, "observedActivityCount")?.takeIf { it > 0 }
         val maxKnownOrdinal = activities.mapNotNull { it.activityOrdinal }.maxOrNull()
         val observedActivityCount = when {
@@ -1275,7 +1393,8 @@ object RunProgressModels {
             extensions = parsedExtensions.toMap(),
             hasGoalField = goalField.present,
             backgroundTaskCount = backgroundTaskCount,
-            waitTimers = waitTimers
+            waitTimers = waitTimers,
+            compaction = compaction
         )
     }
 
