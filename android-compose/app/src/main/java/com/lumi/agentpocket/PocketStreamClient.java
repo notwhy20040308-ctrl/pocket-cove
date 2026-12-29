@@ -384,6 +384,25 @@ public final class PocketStreamClient {
         catch (org.json.JSONException invalidFrame) { return null; }
     }
 
+    static boolean shouldPreemptTailscaleStreamOnVpnDrop(
+            RouteKvStore store,
+            PocketHttp.Endpoint pendingEndpoint,
+            PocketHttp.Endpoint activeEp,
+            LocalTopologyEvent event,
+            LocalNetworkSnapshot snap
+    ) {
+        return pendingEndpoint == null
+                && activeEp != null
+                && activeEp.lanBinding == null
+                && store != null
+                && "auto".equals(store.get("net_mode", "auto"))
+                && PocketHttpRouting.isTailscaleUrl(activeEp.baseUrl)
+                && event == LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED
+                && snap != null
+                && snap.getDefaultNetworkHandle() != 0L
+                && !snap.getVpnActive();
+    }
+
     private static void stream(Context context, PocketStore store, String encodedSessionId, String initialEventId,
                                java.util.List<String> repairFromTokens, StreamHandle handle, SseListener listener,
                                PocketHttp.Endpoint pendingEndpoint, String feedPath) {
@@ -450,12 +469,8 @@ public final class PocketStreamClient {
                             snap,
                             PocketHttpRouting.expectedGatewayId(store),
                             PocketHttpRouting.pairingVersion(store));
-                    boolean tailscaleVpnDropped = pendingEndpoint == null
-                            && activeEp.lanBinding == null
-                            && PocketHttpRouting.isTailscaleUrl(activeEp.baseUrl)
-                            && event == LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED
-                            && snap.getDefaultNetworkHandle() != 0L
-                            && !snap.getVpnActive();
+                    boolean tailscaleVpnDropped = shouldPreemptTailscaleStreamOnVpnDrop(
+                            store, pendingEndpoint, activeEp, event, snap);
                     if (lanBindingDrifted || tailscaleVpnDropped) {
                         if (tailscaleVpnDropped) preemptedForFasterRoute.set(true);
                         HttpURLConnection liveConn = connRef.get();
@@ -658,11 +673,14 @@ public final class PocketStreamClient {
                                 android.os.SystemClock.elapsedRealtime() - started, httpStatus, "EOF");
                     }
                 } catch (Exception e) {
-                    if (!activeHandle.isClosed() && !preemptedForFasterRoute.get()) {
+                    boolean hardStreamReject = e instanceof java.net.ProtocolException
+                            || (e instanceof PocketHttp.ApiError &&
+                            java.util.Arrays.asList(400, 401, 403, 404).contains(((PocketHttp.ApiError) e).status));
+                    if (!activeHandle.isClosed() && (hardStreamReject || !preemptedForFasterRoute.get())) {
                         PocketDiagnostics.record(context, "sse", "stream", ep.channel, "failure",
                                 android.os.SystemClock.elapsedRealtime() - started, httpStatus, PocketHttp.diagnosticFailure(e));
-                        if (e instanceof java.net.ProtocolException || (e instanceof PocketHttp.ApiError &&
-                                java.util.Arrays.asList(400,401,403,404).contains(((PocketHttp.ApiError)e).status))) {
+                        if (hardStreamReject) {
+                            preemptedForFasterRoute.set(false);
                             if (pendingEndpoint != null) {
                                 listener.onError(e.getMessage());
                                 return;

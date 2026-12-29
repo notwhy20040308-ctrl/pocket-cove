@@ -409,20 +409,17 @@ final class PocketHttpRouting {
             boolean noVpnOnDefault = localNetKnown && snap.getDefaultNetworkHandle() != 0L && !snap.getVpnActive();
             boolean firstRemoteIsTailscale = isTailscaleUrl(nonPrivateCandidates.get(0).baseUrl);
             if (allowBlockingPrivateLan && localNetKnown && firstRemoteIsTailscale) {
-                for (PocketHttp.Endpoint ep : unadmittedPrivate) {
-                    if (LanAdmissionController.peekOutcome(context, store, ep.baseUrl) != null) {
-                        continue;
+                if (noVpnOnDefault) {
+                    // Android Tailscale requires TRANSPORT_VPN; probe private LAN candidates in parallel before awaiting.
+                    ArrayList<PocketHttp.Endpoint> pendingPrivate = new ArrayList<>();
+                    for (PocketHttp.Endpoint ep : unadmittedPrivate) {
+                        if (LanAdmissionController.peekOutcome(context, store, ep.baseUrl) == null) {
+                            pendingPrivate.add(ep);
+                            LanAdmissionController.scheduleBackgroundAdmission(context, store, ep.baseUrl);
+                        }
                     }
-                    LanAdmissionOutcome outcome = null;
-                    if (noVpnOnDefault) {
-                        // Android Tailscale requires TRANSPORT_VPN; avoid a 12-20s dead Tailscale dial when VPN is OFF.
-                        outcome = LanAdmissionController.awaitAdmission(context, store, ep.baseUrl);
-                    } else if (snap.matchesLocalSubnetFor(ep.baseUrl)) {
-                        // Home Wi-Fi with another VPN (e.g. Clash) active: bounded Happy-Eyeballs head-start (~25ms at home).
-                        outcome = LanAdmissionController.awaitAdmissionBounded(
-                                context, store, ep.baseUrl, LanAdmissionController.SAME_SUBNET_HEAD_START_MS);
-                    }
-                    if (outcome != null) {
+                    for (PocketHttp.Endpoint ep : pendingPrivate) {
+                        LanAdmissionOutcome outcome = LanAdmissionController.awaitAdmission(context, store, ep.baseUrl);
                         if (outcome.isPositive() && outcome.getBinding() != null) {
                             promoteAdmittedLanIfAuto(store, ep.baseUrl, outcome.getBinding(), outcome.getRttMs());
                             admittedPrivate.add(ep.withLanBinding(outcome.getBinding()));
@@ -430,6 +427,56 @@ final class PocketHttpRouting {
                         }
                         if (outcome.getHardError() != null) {
                             throw outcome.getHardError();
+                        }
+                    }
+                } else {
+                    // Home Wi-Fi with another VPN (e.g. Clash) active: probe matching-subnet LANs concurrently
+                    // under a single shared SAME_SUBNET_HEAD_START_MS total wall-clock budget (~25ms at home, <=350ms total).
+                    ArrayList<PocketHttp.Endpoint> sameSubnetPending = new ArrayList<>();
+                    for (PocketHttp.Endpoint ep : unadmittedPrivate) {
+                        if (LanAdmissionController.peekOutcome(context, store, ep.baseUrl) == null
+                                && snap.matchesLocalSubnetFor(ep.baseUrl)) {
+                            sameSubnetPending.add(ep);
+                            LanAdmissionController.scheduleBackgroundAdmission(context, store, ep.baseUrl);
+                        }
+                    }
+                    if (!sameSubnetPending.isEmpty()) {
+                        long headStartDeadlineNs = System.nanoTime()
+                                + LanAdmissionController.SAME_SUBNET_HEAD_START_MS * 1_000_000L;
+                        for (PocketHttp.Endpoint ep : sameSubnetPending) {
+                            LanAdmissionOutcome outcome = LanAdmissionController.peekOutcome(context, store, ep.baseUrl);
+                            if (outcome == null) {
+                                long remainingMs = (headStartDeadlineNs - System.nanoTime()) / 1_000_000L;
+                                if (remainingMs > 0L) {
+                                    outcome = LanAdmissionController.awaitAdmissionBounded(context, store, ep.baseUrl, remainingMs);
+                                }
+                            }
+                            if (outcome != null) {
+                                if (outcome.isPositive() && outcome.getBinding() != null) {
+                                    promoteAdmittedLanIfAuto(store, ep.baseUrl, outcome.getBinding(), outcome.getRttMs());
+                                    admittedPrivate.add(ep.withLanBinding(outcome.getBinding()));
+                                    break;
+                                }
+                                if (outcome.getHardError() != null) {
+                                    throw outcome.getHardError();
+                                }
+                            }
+                        }
+                        // Non-blocking sweep in case a parallel probe succeeded while an earlier candidate consumed the budget.
+                        if (admittedPrivate.isEmpty()) {
+                            for (PocketHttp.Endpoint ep : sameSubnetPending) {
+                                LanAdmissionOutcome outcome = LanAdmissionController.peekOutcome(context, store, ep.baseUrl);
+                                if (outcome != null) {
+                                    if (outcome.isPositive() && outcome.getBinding() != null) {
+                                        promoteAdmittedLanIfAuto(store, ep.baseUrl, outcome.getBinding(), outcome.getRttMs());
+                                        admittedPrivate.add(ep.withLanBinding(outcome.getBinding()));
+                                        break;
+                                    }
+                                    if (outcome.getHardError() != null) {
+                                        throw outcome.getHardError();
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -822,13 +869,15 @@ final class PocketHttpRouting {
         long started = monotonicMs();
         HttpURLConnection conn = null;
         PocketHttpExchange.TailscalePreemptionGuard preemptionGuard = null;
+        int observedStatus = 0;
         try {
             conn = PocketHttpExchange.open(context, store, ep, MobileWireRoutes.HEALTH, "GET", connectMs, readMs);
             conn.setUseCaches(false);
             preemptionGuard = PocketHttpExchange.TailscalePreemptionGuard.arm(store, ep, conn);
-            int code = conn.getResponseCode();
+            observedStatus = conn.getResponseCode();
+            preemptionGuard.close();
             long elapsed = Math.max(1L, monotonicMs() - started);
-            if (code == 200) {
+            if (observedStatus == 200) {
                 JSONObject health = PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
                 if (!health.optBoolean("ok", false) || !"agent-pocket-gateway".equals(health.optString("app"))) {
                     return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "网关健康响应无效");
@@ -841,11 +890,11 @@ final class PocketHttpRouting {
                 PocketHttp.lastRttMs = elapsed;
                 return new PocketHttp.PingResult(true, kind, ep.channel, ep.baseUrl, elapsed, health.optString("version", ""), "");
             }
-            boolean hardAuth = code == 401 || code == 403 || code == 407;
-            return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "HTTP " + code, hardAuth);
+            boolean hardAuth = observedStatus == 401 || observedStatus == 403 || observedStatus == 407;
+            return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "HTTP " + observedStatus, hardAuth);
         } catch (Exception err) {
             long elapsed = Math.max(1L, monotonicMs() - started);
-            if (preemptionGuard != null && preemptionGuard.wasPreempted()) {
+            if (PocketHttpExchange.shouldReportTailscalePreemption(preemptionGuard, observedStatus, err)) {
                 return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "PREEMPTED_FOR_LAN", false);
             }
             if (ep.lanBinding != null) {
@@ -857,11 +906,14 @@ final class PocketHttpRouting {
                     LanAdmissionController.recordRuntimeConnectFailure(ep.lanBinding);
                 }
             }
-            boolean hard = PocketHttpExchange.isHardSecurityOrAuthError(err);
+            boolean hard = PocketHttpExchange.isHardSecurityOrAuthError(err)
+                    || observedStatus == 401 || observedStatus == 403 || observedStatus == 407;
             String reason = ((err instanceof PocketHttp.ApiError || err instanceof PocketHttp.GatewayIdentityMismatchException)
                     && err.getMessage() != null && !err.getMessage().isEmpty())
                     ? err.getMessage()
-                    : PocketHttpJsonAndCrypto.diagnosticFailure(err);
+                    : (observedStatus >= 400 && observedStatus < 500
+                    ? "HTTP " + observedStatus
+                    : PocketHttpJsonAndCrypto.diagnosticFailure(err));
             return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", reason, hard);
         } finally {
             if (preemptionGuard != null) preemptionGuard.close();

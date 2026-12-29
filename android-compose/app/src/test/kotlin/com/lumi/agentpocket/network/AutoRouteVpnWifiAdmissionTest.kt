@@ -1380,4 +1380,243 @@ class AutoRouteVpnWifiAdmissionTest {
             )
         )
     }
+
+    @Test
+    fun b0_9_coldAuditRegressionsHardErrorsGuardRaceManualStreamAndSharedBudget() {
+        val homeGwId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        val tsRemote = "https://home-pc.tail12345.ts.net"
+        val homeLan1 = "http://192.168.1.6:8899"
+        val homeLan2 = "https://192.168.1.7:8899"
+        val tsEp = PocketHttp.Endpoint(tsRemote, "lan")
+        val guardStore = InMemoryRouteStore("audit-guard-host", mapOf("net_mode" to "auto"))
+
+        // 1. P0 regression: Preemption firing concurrently with 401/403/429/TLS/GatewayIdentityMismatch
+        //    MUST NEVER mask the hard error as TailscalePreemptedForLanException!
+        val fakeDisconnects = AtomicInteger(0)
+        val probeConn = object : HttpURLConnection(URL("$tsRemote/api/health")) {
+            override fun connect() {}
+            override fun disconnect() { fakeDisconnects.incrementAndGet() }
+            override fun usingProxy(): Boolean = false
+        }
+        val armedGuard = PocketHttpExchange.TailscalePreemptionGuard.arm(guardStore, tsEp, probeConn)
+        LocalWifiTracker.setTestSnapshotForTests(
+            wifiSnapshot(gen = 201L, wifiHandle = 9201L, defaultHandle = 9201L, vpnActive = false),
+            LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED,
+        )
+        assertTrue(armedGuard.wasPreempted())
+        assertFalse(
+            "HTTP 401 status must never be reported as preemption",
+            PocketHttpExchange.shouldReportTailscalePreemption(armedGuard, 401, IOException("stream closed")),
+        )
+        assertFalse(
+            "ApiError(401) must never be reported as preemption",
+            PocketHttpExchange.shouldReportTailscalePreemption(
+                armedGuard, 0, PocketHttp.ApiError(401, JSONObject().put("message", "unauthorized"), false, "lan"),
+            ),
+        )
+        assertFalse(
+            "ApiError(429) must never be reported as preemption",
+            PocketHttpExchange.shouldReportTailscalePreemption(
+                armedGuard, 429, PocketHttp.ApiError(429, JSONObject().put("message", "rate limited"), false, "lan"),
+            ),
+        )
+        assertFalse(
+            "GatewayIdentityMismatchException must never be reported as preemption",
+            PocketHttpExchange.shouldReportTailscalePreemption(
+                armedGuard, 200, PocketHttp.GatewayIdentityMismatchException("wrong gateway"),
+            ),
+        )
+        assertFalse(
+            "SSLHandshakeException must never be reported as preemption",
+            PocketHttpExchange.shouldReportTailscalePreemption(
+                armedGuard, 0, javax.net.ssl.SSLHandshakeException("cert mismatch"),
+            ),
+        )
+        assertTrue(
+            "Plain connect/socket interruption during preemption is still reported as preemption",
+            PocketHttpExchange.shouldReportTailscalePreemption(armedGuard, 0, java.net.SocketException("Socket closed")),
+        )
+        armedGuard.close()
+
+        // Real writeRequestBody behavior: TLS handshake failure during CONNECT concurrent with VPN drop
+        // MUST surface SSLHandshakeException (hard stop), NOT TailscalePreemptedForLanException!
+        val tlsConn = object : HttpURLConnection(URL("$tsRemote/api/agents/sessions/s1/messages")) {
+            override fun connect() {
+                LocalWifiTracker.setTestSnapshotForTests(
+                    wifiSnapshot(gen = 202L, wifiHandle = 9202L, defaultHandle = 9202L, vpnActive = false),
+                    LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED,
+                )
+                throw javax.net.ssl.SSLHandshakeException("pinned cert mismatch")
+            }
+            override fun disconnect() {}
+            override fun usingProxy(): Boolean = false
+        }
+        try {
+            PocketHttpExchange.writeRequestBody(
+                guardStore, tsEp, "POST", tlsConn, "{\"text\":\"hi\"}".toByteArray(), BooleanSupplier { true },
+            )
+            fail("Expected SSLHandshakeException wrapped in RequestNotForwarded")
+        } catch (err: PocketHttp.RequestNotForwarded) {
+            assertFalse("TLS failure must not become TailscalePreemptedForLanException", PocketHttpExchange.isTailscalePreempted(err))
+            assertTrue("TLS failure must remain hard security error", PocketHttpExchange.isHardSecurityOrAuthError(err))
+            assertTrue(err.cause is javax.net.ssl.SSLHandshakeException)
+        }
+
+        // 2. P1 #1 regression: Synchronized TailscalePreemptionGuard eliminates the armed-check-then-pause race.
+        //    (a) If preemption callback enters disconnect() as connect() finishes, disarmAndCheckPreempted() waits
+        //        for disconnect() to finish and aborts BEFORE getOutputStream() writes any bytes!
+        val disconnectEntered = CountDownLatch(1)
+        val allowDisconnectFinish = CountDownLatch(1)
+        val bodyWritten = java.util.concurrent.atomic.AtomicBoolean(false)
+        val raceDisconnects = AtomicInteger(0)
+        val raceConn = object : HttpURLConnection(URL("$tsRemote/api/agents/sessions/s1/messages")) {
+            override fun connect() {
+                val t = Thread {
+                    LocalWifiTracker.setTestSnapshotForTests(
+                        wifiSnapshot(gen = 203L, wifiHandle = 9203L, defaultHandle = 9203L, vpnActive = false),
+                        LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED,
+                    )
+                }
+                t.start()
+                assertTrue(disconnectEntered.await(2, TimeUnit.SECONDS))
+                // Release disconnect slightly later so disarmAndCheckPreempted() must wait on guard lock.
+                Thread {
+                    Thread.sleep(60L)
+                    allowDisconnectFinish.countDown()
+                }.start()
+            }
+            override fun disconnect() {
+                raceDisconnects.incrementAndGet()
+                disconnectEntered.countDown()
+                allowDisconnectFinish.await(2, TimeUnit.SECONDS)
+            }
+            override fun getOutputStream(): java.io.OutputStream {
+                bodyWritten.set(true)
+                return java.io.ByteArrayOutputStream()
+            }
+            override fun usingProxy(): Boolean = false
+        }
+        try {
+            PocketHttpExchange.writeRequestBody(
+                guardStore, tsEp, "POST", raceConn, "{\"text\":\"race\"}".toByteArray(), BooleanSupplier { true },
+            )
+            fail("Expected pre-write TailscalePreemptedForLanException")
+        } catch (err: PocketHttp.RequestNotForwarded) {
+            assertTrue(PocketHttpExchange.isTailscalePreempted(err))
+            assertFalse("getOutputStream must never run after in-flight preemption disconnect", bodyWritten.get())
+            assertEquals(1, raceDisconnects.get())
+        }
+
+        //    (b) Once disarmAndCheckPreempted() returns false and getOutputStream() runs, no topology event can disconnect!
+        val postWriteDisconnects = AtomicInteger(0)
+        val outBuf = java.io.ByteArrayOutputStream()
+        val safeWriteConn = object : HttpURLConnection(URL("$tsRemote/api/agents/sessions/s1/messages")) {
+            override fun connect() {}
+            override fun disconnect() { postWriteDisconnects.incrementAndGet() }
+            override fun getOutputStream(): java.io.OutputStream {
+                // Fire VPN drop while write body is in flight: guard is already atomically disarmed.
+                LocalWifiTracker.setTestSnapshotForTests(
+                    wifiSnapshot(gen = 204L, wifiHandle = 9204L, defaultHandle = 9204L, vpnActive = false),
+                    LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED,
+                )
+                return outBuf
+            }
+            override fun usingProxy(): Boolean = false
+        }
+        PocketHttpExchange.writeRequestBody(
+            guardStore, tsEp, "POST", safeWriteConn, "{\"text\":\"safe\"}".toByteArray(), BooleanSupplier { true },
+        )
+        assertEquals(0, postWriteDisconnects.get())
+        assertEquals("{\"text\":\"safe\"}", outBuf.toString("UTF-8"))
+
+        // 3. P1 #2 regression: Manual Tailscale mode MUST NOT preempt SSE stream on VPN drop; auto mode DOES.
+        val vpnDropSnap = wifiSnapshot(gen = 205L, wifiHandle = 9205L, defaultHandle = 9205L, vpnActive = false)
+        val autoStore = InMemoryRouteStore("stream-auto", mapOf("net_mode" to "auto"))
+        val manualLanStore = InMemoryRouteStore("stream-manual-lan", mapOf("net_mode" to "lan"))
+        val manualPubStore = InMemoryRouteStore("stream-manual-pub", mapOf("net_mode" to "public"))
+        val manualTsStore = InMemoryRouteStore("stream-manual-ts", mapOf("net_mode" to "tailscale"))
+        assertTrue(
+            PocketStreamClient.shouldPreemptTailscaleStreamOnVpnDrop(
+                autoStore, null, tsEp, LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED, vpnDropSnap,
+            )
+        )
+        assertFalse(
+            "Manual lan/tailscale mode must not preempt SSE stream",
+            PocketStreamClient.shouldPreemptTailscaleStreamOnVpnDrop(
+                manualLanStore, null, tsEp, LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED, vpnDropSnap,
+            ),
+        )
+        assertFalse(
+            "Manual tailscale mode must not preempt SSE stream",
+            PocketStreamClient.shouldPreemptTailscaleStreamOnVpnDrop(
+                manualTsStore, null, tsEp, LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED, vpnDropSnap,
+            ),
+        )
+        assertFalse(
+            "Manual public mode must not preempt SSE stream",
+            PocketStreamClient.shouldPreemptTailscaleStreamOnVpnDrop(
+                manualPubStore, null, tsEp, LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED, vpnDropSnap,
+            ),
+        )
+        assertFalse(
+            "Pending-endpoint stream must not preempt",
+            PocketStreamClient.shouldPreemptTailscaleStreamOnVpnDrop(
+                autoStore, tsEp, tsEp, LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED, vpnDropSnap,
+            ),
+        )
+
+        // 4. P1 #3 regression: Two same-subnet private LAN candidates share ONE 350ms total head-start budget (never 700ms).
+        LanAdmissionController.resetAllForTests()
+        val bothEntered = CountDownLatch(2)
+        val releaseBoth = CountDownLatch(1)
+        val dualProbes = AtomicInteger(0)
+        LocalWifiTracker.setTestSnapshotForTests(
+            wifiSnapshot(
+                gen = 206L,
+                wifiHandle = 9206L,
+                defaultHandle = 9306L,
+                vpnActive = true,
+                subnetOctets = byteArrayOf(192.toByte(), 168.toByte(), 1, 0),
+            )
+        )
+        LanAdmissionController.configureForTests(
+            testOpener = object : BoundConnectionOpener {
+                override fun open(
+                    url: String, mode: LanBindingMode, network: Network?, networkHandle: Long, connectTimeoutMs: Int, readTimeoutMs: Int
+                ): HttpURLConnection {
+                    dualProbes.incrementAndGet()
+                    bothEntered.countDown()
+                    releaseBoth.await(3, TimeUnit.SECONDS)
+                    throw java.net.ConnectException("Unreachable same-subnet candidate")
+                }
+            },
+            requireRealNetwork = false,
+        )
+        val dualLanStore = InMemoryRouteStore(
+            "dual-same-subnet",
+            mapOf(
+                "net_mode" to "auto",
+                "host_gateway_id" to homeGwId,
+                "lan_base" to homeLan1,
+                "public_base" to homeLan2,
+                "tailscale_base" to tsRemote,
+                "last_good_base" to tsRemote,
+                "last_good_channel" to "lan",
+                "app_key" to "secret-home-key-12345",
+            ),
+        )
+        val tStart = System.nanoTime()
+        val dualRoutes = PocketHttpRouting.orderedCandidatesForRequest(null, dualLanStore)
+        val dualElapsedMs = (System.nanoTime() - tStart) / 1_000_000L
+        assertEquals(listOf(tsRemote), dualRoutes.map { it.baseUrl })
+        assertTrue(
+            "Two same-subnet private LANs must share a single 350ms budget, not stack to 700ms (was ${dualElapsedMs}ms)",
+            dualElapsedMs < 600L,
+        )
+        assertTrue("Both same-subnet probes must run in parallel", bothEntered.await(2, TimeUnit.SECONDS))
+        releaseBoth.countDown()
+        assertEquals(LanAdmissionState.NEGATIVE_UNREACHABLE, LanAdmissionController.awaitAdmission(null, dualLanStore, homeLan1).state)
+        assertEquals(LanAdmissionState.NEGATIVE_UNREACHABLE, LanAdmissionController.awaitAdmission(null, dualLanStore, homeLan2).state)
+        assertEquals(2, dualProbes.get())
+    }
 }
