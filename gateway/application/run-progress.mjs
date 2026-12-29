@@ -1,5 +1,6 @@
 import { boundedWireObject } from "../shared/common.mjs";
 import { dateStamp, words } from "../shared/text-and-date.mjs";
+import { normalizeWaitTimers, primaryWaitTimer } from "../contracts/wait-timers.mjs";
 
 export const running = session => session?.status === "running" || Boolean(session?.currentTurnId);
 const openStates = new Set(["running", "scheduled", "waiting"]);
@@ -35,6 +36,7 @@ export function activityValue(row, owner) {
 export function progressFrame(data, extension) {
   const frame = {
     ...data,
+    waitTimers: normalizeWaitTimers(data.waitTimers),
     activities: data.activities?.slice(-40),
     steps: data.steps?.slice(0, 20),
     subagents: data.subagents?.slice(0, 12),
@@ -66,6 +68,7 @@ export function progressFrame(data, extension) {
     else if (frame.subagents) delete frame.subagents;
     else if (extension?.key && Object.hasOwn(frame, extension.key)) delete frame[extension.key];
     else if (frame.extensions) delete frame.extensions;
+    else if (frame.waitTimers.length > 1) frame.waitTimers.pop();
     else if (frame.goal?.detail) frame.goal = { ...frame.goal, detail: undefined };
     else if (frame.activities?.length) frame.activities.shift();
     else if (frame.steps?.length) {
@@ -73,7 +76,7 @@ export function progressFrame(data, extension) {
       frame.steps.splice(removable, 1);
     } else break;
   }
-  for (const key of ["activities", "steps", "subagents", "pastGoals"]) if (!frame[key]?.length) delete frame[key];
+  for (const key of ["activities", "steps", "subagents", "pastGoals", "waitTimers"]) if (!frame[key]?.length) delete frame[key];
   return frame;
 }
 
@@ -102,8 +105,12 @@ export function buildProgress(session, source, live, policy = {}) {
     (plan?.approvalResolvedAt && localApproval?.at && plan.approvalResolvedAt >= localApproval.at ? undefined : localApproval) : undefined;
   const steps = plan?.steps ?? local?.steps;
   const currentStep = steps?.find(item => item.status === "in_progress");
-  const waitReason = status === "waiting" || status === "queued" ? "queued" : status === "running"
-    ? pendingApproval ? "approval" : local?.waitingForAgent ? "subagent" : task || local?.waitReason === "tool" ? "tool" : "thinking" : undefined;
+  const waitTimers = normalizeWaitTimers(local?.waitTimers);
+  const timer = primaryWaitTimer(waitTimers);
+  const timerReason = timer?.kind === "wait_agent" ? "subagent" : timer?.kind === "wait_command" ? "tool" : "timer";
+  const waitReason = pendingApproval ? "approval" : timer ? timerReason
+    : status === "waiting" || status === "queued" ? "queued" : status === "running"
+    ? local?.waitingForAgent ? "subagent" : task || local?.waitReason === "tool" ? "tool" : "thinking" : undefined;
   const event = [local?.lastEventAt, plan?.lastEventAt,
     ...activities.map(row => row.at)].filter(Boolean).sort().at(-1);
   const liveNote = policy.commentaryInProgress && status === "running" && live?.activeTurnId === turnId
@@ -127,7 +134,7 @@ export function buildProgress(session, source, live, policy = {}) {
   return progressFrame({ schemaVersion: 2, sessionId, platform, turnId: words(turnId, 128), status,
     turnStartedAt: started, activeStepStartedAt: dateStamp(local?.activeStepStartedAt ?? activeTool?.at ?? currentStep?.startedAt),
     lastEventAt: event, updatedAt: event ?? started,
-    waitReason, waitDetail: words(pendingApproval?.title ?? (waitReason === "subagent" ? "等待子代理返回"
+    waitTimers, waitReason, waitDetail: words(pendingApproval?.title ?? timer?.label ?? (waitReason === "subagent" ? "等待子代理返回"
       : waitReason === "queued" ? "等待当前队列" : task?.title ?? local?.focus), 72),
     headline, phase: local?.phase, goal: local?.goal, ...(pastGoals ? { pastGoals } : {}), focus, pendingApproval,
     ...(backgroundTaskCount ? { backgroundTaskCount } : {}),

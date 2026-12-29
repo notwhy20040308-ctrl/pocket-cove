@@ -1692,6 +1692,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       const parse = (record, offset) => codexProgressRecord(record, offset, id);
       const trace = (await progressSource(data.rolloutReader(row.file), row.scope + ":progress", { parse })).turn?.snapshot();
       if (!trace || trace.ended || (session.currentTurnId && trace.nativeTurn && session.currentTurnId !== trace.nativeTurn)) return undefined;
+      // A partial tail without a turn boundary cannot prove that an unmatched call is still open.
+      if (!trace.active && !trace.nativeTurn) delete trace.waitTimers;
       const goal = progressMetadata.readGoal(id);
       const { at, ...details } = goal ?? {};
       return { ...trace, goal: details.title ? details : trace.goal,

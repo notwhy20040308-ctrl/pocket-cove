@@ -1,4 +1,7 @@
 import { sha } from "../../shared/common.mjs";
+import { codexWaitTimer } from "../codex/wait-timers.mjs";
+import { scheduleTimer } from "../antigravity/wait-timers.mjs";
+import { normalizeWaitTimers } from "../../contracts/wait-timers.mjs";
 import { logChanges, logRecentRecords, statLog } from "./log-feed.mjs";
 import { approvalHint, normalizeSteps } from "../../application/run-progress.mjs";
 import { toolActivity } from "./tool-activity.mjs";
@@ -12,7 +15,7 @@ const callTypes = new Set(["function_call", "custom_tool_call"]);
 const resultTypes = new Set(["function_call_output", "custom_tool_call_output"]);
 const agentId = (raw) => typeof raw === "string" && /^[\w-]{1,128}$/.test(raw) ? raw : undefined;
 const agTool = new Set(["GENERIC", "TOOL_CALL", "TOOL_RESULT", "RUN_COMMAND", "COMMAND_STATUS", "MCP_TOOL",
-  "VIEW_FILE", "CODE_ACTION", "EDIT_FILE", "WRITE_FILE", "INVOKE_SUBAGENT"]);
+  "VIEW_FILE", "CODE_ACTION", "EDIT_FILE", "WRITE_FILE", "INVOKE_SUBAGENT", "SCHEDULE", "SCHEDULE_TASK"]);
 const agStates = { DONE: "returned", ERROR: "failed", FAILED: "failed", INVALID: "failed", CANCELED: "failed",
   RUNNING: "running", GENERATING: "running", PENDING: "scheduled", WAITING: "waiting", QUEUED: "scheduled" };
 const AG_MOBILE_PREFIX = /^\[来自手机 AgentPocket(?:\s*·\s*P-[0-9A-Z]+)?\]\s*/;
@@ -269,9 +272,10 @@ function toolSignal(id, name, raw, at, plannedIndex, background = false) {
   const title = toolDisplay(name, raw);
   const platform = background ? "antigravity" : "codex";
   const link = subagentCall(platform, name, args);
+  const timer = background ? scheduleTimer(method, args, id, at) : codexWaitTimer(method, args, id, at, title);
   return { id, name: words(name, 64), activity: { ...toolActivity(name, raw, title), ...(link && { subagentLink: link }) },
     spawnTitle: spawn ? toolText(args.Role ?? args.TypeName ?? args.nickname ?? args.role ?? args.task_name ?? args.agent_type) : undefined,
-    platform, title, at, plannedIndex,
+    platform, title, at, plannedIndex, ...(timer && { timer }),
     steps, focus, goal, phase: words(args.Mode ?? args.phase, 32), approval, wait, refs, spawn,
     backgroundWait: background ? antigravityBackgroundWait(method, args) : undefined,
     canDiff: background ? canAntigravityFileDiffCall(name, raw, args) : false,
@@ -377,6 +381,7 @@ export function antigravityToolResult(row) {
 
 export function foldTurn(start, retainedActivities = 96) {
   const tools = new Map(), expected = new Map(), agents = new Map();
+  let foregroundEnded = false;
   // A tail scan can start mid-turn. Only number activities when the start was observed.
   const ordinals = start?.boundary === "start" ? new Map() : null;
   function noteActivity(id) {
@@ -479,15 +484,31 @@ export function foldTurn(start, retainedActivities = 96) {
       state.extensions = { ...state.extensions, ...signal.extensions };
     }
     if (signal.boundary === "end") { state.active = false; state.ended = true; }
+    if (signal.foregroundEnded) foregroundEnded = true;
+    if (signal.calls?.length) foregroundEnded = false;
+  }
+  function scheduleCandidates() {
+    const rows = [];
+    for (const { call, taskId, state: status, resultObserved } of tools.values()) {
+      if (call.timer && call.platform === "antigravity" && status !== "failed") {
+        rows.push({ timer: call.timer, nativeId: call.nativeId, stepIndex: call.plannedIndex, taskId,
+          open: !state.ended && !foregroundEnded && !resultObserved });
+      }
+    }
+    return rows;
   }
   function snapshot(activityLimit = 40) {
-    const pending = [...tools.values()].filter(x => x.state === "running" || x.state === "waiting" && !x.call.backgroundWait);
+    const entries = [...tools.values()];
+    const waitTimers = state.ended || foregroundEnded ? [] : normalizeWaitTimers(entries
+      .filter(tool => !tool.resultObserved && tool.call.timer).map(tool => tool.call.timer));
+    const pending = entries.filter(x => x.state === "running" || x.state === "waiting" && !x.call.backgroundWait);
     const approval = pending.findLast(x => x.call.approval && (!state.userAt || x.at >= state.userAt))?.call.approval;
     const waiting = pending.findLast(x => x.call.wait);
     const ids = [...new Set([...agents.keys(), ...(waiting?.call.refs ?? [])])];
     return { ...state, ...(ordinals && { observedActivityCount: ordinals.size }),
+      ...(waitTimers.length && { waitTimers }),
       pendingApproval: approval, waitingForAgent: Boolean(waiting), agentIds: ids, subagents: [...agents.values()],
-      activities: [...tools.values()].slice(-activityLimit).map(({ call, resultId, resultObserved, taskId, ...item }) =>
+      activities: entries.slice(-activityLimit).map(({ call, resultId, resultObserved, taskId, ...item }) =>
         ({ ...item, ...(ordinals && { activityOrdinal: ordinals.get(item.id) }),
           ...(call.backgroundWait && { backgroundWait: call.backgroundWait }) })), changes: changes.snapshot() };
   }
@@ -498,7 +519,7 @@ export function foldTurn(start, retainedActivities = 96) {
     return entry && { kind: "tool", ...resultActivity(entry, row) };
   };
   const covers = offset => start?.offset === undefined || offset >= start.offset;
-  return { apply, snapshot, hasForegroundWork, activityFor, covers };
+  return { apply, snapshot, scheduleCandidates, hasForegroundWork, activityFor, covers };
 }
 
 export function progressLog(parser) {

@@ -670,10 +670,11 @@ internal fun applySessionSnapshotMetadata(
     val hasActiveBackground = !isSnapActive &&
         RunProgressModels.hasActiveBackgroundTasks(hydratedProgress) &&
         (refreshed == null || refreshed.backgroundActive || (hydratedProgress?.backgroundTaskCount ?: 0) > 0)
-    val effectiveProgress = if (isSnapActive || hasActiveBackground) hydratedProgress else null
+    val hasLiveSchedule = progressObj?.has("waitTimers") == true && RunProgressModels.hasActiveWaitTimers(hydratedProgress)
+    val effectiveProgress = if (isSnapActive || hasActiveBackground || hasLiveSchedule) hydratedProgress else null
     val effectiveSteps = if (isSnapActive) hydratedSteps else emptyList()
     val effectiveTools = if (isSnapActive || hasActiveBackground) hydratedTools else emptyList()
-    val archivedCompleted = if (!isSnapActive && !hasActiveBackground) {
+    val archivedCompleted = if (effectiveProgress == null) {
         val richCandidate = hydratedProgress?.takeIf { it.hasRichContent } ?: st.runProgress?.takeIf { it.hasRichContent }
         richCandidate?.copy(
             status = if (effectiveStatus == "error") "error" else "completed"

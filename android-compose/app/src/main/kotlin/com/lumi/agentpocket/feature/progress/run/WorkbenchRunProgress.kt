@@ -45,10 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -94,7 +91,7 @@ internal data class RunProgressHeaderColorSpec(
 )
 
 internal fun resolveRunProgressHeaderColorSpec(
-    @Suppress("UNUSED_PARAMETER") active: Boolean,
+    active: Boolean,
     needsAttention: Boolean,
     tokens: UiSkinTokens,
 ): RunProgressHeaderColorSpec {
@@ -111,8 +108,8 @@ internal fun resolveRunProgressHeaderColorSpec(
         resolveGlassMaterialSpec(GlassMaterialTier.INLAY_CONTROL, night, tokens.palette).inlayFill
     }
     return RunProgressHeaderColorSpec(
-        showStatusDot = needsAttention,
-        statusDotColor = if (needsAttention) tokens.colors.warn else Color.Transparent,
+        showStatusDot = active || needsAttention,
+        statusDotColor = if (needsAttention) tokens.colors.warn else tokens.colors.live,
         pauseEditTint = pauseTint,
         pauseEditBackground = pauseBg,
         pauseEditBorderColor = if (editorial) tokens.colors.divider else Color.Transparent,
@@ -171,7 +168,8 @@ fun StreamingProgressBar(
     val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(runProgress, liveTools)
     val hasCursorNotice = streamCursorNotice.requiresAttention
     val showApproval = compact && runProgress?.pendingApproval != null
-    if (!active && !hasBackgroundTasks && !hasCursorNotice && onPauseAndEdit == null && !showApproval) return
+    val timers = runProgress?.activeWaitTimers.orEmpty()
+    if (!active && timers.isEmpty() && !hasBackgroundTasks && !hasCursorNotice && onPauseAndEdit == null && !showApproval) return
 
     val appContext = LocalContext.current.applicationContext
     val haptics = LocalHapticFeedback.current
@@ -228,7 +226,8 @@ fun StreamingProgressBar(
     val hasExtensionCountdown = extensionBlocks.any { (ext, payload) ->
         ext.needsLiveCountdownTicker(payload, nowMs)
     }
-    val tick = ((active || hasBackgroundTasks) && (!compact || showCompactElapsed)) || hasExtensionCountdown
+    val tick = RunProgressModels.hasActiveCountdownTimer(runProgress) ||
+        ((active || hasBackgroundTasks) && (!compact || showCompactElapsed)) || hasExtensionCountdown
     LaunchedEffect(tick, runProgress?.turnStartedAt, runProgress?.lastEventAt, hasExtensionCountdown) {
         if (!tick) return@LaunchedEffect
         while (true) {
@@ -249,12 +248,14 @@ fun StreamingProgressBar(
     val subagents = runProgress?.subagents.orEmpty()
     val changes = runProgress?.changes?.takeIf { !it.isEmpty }
     val phaseLabel = localizedRunPhaseLabel(runProgress?.phase)
-    val hasExpandableContent = approval != null || goal != null || focus != null ||
+    val hasExpandableContent = timers.isNotEmpty() || approval != null || goal != null || focus != null ||
         effectiveSteps.isNotEmpty() || subagents.isNotEmpty() || effectiveTools.isNotEmpty() ||
         changes != null || extensionBlocks.isNotEmpty()
 
     val elapsedText = RunProgressModels.formatElapsedMmSs(runProgress?.turnStartedAt, nowMs)
-    val staleWait = active && RunProgressModels.isStaleWait(runProgress?.lastEventAt, nowMs)
+    val timer = runProgress?.primaryWaitTimer
+    val countdown = timer.runtimeCountdown(nowMs)
+    val staleWait = active && runProgress.staleDuringRun(nowMs)
     val staleWaitSec = if (staleWait) RunProgressModels.staleWaitSeconds(runProgress?.lastEventAt, nowMs) else 0L
     val pendingApprovalShort = stringResource(R.string.chat_progress_pending_approval_short)
     val waitingSecLabel = stringResource(R.string.chat_progress_waiting_response_sec, staleWaitSec)
@@ -267,14 +268,16 @@ fun StreamingProgressBar(
     }
 
     val needsAttention = hasCursorNotice || approval != null || staleWait
-    val waitMotion = rememberVisibleDecorativeMotion(active = staleWait || approval != null)
-    val dotAlphaState = rememberDecorativePhase(
-        enabled = waitMotion.enabled,
-        durationMillis = 900,
-        initialValue = 0.35f,
-    )
+    val summaryTint = when {
+        needsAttention -> warnColor
+        countdown != null -> skinTokens.colors.live
+        else -> accent
+    }
 
     val doneSteps = effectiveSteps.count { it.isDone }
+    val stepFraction = if (effectiveSteps.isEmpty()) null else doneSteps.toFloat() / effectiveSteps.size
+    val headerFraction = if (countdown != null) countdown.fraction else stepFraction
+    val scanning = (active || hasBackgroundTasks) && !needsAttention && countdown == null
     val fallbackCursorNotice = when (streamCursorNotice) {
         StreamCursorNoticeKind.NONE -> ""
         StreamCursorNoticeKind.RECONNECTING -> stringResource(R.string.chat_stream_reconnecting)
@@ -287,53 +290,54 @@ fun StreamingProgressBar(
         hasCursorNotice -> streamCursorStatus.ifBlank { fallbackCursorNotice }
         approval != null -> stringResource(R.string.chat_progress_pending_approval_headline, approval.title)
         staleWait && waitLabel.isNotBlank() -> waitLabel
+        timer != null -> timer.label.ifBlank { stringResource(R.string.chat_wait_scheduled) }
         else -> RunProgressModels.resolveCompactHeadline(runProgress, chatStatus, effectiveTools, planSteps)
     }
 
     if (compact) {
-        val dotTint = if (needsAttention) warnColor else accent
         val compactMod = with(surfaceProvider) {
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 34.dp)
                 .floatingOverlaySurface(
                     tokens = skinTokens,
-                    tint = dotTint,
+                    tint = summaryTint,
                     shape = skinTokens.shapes.card,
                 )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = compactMod
-                .clickable(role = Role.Button, onClick = onOpenFullSheet)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(dotTint),
-            )
-            Text(
-                text = headline,
-                color = if (needsAttention) warnColor else inkMain,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (showCompactElapsed && elapsedText.isNotEmpty()) {
-                Text(
-                    text = elapsedText,
-                    color = inkSub,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = TabularNumStyle,
-                )
+        Column(compactMod) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpenFullSheet)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                RuntimeIndicator(summaryTint, active || hasBackgroundTasks || needsAttention, countdown != null && !needsAttention)
+                RuntimeTransition(headline, Modifier.weight(1f)) { title ->
+                    Text(
+                        text = title,
+                        color = if (needsAttention) warnColor else inkMain,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (countdown != null) {
+                    CountdownBadge(countdown)
+                } else if (showCompactElapsed && elapsedText.isNotEmpty()) {
+                    Text(
+                        text = elapsedText,
+                        color = inkSub,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TabularNumStyle,
+                    )
+                }
+                RunProgressFullscreenIcon(tint = inkSub)
             }
-            RunProgressFullscreenIcon(tint = inkSub)
+            RuntimeTrack(summaryTint, headerFraction, scanning, Modifier.fillMaxWidth())
         }
         return
     }
@@ -403,30 +407,18 @@ fun StreamingProgressBar(
         val microRunningLabel = stringResource(R.string.chat_progress_micro_running)
         val microBackgroundLabel = stringResource(R.string.chat_progress_micro_background)
         val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
-        val activeSubagents = remember(subagents) {
-            subagents.count {
-                it.status.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "working")
-            }
-        }
-        val activeToolsCount = remember(effectiveTools) {
-            effectiveTools.count {
-                it.state.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "pending", "calling")
-            }
-        }
+        val activeSubagents = subagents.count { it.isWorking }
+        val action = effectiveTools.runningAction()
         val microToken = when {
+            countdown != null -> countdown.compact
+            timer != null -> timer.label.take(12)
             effectiveSteps.isNotEmpty() -> "$doneSteps/${effectiveSteps.size}"
             activeSubagents > 0 -> "✦ $activeSubagents"
-            hasBackgroundTasks && activeToolsCount > 0 -> "✦ $activeToolsCount"
+            action != null -> action
+            phaseLabel.isNotBlank() -> phaseLabel.take(8)
             hasBackgroundTasks -> microBackgroundLabel
-            phaseLabel.isNotBlank() && phaseLabel.length <= 6 -> phaseLabel
             else -> microRunningLabel
         }
-        val pulseMotion = rememberVisibleDecorativeMotion(active = active || hasBackgroundTasks)
-        val microDotAlpha = rememberDecorativePhase(
-            enabled = pulseMotion.enabled,
-            durationMillis = 1200,
-            initialValue = 0.45f,
-        )
         val microPillMod = with(surfaceProvider) {
             Modifier
                 .floatingOverlaySurface(
@@ -464,25 +456,20 @@ fun StreamingProgressBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.heightIn(min = 20.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.5.dp)
-                            .then(pulseMotion.modifier)
-                            .graphicsLayer { alpha = microDotAlpha?.value ?: 1f }
-                            .clip(CircleShape)
-                            .background(capsuleTint),
-                    )
-                    Text(
-                        text = microToken,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = inkMain,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                    if (compactElapsedText.isNotEmpty()) {
+                    RuntimeIndicator(summaryTint, active || hasBackgroundTasks, countdown != null)
+                    RuntimeTransition(microToken) { title ->
+                        Text(
+                            text = title,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = inkMain,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    if (countdown == null && compactElapsedText.isNotEmpty()) {
                         Text(
                             text = compactElapsedText,
                             fontSize = 10.5.sp,
@@ -575,17 +562,8 @@ fun StreamingProgressBar(
                     }
                     .padding(start = 11.dp, end = 11.dp, top = 4.dp, bottom = 7.dp)
             ) {
-                if (headerColors.showStatusDot) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .then(waitMotion.modifier)
-                            .graphicsLayer { alpha = dotAlphaState?.value ?: 1f }
-                            .clip(CircleShape)
-                            .background(headerColors.statusDotColor)
-                    )
-                    Spacer(Modifier.width(7.dp))
-                }
+                RuntimeIndicator(summaryTint, active || hasBackgroundTasks || needsAttention, countdown != null && !needsAttention)
+                Spacer(Modifier.width(6.dp))
                 if (approval != null) {
                     Text("!", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = headerColors.statusDotColor)
                     Spacer(Modifier.width(4.dp))
@@ -594,17 +572,19 @@ fun StreamingProgressBar(
                     Spacer(Modifier.width(5.dp))
                 }
                 val headlineInk = if (approval != null) headerColors.statusDotColor else inkMain
-                val formattedHeadline = rememberPreviewMarkdown(headline, night, headlineInk)
-                Text(
-                    text = formattedHeadline,
-                    fontSize = 11.5.sp,
-                    fontWeight = if (approval != null) FontWeight.SemiBold else FontWeight.Medium,
-                    color = headlineInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (elapsedText.isNotEmpty()) {
+                RuntimeTransition(headline, Modifier.weight(1f)) { title ->
+                    Text(
+                        text = rememberPreviewMarkdown(title, night, headlineInk),
+                        fontSize = 11.5.sp,
+                        fontWeight = if (approval != null) FontWeight.SemiBold else FontWeight.Medium,
+                        color = headlineInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (countdown != null) {
+                    CountdownBadge(countdown)
+                } else if (elapsedText.isNotEmpty()) {
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = elapsedText,
@@ -615,7 +595,7 @@ fun StreamingProgressBar(
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
-                if (effectiveSteps.isNotEmpty()) {
+                if (countdown == null && effectiveSteps.isNotEmpty()) {
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "$doneSteps/${effectiveSteps.size}",
@@ -711,8 +691,7 @@ fun StreamingProgressBar(
                     }
                 }
             }
-
-            // State 2 Inline Expanded Preview (height-capped + scrollable + natural 2-line wrapping)
+            RuntimeTrack(summaryTint, headerFraction, scanning, Modifier.fillMaxWidth())
             AnimatedVisibility(visible = expanded && hasExpandableContent) {
                 val inlinePillShape = skinTokens.shapes.chip
                 Column(
@@ -860,7 +839,7 @@ fun StreamingProgressBar(
                         }
                     }
 
-                    // B2. Extension Run-Progress Blocks (compact inline view)
+                    if (timers.isNotEmpty()) RunWaitTimersCard(timers, nowMs)
                     extensionBlocks.forEach { (ext, payload) ->
                         ext.InlineBlock(
                             payload = payload,
@@ -941,6 +920,7 @@ internal data class FusedRuntimeLipSpec(
     val isRunning: Boolean,
     val progressFraction: Float?,
     val canShowStop: Boolean,
+    val timer: RunProgressModels.WaitTimerItem? = null,
 )
 
 /**
@@ -965,12 +945,13 @@ internal fun ComposerFusedRuntimeLip(
     val density = LocalDensity.current
     val dragThresholdPx = with(density) { RunProgressDensityTier.DRAG_STEP_THRESHOLD_DP.dp.toPx() }
     val latestOnExpand = rememberUpdatedState(onExpandToL2)
-    val lipTint = if (spec.isGoal) tokens.colors.warn else tokens.colors.accent
+    val countdown = spec.timer.runtimeCountdown(rememberWaitTime(listOfNotNull(spec.timer)))
+    val lipTint = if (spec.isGoal && countdown == null) tokens.colors.warn else tokens.colors.accent
     val inkMain = tokens.colors.inkPrimary
     val inkSub = tokens.colors.inkSecondary
     val expandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
 
-    val pulseMotion = rememberVisibleDecorativeMotion(active = spec.isRunning)
+    val pulseMotion = rememberVisibleDecorativeMotion(active = spec.isRunning && countdown == null)
     val dotAlpha = rememberDecorativePhase(
         enabled = pulseMotion.enabled,
         durationMillis = 1300,
@@ -1014,7 +995,9 @@ internal fun ComposerFusedRuntimeLip(
             .clickable(role = Role.Button, onClick = onExpandToL2)
             .padding(start = 15.dp, end = 14.dp, top = 7.dp, bottom = 2.dp),
     ) {
-        if (spec.isGoal) {
+        if (countdown != null) {
+            RuntimeIndicator(tokens.colors.live, false, clock = true)
+        } else if (spec.isGoal) {
             RunProgressGoalIcon(
                 tint = lipTint,
                 modifier = Modifier
@@ -1032,19 +1015,22 @@ internal fun ComposerFusedRuntimeLip(
             )
         }
 
-        Text(
-            text = spec.tokenText,
-            fontSize = 10.5.sp,
-            lineHeight = 13.sp,
-            fontFamily = tokens.typography.metaFont,
-            fontWeight = FontWeight.SemiBold,
-            color = inkMain.copy(alpha = 0.88f),
-            maxLines = 1,
-            softWrap = false,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-        )
+        val token = countdown?.compact ?: spec.timer?.label?.take(12) ?: spec.tokenText
+        RuntimeTransition(token) { title ->
+            Text(
+                text = title,
+                fontSize = 10.5.sp,
+                lineHeight = 13.sp,
+                fontFamily = tokens.typography.metaFont,
+                fontWeight = FontWeight.SemiBold,
+                color = inkMain.copy(alpha = 0.88f),
+                maxLines = 1,
+                softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
 
-        if (!spec.turnStartedAt.isNullOrBlank()) {
+        if (spec.timer == null && !spec.turnStartedAt.isNullOrBlank()) {
             FusedLipElapsedText(
                 turnStartedAt = spec.turnStartedAt,
                 isRunning = spec.isRunning,
@@ -1052,45 +1038,8 @@ internal fun ComposerFusedRuntimeLip(
             )
         }
 
-        val trackColor = inkSub.copy(alpha = 0.16f)
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .height(2.dp),
-        ) {
-            val h = size.height
-            val r = CornerRadius(h * 0.5f, h * 0.5f)
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset.Zero,
-                size = Size(size.width, h),
-                cornerRadius = r,
-            )
-            val fraction = spec.progressFraction?.coerceIn(0.06f, 1f)
-            if (fraction != null) {
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(lipTint.copy(alpha = 0.88f), lipTint.copy(alpha = 0.45f)),
-                    ),
-                    topLeft = Offset.Zero,
-                    size = Size(size.width * fraction, h),
-                    cornerRadius = r,
-                )
-            } else {
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            lipTint.copy(alpha = 0.72f),
-                            lipTint.copy(alpha = 0.24f),
-                            Color.Transparent,
-                        ),
-                    ),
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, h),
-                    cornerRadius = r,
-                )
-            }
-        }
+        RuntimeTrack(lipTint, if (countdown != null) countdown.fraction else spec.progressFraction,
+            spec.isRunning && countdown == null, Modifier.weight(1f).height(2.dp))
 
         FusedLipTrailingControl(
             canShowStop = spec.canShowStop,

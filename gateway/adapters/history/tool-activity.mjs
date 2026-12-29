@@ -3,6 +3,7 @@ import { shortSubagentRole } from "../../application/run-progress.mjs";
 import { changesFromCall, shortName, toolArgs, toolText } from "./turn-changes.mjs";
 import { commandSummary, fileLabel, searchLabel, shellTools, summary } from "./command-summary.mjs";
 import { scriptSummary } from "./script-summary.mjs";
+import { sleepMs } from "../codex/wait-timers.mjs";
 
 const sensitive = /(?:password|passwd|credential|secret|api[_-]?key|app[_-]?key|access[_-]?token|bearer|private[_-]?key|(?:^|[\\/])\.env(?:\.|$))/i;
 const clean = value => typeof value === "string" && !sensitive.test(value) && !/[\x00-\x1f]/.test(value)
@@ -32,6 +33,14 @@ function patchActivity(text) {
 const shortTitle = value => typeof value === "string" && /^[\p{L}\p{N} 、，。·()（）-]{2,48}$/u.test(value) ? clean(value) : undefined;
 
 function genericTitle(short, args) {
+  if (short === "sleep") {
+    const ms = sleepMs(args);
+    if (!Number.isFinite(ms) || ms <= 0) return "休眠等待";
+    const duration = ms % 60000 === 0 ? ms / 60000 + "m" : ms % 1000 === 0 ? ms / 1000 + "s" : ms + "ms";
+    return "休眠等待 " + duration;
+  }
+  if (["wait_agent", "wait_agents", "wait_threads"].includes(short)) return "等待子代理";
+  if (short === "schedule" || short === "schedule_task") return "定时等待";
   const explicit = shortTitle(args.title);
   if (explicit) return explicit;
   const name = Object.hasOwn(toolNames, short) ? toolNames[short] : fileLabel(short) ? "调用 " + fileLabel(short) : "调用工具";
@@ -55,7 +64,7 @@ function nativeSummary(short, args, raw) {
     return commandSummary(source);
   }
   if (/search|^grep/i.test(short)) return summary("search", "搜索", searchLabel(toolText(args.query ?? args.Query ?? args.pattern ?? args.search_query?.[0]?.q)));
-  if (/agent/i.test(short)) {
+  if (short === "wait_threads" || /agent/i.test(short)) {
     const target = shortSubagentRole(clean(args.task_name), clean(args.nickname), clean(args.target));
     const verb = /spawn|invoke/.test(short) ? "唤起子代理" : /wait/.test(short) ? "等待子代理" : "子代理";
     return summary("agent", verb, target);

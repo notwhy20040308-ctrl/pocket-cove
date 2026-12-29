@@ -17,7 +17,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -115,24 +114,19 @@ internal fun TimelineStepBadge(
         modifier = Modifier
             .height(boxSize)
             .widthIn(min = boxSize)
-            .graphicsLayer {}
-            .then(motion.modifier)
-            .drawBehind {
-                val haloAlpha = haloAlphaState?.value ?: if (running) 0.28f else 0f
-                if (haloAlpha > 0f) {
-                    val radius = size.minDimension * 0.5f
-                    drawCircle(
-                        color = colors.haloColor.copy(alpha = haloAlpha * 0.42f),
-                        radius = radius
-                    )
-                    drawCircle(
-                        color = colors.haloColor.copy(alpha = haloAlpha),
-                        radius = radius - 0.5.dp.toPx(),
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                }
-            }
     ) {
+        if (running) {
+            Canvas(Modifier.matchParentSize().then(motion.modifier)) {
+                val haloAlpha = haloAlphaState?.value ?: 0.28f
+                val radius = size.minDimension * 0.5f
+                drawCircle(colors.haloColor.copy(alpha = haloAlpha * 0.42f), radius)
+                drawCircle(
+                    color = colors.haloColor.copy(alpha = haloAlpha),
+                    radius = radius - 0.5.dp.toPx(),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

@@ -127,7 +127,8 @@ internal fun RunProgressActivityPreview(
                         .fillMaxWidth()
                         .clickable(onClick = onOpenFullSheet)
                 ) {
-                    Text(glyph, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = col)
+                    if (step.isInProgress) RuntimeIndicator(col, true, modifier = Modifier.padding(top = 2.dp))
+                    else Text(glyph, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = col)
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = step.title,
@@ -147,8 +148,8 @@ internal fun RunProgressActivityPreview(
     if (subagents.isNotEmpty()) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(subagents, key = { it.id }) { sub ->
-                val col = if (sub.status == "running") accent else inkSub
-                val subElapsed = if (sub.status == "running") RunProgressModels.formatElapsedCompact(sub.startedAt, nowMs) else ""
+                val col = if (sub.isWorking) accent else inkSub
+                val subElapsed = if (sub.isWorking) RunProgressModels.formatElapsedCompact(sub.startedAt, nowMs) else ""
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -159,7 +160,7 @@ internal fun RunProgressActivityPreview(
                         .clickable(onClick = onOpenFullSheet)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(col))
+                    RuntimeIndicator(col, sub.isWorking)
                     Text(
                         text = if (subElapsed.isNotEmpty()) "${sub.label} \u00B7 $subElapsed" else sub.label,
                         fontSize = 10.5.sp,

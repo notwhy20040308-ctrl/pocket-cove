@@ -1424,4 +1424,10 @@
     <string name="project_board_feedback_source">回来源会话</string>
     <string name="project_board_feedback_desc">带着当前看板位置回到对话并预填草稿</string>
     <string name="project_board_feedback_draft_ready">已带入看板反馈草稿（未自动发送）</string>
+    <string name="chat_wait_sleep">休眠</string>
+    <string name="chat_wait_timer">定时</string>
+    <string name="chat_wait_left">剩余</string>
+    <string name="chat_wait_due">即将唤醒</string>
+    <string name="chat_wait_early">可提前唤醒</string>
+    <string name="chat_wait_scheduled">定时等待</string>
 </resources>

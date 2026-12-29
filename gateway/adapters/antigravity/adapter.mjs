@@ -32,6 +32,7 @@ import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
 import { createAntigravityReadIndex } from "./read-index-source.mjs";
 import { readAgyBackgroundTasks } from "./sqlite-fallback.mjs";
+import { activeScheduleTimers } from "./wait-timers.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
 import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, fullTranscriptStamp, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
 import { antigravityUserImages } from "./input-media.mjs";
@@ -345,7 +346,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const signal = antigravityTrace(value, offset);
       // A planner message may precede a background result in the same user turn.
       return signal?.boundary === "end"
-        ? { at: signal.at, ...(signal.goalCompleted ? { goalCompleted: true } : {}) }
+        ? { at: signal.at, foregroundEnded: true, ...(signal.goalCompleted ? { goalCompleted: true } : {}) }
         : signal;
     };
     if (!needsFullToolCalls(record)) return project(record);
@@ -1227,9 +1228,15 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const bgLatestAt = bgTimes.at(-1);
       const lastEventAt = [trace?.lastEventAt, sessionGoal?.updatedAt, pastGoals?.[0]?.completedAt, bgLatestAt].filter(Boolean).sort().at(-1);
       const foregroundRunning = Boolean(trace && !trace.ended) && (!session || running(session));
+      const waitTimers = activeScheduleTimers(progressState.turn?.scheduleCandidates() ?? [], bgTasks, foregroundRunning);
+      if (trace) {
+        delete trace.waitTimers;
+        if (waitTimers.length) trace.waitTimers = waitTimers;
+      }
       if (!foregroundRunning) {
         if (bgCount > 0) {
           return {
+            ...(waitTimers.length && { waitTimers }),
             activities: bgActivities,
             backgroundTaskCount: bgCount,
             headline: backgroundTaskHeadline(bgCount),

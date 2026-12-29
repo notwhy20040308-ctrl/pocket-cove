@@ -34,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,14 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -342,6 +338,8 @@ internal fun GoalTaskStatusCard(
     externalTier: RunProgressDensityTier? = null,
     onExternalTierChange: ((RunProgressDensityTier) -> Unit)? = null,
     renderMicroPillExternally: Boolean = true,
+    timers: List<RunProgressModels.WaitTimerItem> = emptyList(),
+    needsAttention: Boolean = false,
 ) {
     if (!cardState.active) return
 
@@ -386,7 +384,7 @@ internal fun GoalTaskStatusCard(
             updatePreferredTier(RunProgressDensityTier.INLINE_EXPANDED)
         }
     }
-    val goalNeedsAttention = cardState.goalStatusRaw in setOf("blocked", "failed")
+    val goalNeedsAttention = needsAttention || cardState.goalStatusRaw in setOf("blocked", "failed")
     val effectiveTier = RunProgressDensityTier.resolveEffectiveTier(
         preferred = if (compact && preferredTier == RunProgressDensityTier.MICRO_PILL) {
             RunProgressDensityTier.SUMMARY_BAR
@@ -437,11 +435,6 @@ internal fun GoalTaskStatusCard(
     val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = rememberUiSkinTokens(night = night, palette = palette)
     val beaconColor = if (skinTokens.capabilities.floatingChrome) skinTokens.colors.warn else skinTokens.colors.sealAccent
-    val beaconHaloColor = if (skinTokens.capabilities.floatingChrome) {
-        beaconColor.copy(alpha = if (night) 0.17f else 0.12f)
-    } else {
-        Color.Transparent
-    }
     val titleColor = skinTokens.colors.inkPrimary
     val secondaryColor = skinTokens.colors.inkSecondary
     val badgeInk = if (skinTokens.capabilities.floatingChrome) beaconColor else skinTokens.colors.inkPrimary
@@ -450,23 +443,16 @@ internal fun GoalTaskStatusCard(
     } else {
         skinTokens.colors.insetBg
     }
-    val progressTrack = skinTokens.colors.divider
-    val progressFill = beaconColor
+    val timer = timers.firstOrNull { it.hasCountdown } ?: timers.firstOrNull()
+    val nowMs = rememberWaitTime(timers)
+    val countdown = timer.runtimeCountdown(nowMs)
+    val live = cardState.isRunning || cardState.submitting || cardState.waitingOnSubagents
+    val signalTint = if (goalNeedsAttention) skinTokens.colors.warn else skinTokens.colors.live
     val stopBg = skinTokens.colors.danger
     val stopInk = skinTokens.colors.onAccent
     val dividerColor = skinTokens.colors.divider
 
     val reduceMotion = LocalReduceMotion.current
-    val motion = rememberVisibleDecorativeMotion(
-        reduceMotion = reduceMotion,
-        active = skinTokens.capabilities.floatingChrome && (cardState.isRunning || cardState.submitting || cardState.waitingOnSubagents),
-    )
-    val pulse = rememberDecorativePhase(
-        enabled = motion.enabled,
-        durationMillis = 1900,
-        initialValue = 0.52f,
-    )
-    val staticPulse = remember { mutableFloatStateOf(0.92f) }
 
     val surfaceShape = if (compact && !expanded) skinTokens.shapes.island else skinTokens.shapes.card
     val surfaceMod = with(surfaceProvider) {
@@ -521,9 +507,12 @@ internal fun GoalTaskStatusCard(
         val microGoalLabel = stringResource(R.string.chat_progress_micro_goal)
         val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
         val microMetric = when {
+            countdown != null -> countdown.compact
+            timer != null -> timer.label.take(12)
             cardState.totalSteps > 0 -> "${cardState.doneSteps}/${cardState.totalSteps}"
             cardState.activeSubagentCount > 0 -> "✦ ${cardState.activeSubagentCount}"
-            else -> microGoalLabel
+            live && !cardState.liveActivitySummary.isNullOrBlank() -> cardState.liveActivitySummary.take(12)
+            else -> cardState.phaseLabel ?: microGoalLabel
         }
         val microPillMod = with(surfaceProvider) {
             Modifier.floatingOverlaySurface(
@@ -561,27 +550,21 @@ internal fun GoalTaskStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.heightIn(min = 20.dp),
                 ) {
-                    GoalFlagIcon(
-                        tint = beaconColor,
-                        fillTint = beaconColor,
-                        pulseState = pulse ?: staticPulse,
-                        haloColor = beaconHaloColor,
-                        sizeDp = 13.dp,
-                        strokeWidthDp = 1.25.dp,
-                        modifier = Modifier.graphicsLayer {}.then(motion.modifier),
-                    )
-                    Text(
-                        text = microMetric,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontFamily = skinTokens.typography.metaFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = titleColor,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    if (showElapsed && !turnStartedAt.isNullOrBlank()) {
+                    RuntimeIndicator(signalTint, live || goalNeedsAttention, countdown != null && !goalNeedsAttention)
+                    RuntimeTransition(microMetric) { title ->
+                        Text(
+                            text = title,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            fontFamily = skinTokens.typography.metaFont,
+                            fontWeight = FontWeight.SemiBold,
+                            color = titleColor,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    if (countdown == null && showElapsed && !turnStartedAt.isNullOrBlank()) {
                         GoalCardElapsedTimeText(
                             turnStartedAt = turnStartedAt,
                             isRunning = cardState.isRunning,
@@ -646,16 +629,7 @@ internal fun GoalTaskStatusCard(
                     }
                     .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 4.dp)
             ) {
-                // Unified refined pennant flag emblem (pulse deferred strictly to isolated draw layer)
-                GoalFlagIcon(
-                    tint = beaconColor,
-                    fillTint = beaconColor,
-                    pulseState = pulse ?: staticPulse,
-                    haloColor = beaconHaloColor,
-                    sizeDp = 16.dp,
-                    strokeWidthDp = 1.35.dp,
-                    modifier = Modifier.graphicsLayer {}.then(motion.modifier),
-                )
+                RuntimeIndicator(signalTint, live || goalNeedsAttention, countdown != null && !goalNeedsAttention)
 
                 Spacer(Modifier.width(9.dp))
 
@@ -663,30 +637,34 @@ internal fun GoalTaskStatusCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    Text(
-                        text = collapsedTitle,
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        fontFamily = skinTokens.typography.titleFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (showStatusSubtitle && statusLine != null && (!compact || expanded)) {
+                    RuntimeTransition(collapsedTitle) { title ->
                         Text(
-                            text = statusLine,
-                            fontSize = 10.5.sp,
-                            lineHeight = 13.sp,
-                            color = badgeInk,
-                            fontWeight = FontWeight.Medium,
+                            text = title,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = skinTokens.typography.titleFont,
+                            fontWeight = FontWeight.SemiBold,
+                            color = titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (showStatusSubtitle && (!compact || expanded)) {
+                        RuntimeTransition(statusLine.orEmpty()) { subtitle ->
+                            Text(
+                                text = subtitle,
+                                fontSize = 10.5.sp,
+                                lineHeight = 13.sp,
+                                color = badgeInk,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
-                if (cardState.totalSteps > 0) {
+                if (countdown == null && cardState.totalSteps > 0) {
                     Spacer(Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
@@ -707,8 +685,8 @@ internal fun GoalTaskStatusCard(
                     }
                 }
 
-                // Isolated leaf ticker composable so the parent GoalTaskStatusCard never recomposes every second
-                if (showElapsed && !turnStartedAt.isNullOrBlank()) {
+                if (countdown != null) CountdownBadge(countdown)
+                else if (showElapsed && !turnStartedAt.isNullOrBlank()) {
                     GoalCardElapsedTimeText(
                         turnStartedAt = turnStartedAt,
                         isRunning = cardState.isRunning,
@@ -745,7 +723,8 @@ internal fun GoalTaskStatusCard(
                     GoalCardChevronIcon(expanded = expanded, tint = secondaryColor)
                 }
             }
-
+            RuntimeTrack(signalTint, if (countdown != null) countdown.fraction else cardState.stepProgressFraction,
+                live && !goalNeedsAttention && countdown == null, Modifier.fillMaxWidth())
             // Expanded Details Drawer (honors LocalReduceMotion)
             AnimatedVisibility(
                 visible = expanded,
@@ -770,25 +749,7 @@ internal fun GoalTaskStatusCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    // Slim progress bar when plan steps exist
-                    val fraction = cardState.stepProgressFraction
-                    if (fraction != null && cardState.totalSteps > 0) {
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                        ) {
-                            val r = CornerRadius(size.height / 2f, size.height / 2f)
-                            drawRoundRect(color = progressTrack, cornerRadius = r)
-                            if (fraction > 0f) {
-                                drawRoundRect(
-                                    color = progressFill,
-                                    size = Size((size.width * fraction).coerceAtLeast(size.height), size.height),
-                                    cornerRadius = r
-                                )
-                            }
-                        }
-                    }
+                    if (timers.isNotEmpty()) RunWaitTimersCard(timers, nowMs)
 
                     // Focus & phase chips
                     if (cardState.phaseLabel != null || cardState.focusText != null) {

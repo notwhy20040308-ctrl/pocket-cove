@@ -174,6 +174,14 @@ test("antigravityAdapter projects running background tasks while foreground stay
         type: "PLANNER_RESPONSE",
         source: "MODEL",
         status: "DONE",
+        tool_calls: [{ id: "alarm", name: "schedule", args: { DurationSeconds: "540", TimerCondition: '"never"' } }],
+        created_at: "2026-12-11T00:00:01.000Z",
+      }),
+      JSON.stringify({
+        step_index: 103,
+        type: "PLANNER_RESPONSE",
+        source: "MODEL",
+        status: "DONE",
         content: "done foreground reply",
         created_at: "2026-12-11T00:00:05.000Z",
       }),
@@ -193,12 +201,12 @@ test("antigravityAdapter projects running background tasks while foreground stay
     101,
     21,
     2,
-    metadataProto({ createdSec: 1796901000, toolName: "run_command" }),
+    metadataProto({ createdSec: 1796901000, toolName: "schedule", callId: "alarm" }),
     taskDetailsProto({
       id: `${convId}/task-101`,
       logUri: "file:///C:/Private/task-101.log",
-      description: "node --test a.test.mjs",
-      title: "Run suite A",
+      description: "Scheduled wake",
+      title: "Wake",
       backgroundedSec: 1796901002,
     })
   );
@@ -243,6 +251,10 @@ test("antigravityAdapter projects running background tasks while foreground stay
     const frame = buildProgress(page.session, rawProgress, undefined, {});
     assert.ok(frame);
     assert.equal(frame.status, "idle");
+    assert.equal(frame.waitReason, "timer");
+    assert.equal(frame.waitTimers[0].dueAt, "2026-12-11T00:09:01.000Z");
+    const foreground = await adapter.progress(convId, { ...page.session, status: "running" });
+    assert.deepEqual(foreground.waitTimers, frame.waitTimers);
     assert.equal(frame.backgroundTaskCount, 2);
     assert.equal(frame.headline, "后台 2 个任务进行中");
     assert.equal(frame.activities.length, 2);

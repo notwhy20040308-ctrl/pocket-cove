@@ -677,6 +677,7 @@ export function readAgyBackgroundTasks(file, limit = 16) {
         const createdNanos = meta ? nanos(nested(meta, 1)) : undefined;
         const toolCall = meta ? nested(meta, 4) : undefined;
         const toolName = toolCall ? utf8(field(toolCall, 2), 64) : undefined;
+        const callId = toolCall ? utf8(field(toolCall, 1), 115) : undefined;
         const startedNanos = bgNanos ?? createdNanos;
         const startedAtMs = startedNanos !== undefined ? Number(startedNanos / 1_000_000n) : undefined;
         const startedAt = Number.isFinite(startedAtMs) && startedAtMs > 0
@@ -688,6 +689,7 @@ export function readAgyBackgroundTasks(file, limit = 16) {
           shortId,
           stepIndex: row.idx,
           toolName: toolName || "background_task",
+          ...(callId && (toolName === "schedule" || toolName === "schedule_task") && { callId }),
           title: title || toolName || shortId,
           ...(description ? { description } : {}),
           ...(startedAt ? { startedAt } : {}),

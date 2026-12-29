@@ -848,7 +848,8 @@ internal class SessionStreamEventProcessor(
             } else {
                 current.liveSteerAvailable
             }
-            val hasBackgroundTasks = RunProgressModels.hasActiveBackgroundTasks(parsed)
+            val hasBackgroundTasks = RunProgressModels.hasActiveBackgroundTasks(parsed) ||
+                RunProgressModels.hasActiveWaitTimers(parsed)
             val effectiveRunProgress = if (progressActive || currentActive || hasBackgroundTasks) parsed else null
             val effectiveArchived = if (!progressActive && !currentActive && !hasBackgroundTasks && parsed.hasRichContent) parsed else current.lastCompletedRunProgress
             val compatSteps = if (effectiveRunProgress != null && effectiveRunProgress.steps.isNotEmpty()) {
@@ -978,7 +979,7 @@ internal class SessionStreamEventProcessor(
                         activities = current.liveTools
                     )
                 } else null
-                candidate?.copy(status = if (normalizedStatus == "error") "error" else "completed") ?: current.lastCompletedRunProgress
+                candidate?.copy(status = if (normalizedStatus == "error") "error" else "completed", waitTimers = emptyList()) ?: current.lastCompletedRunProgress
             } else current.lastCompletedRunProgress
             val explicitTurnId = if (confirmedInactive || isTerminalStopped) {
                 null
@@ -1009,7 +1010,10 @@ internal class SessionStreamEventProcessor(
                 RunProgressModels.hasActiveBackgroundTasks(current.runProgress, current.liveTools)
             val effectiveRunProgress = when {
                 active -> current.runProgress ?: restoredOnResume
+                isTerminalStopped -> current.runProgress?.takeIf { backgroundStillActive }?.copy(waitTimers = emptyList())
                 isUnknown || backgroundStillActive -> current.runProgress
+                normalizedStatus == "idle" && current.runProgress?.status == "idle" && incomingBackgroundActive != false &&
+                    incomingBackgroundTaskCount != 0 && RunProgressModels.hasActiveWaitTimers(current.runProgress) -> current.runProgress
                 else -> null
             }
             val effectiveTools = when {

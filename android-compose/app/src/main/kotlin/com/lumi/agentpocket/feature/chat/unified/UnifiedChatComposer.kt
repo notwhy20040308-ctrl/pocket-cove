@@ -327,9 +327,11 @@ internal fun BoxScope.UnifiedChatComposer(
             val microGoalLabel = stringResource(R.string.chat_progress_micro_goal)
             val streamActive = state.chatStatus in setOf("running", "waiting", "streaming", "in_progress")
             val hasBackgroundTasks = !streamActive && RunProgressModels.hasActiveBackgroundTasks(state.runProgress, state.liveTools)
+            val timer = state.runProgress?.primaryWaitTimer
+            val action = progressActivities(state.runProgress, state.liveTools).runningAction()
             val hasCursorNotice = state.streamCursorNotice.requiresAttention
-            val goalNeedsAttention = goalCardState.goalStatusRaw in setOf("blocked", "failed")
             val streamNeedsAttention = hasCursorNotice || state.runProgress?.pendingApproval != null
+            val goalNeedsAttention = streamNeedsAttention || goalCardState.goalStatusRaw in setOf("blocked", "failed")
 
             when {
                 goalCardState.active -> {
@@ -342,9 +344,11 @@ internal fun BoxScope.UnifiedChatComposer(
                         val token = when {
                             goalCardState.totalSteps > 0 -> "${goalCardState.doneSteps}/${goalCardState.totalSteps}"
                             goalCardState.activeSubagentCount > 0 -> "✦ ${goalCardState.activeSubagentCount}"
-                            else -> microGoalLabel
+                            action != null -> action
+                            else -> localizedRunPhaseLabel(state.runProgress?.phase).ifBlank { microGoalLabel }
                         }
                         FusedRuntimeLipSpec(
+                            timer = timer,
                             isGoal = true,
                             tokenText = token,
                             turnStartedAt = state.sessionGoal?.startedAt?.ifBlank { null } ?: state.runProgress?.turnStartedAt,
@@ -356,7 +360,7 @@ internal fun BoxScope.UnifiedChatComposer(
                         null
                     }
                 }
-                !goalCardState.suppressStreamingProgressBar && (streamActive || hasBackgroundTasks || hasCursorNotice) -> {
+                !goalCardState.suppressStreamingProgressBar && (streamActive || hasBackgroundTasks || hasCursorNotice || timer != null) -> {
                     val eff = RunProgressDensityTier.resolveEffectiveTier(
                         preferred = runProgressTier,
                         needsAttention = streamNeedsAttention,
@@ -365,20 +369,14 @@ internal fun BoxScope.UnifiedChatComposer(
                     if (eff == RunProgressDensityTier.MICRO_PILL) {
                         val effectiveSteps = progressSteps(state.runProgress, state.planSteps)
                         val doneSteps = effectiveSteps.count { it.isDone }
-                        val effectiveTools = progressActivities(state.runProgress, state.liveTools)
-                        val activeSubagents = state.runProgress?.subagents.orEmpty().count {
-                            it.status.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "working")
-                        }
-                        val activeToolsCount = effectiveTools.count {
-                            it.state.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "pending", "calling")
-                        }
+                        val activeSubagents = state.runProgress?.subagents.orEmpty().count { it.isWorking }
                         val phaseLabel = localizedRunPhaseLabel(state.runProgress?.phase)
                         val token = when {
                             effectiveSteps.isNotEmpty() -> "$doneSteps/${effectiveSteps.size}"
                             activeSubagents > 0 -> "✦ $activeSubagents"
-                            hasBackgroundTasks && activeToolsCount > 0 -> "✦ $activeToolsCount"
+                            action != null -> action
+                            phaseLabel.isNotBlank() -> phaseLabel.take(8)
                             hasBackgroundTasks -> microBackgroundLabel
-                            phaseLabel.isNotBlank() && phaseLabel.length <= 5 -> phaseLabel
                             else -> microRunningLabel
                         }
                         val progressFrac = if (effectiveSteps.isNotEmpty()) {
@@ -387,6 +385,7 @@ internal fun BoxScope.UnifiedChatComposer(
                             null
                         }
                         FusedRuntimeLipSpec(
+                            timer = timer,
                             isGoal = false,
                             tokenText = token,
                             turnStartedAt = state.runProgress?.turnStartedAt,
@@ -697,6 +696,8 @@ private fun UnifiedComposerAccessories(
             GoalTaskStatusCard(
                 sessionId = sessionId,
                 cardState = goalCardState,
+                timers = runProgress?.activeWaitTimers.orEmpty(),
+                needsAttention = streamCursorNotice.requiresAttention || runProgress?.pendingApproval != null,
                 turnStartedAt = sessionGoal?.startedAt?.ifBlank { null } ?: runProgress?.turnStartedAt,
                 paper = !tokens.capabilities.floatingChrome,
                 night = night,

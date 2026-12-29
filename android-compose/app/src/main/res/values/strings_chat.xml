@@ -1424,4 +1424,10 @@
     <string name="project_board_feedback_source">To Source Chat</string>
     <string name="project_board_feedback_desc">Return to chat with board feedback draft</string>
     <string name="project_board_feedback_draft_ready">Feedback draft prepared (not sent)</string>
+    <string name="chat_wait_sleep">Sleep</string>
+    <string name="chat_wait_timer">Timer</string>
+    <string name="chat_wait_left">Left</string>
+    <string name="chat_wait_due">Waking soon</string>
+    <string name="chat_wait_early">Can wake early</string>
+    <string name="chat_wait_scheduled">Scheduled wait</string>
 </resources>

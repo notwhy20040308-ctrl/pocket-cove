@@ -121,6 +121,7 @@ internal fun RunProgressInspectorContent(
     val pillShape: Shape = if (editorial) RoundedCornerShape(4.dp) else CircleShape
 
     val active = chatStatus in setOf("running", "waiting", "streaming")
+    val timers = snapshot?.activeWaitTimers.orEmpty()
     val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(snapshot, liveTools)
     val extensionBlocks = remember(snapshot?.platform, snapshot?.extensions) {
         PocketExtensionRegistry.matchingRunProgressBlocks(
@@ -132,8 +133,9 @@ internal fun RunProgressInspectorContent(
     val hasExtensionCountdown = extensionBlocks.any { (ext, payload) ->
         ext.needsLiveCountdownTicker(payload, nowMs)
     }
-    LaunchedEffect(active, hasBackgroundTasks, snapshot?.turnStartedAt, hasExtensionCountdown) {
-        while (active || hasBackgroundTasks || hasExtensionCountdown) {
+    val ticking = active || hasBackgroundTasks || hasExtensionCountdown || RunProgressModels.hasActiveCountdownTimer(snapshot)
+    LaunchedEffect(ticking, snapshot?.turnStartedAt) {
+        while (ticking) {
             nowMs = System.currentTimeMillis()
             delay(1000L)
         }
@@ -230,7 +232,7 @@ internal fun RunProgressInspectorContent(
     val changesChipTitle = changes?.summaryChipLabel().orEmpty().ifBlank { sheetTitle }
 
     val compoundPreviews = remember(
-        approval, goal, focus, extensionBlocks.size, steps.size, changes, subagents.size,
+        approval, goal, focus, timers, extensionBlocks.size, steps.size, changes, subagents.size,
         activityGroups, expandedGroupKeys, sheetTitle, goalSectionTitle,
         stepsSectionTitle, subagentsSectionTitle, toolActivitiesTitle, changesChipTitle
     ) {
@@ -239,6 +241,7 @@ internal fun RunProgressInspectorContent(
             if (approval != null) add(FastScrollPreview("!", approval.title.ifBlank { sheetTitle }))
             if (goal != null) add(FastScrollPreview("◎", goal.title.ifBlank { goalSectionTitle }))
             if (focus != null) add(FastScrollPreview("●", focus))
+            if (timers.isNotEmpty()) add(FastScrollPreview("◷", timers.first().label))
             repeat(extensionBlocks.size) { add(FastScrollPreview("·", sheetTitle)) }
             if (steps.isNotEmpty()) add(FastScrollPreview("${steps.count { it.isDone }}/${steps.size}", stepsSectionTitle))
             if (changes != null) add(FastScrollPreview("±", changesChipTitle))
@@ -325,6 +328,7 @@ internal fun RunProgressInspectorContent(
                             ) {
                                 Text(
                                     text = when {
+                                        timers.isNotEmpty() -> stringResource(R.string.chat_wait_scheduled)
                                         active && elapsedText.isNotEmpty() -> stringResource(R.string.chat_progress_status_running_elapsed, elapsedText)
                                         active -> stringResource(R.string.chat_progress_status_running)
                                         hasBackgroundTasks && backgroundCount > 0 && elapsedText.isNotEmpty() -> "后台 $backgroundCount 个任务 · $elapsedText"
@@ -460,7 +464,11 @@ internal fun RunProgressInspectorContent(
                 }
             }
 
-            // 2b. Extension Run-Progress Detail Blocks
+            if (timers.isNotEmpty()) {
+                item(key = "waitTimers") {
+                    Box(Modifier.padding(bottom = 12.dp)) { RunWaitTimersCard(timers, nowMs) }
+                }
+            }
             extensionBlocks.forEach { (ext, payload) ->
                 item(key = "ext:${ext.extensionKey}") {
                     Box(modifier = Modifier.padding(bottom = 12.dp)) {
@@ -515,7 +523,8 @@ internal fun RunProgressInspectorContent(
                                         else -> "○" to inkSub
                                     }
                                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-                                        Text(glyph, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = col)
+                                        if (step.isInProgress) RuntimeIndicator(col, true, modifier = Modifier.padding(top = 3.dp))
+                                        else Text(glyph, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = col)
                                         Spacer(Modifier.width(8.dp))
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
@@ -571,10 +580,10 @@ internal fun RunProgressInspectorContent(
                                 color = inkMain
                             )
                             subagents.forEach { sub ->
-                                val col = if (sub.status == "running") liveCol else inkSub
-                                val subElapsed = if (sub.status == "running") RunProgressModels.formatElapsedCompact(sub.startedAt, nowMs) else ""
+                                val col = if (sub.isWorking) liveCol else inkSub
+                                val subElapsed = if (sub.isWorking) RunProgressModels.formatElapsedCompact(sub.startedAt, nowMs) else ""
                                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Box(Modifier.padding(top = 5.dp).size(7.dp).clip(CircleShape).background(col))
+                                    RuntimeIndicator(col, sub.isWorking, modifier = Modifier.padding(top = 3.dp))
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                             Text(sub.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = inkMain, modifier = Modifier.weight(1f))
@@ -639,7 +648,7 @@ internal fun RunProgressInspectorContent(
                 }
             }
 
-            if (approval == null && goal == null && focus == null && extensionBlocks.isEmpty() && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {
+            if (approval == null && goal == null && focus == null && timers.isEmpty() && extensionBlocks.isEmpty() && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {
                 item(key = "empty") {
                     Surface(
                         shape = compactCardShape,
