@@ -116,11 +116,11 @@ class HubOverviewTest {
             BatchTrainItem("B$day", "p", "批次", status = "released", updatedAt = "2026-11-0${day}T12:00:00Z",
                 issueIds = listOf("b", "a", "b", "missing"))
         } + BatchTrainItem("open", "p", "开发中")
-        val issues = listOf(IssueItem("a", "p", "甲"), IssueItem("b", "p", "乙"), IssueItem("a", "other", "另一工程"))
+        val issues = listOf(IssueItem("a", "p", "甲"), IssueItem("b", "p", "乙"))
         val overview = BacklogModels.hubOverview(issues, emptyList(), batches)
         assertEquals(listOf("open"), overview.activeBatches.map { it.id })
         assertEquals(listOf("B7", "B6", "B5", "B4", "B3"), overview.releases.map { it.batch.id })
-        assertEquals(listOf("乙", "甲", "missing"), overview.releases.first().issueTitles)
+        assertEquals(listOf("b · 乙", "a · 甲", "missing"), overview.releases.first().issueTitles)
     }
 
     @Test fun ideaPreviewSummaryFiltersLocalFilesystemPathsWithoutLosingHumanNotes() {

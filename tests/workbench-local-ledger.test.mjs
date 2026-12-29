@@ -83,3 +83,22 @@ test("batch membership and L1/L2/release transitions update issues and batch ato
   assert.ok(issues().filter(i=>i.project==="p").every(i=>i.status==="pending_acceptance"));
   assert.equal(issues().find(i=>i.id===foreign).status,"open");
 });
+
+import { DatabaseSync } from "node:sqlite";
+
+test("imported project keys can be patched while local allocation follows the original issue sequence", t => {
+  const dir = mkdtempSync(join(tmpdir(),"issue-alias-"));
+  const file = join(dir,"ledger.sqlite");
+  const store = openLocalLedger(file);
+  t.after(() => { store.close(); rmSync(dir,{recursive:true,force:true}); });
+  const create = () => store.handle("POST","/api/issues",{project:"sample",title:"Example",severity:"p1"}).body.issue;
+  const original = create();
+  const db = new DatabaseSync(file);
+  try {
+    for (const [index,id] of ["XY-100000","AB2-123456","ABCD1234-9"].entries()) {
+      db.prepare("INSERT INTO hub_records VALUES(?,?,?,?,?)").run("issues",index+2,id,"sample",JSON.stringify({...original,id}));
+      assert.equal(store.handle("PATCH","/api/issues/"+id,{title:"updated"}).body.issue.id,id);
+    }
+  } finally { db.close(); }
+  assert.equal(create().id,"ISS-005");
+});

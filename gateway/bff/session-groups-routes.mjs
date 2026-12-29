@@ -57,7 +57,7 @@ async function defaultRunEphemeralCodex(config, payload) {
 }
 
 export function sessionGroupsRoutes(config, { coordination, lifecycle, pendingSessions = () => undefined, ephemeralPlanner }) {
-  const store = sessionGroups(join(config.stateDir, "session-groups.sqlite"));
+  const store = sessionGroups(join(config.stateDir, "session-groups.sqlite"), config.issuePrefixes);
   const streams = new Set();
   const directory = async snapshot => (await coordination.projectDirectory("all", 300, { includeSubagents: true }, Object.keys(snapshot.assignments))).sessions;
   const archive = groupArchive({ store, coordination, lifecycle, pendingSessions, directory });
@@ -72,7 +72,7 @@ export function sessionGroupsRoutes(config, { coordination, lifecycle, pendingSe
       revision,
       existingGroups: groups.map(g => ({ groupId: g.groupId, name: g.name, colorToken: g.colorToken, audience: g.audience ?? "human" })),
       sessions: sessions.map(row => {
-        const { operatorKind, signals } = classifySessionOperator(row);
+        const { operatorKind, signals } = classifySessionOperator(row, config.issuePrefixes?.());
         return {
           sessionId: row.id,
           title: row.title,
@@ -103,6 +103,7 @@ export function sessionGroupsRoutes(config, { coordination, lifecycle, pendingSe
     async handle(req, res) {
       const action = groupAction(req.method, req.url);
       if (!action) return false;
+    if (action !== "stream") await config.issuePrefixes?.ready();
       if (action === "stream") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" });
         streams.add(res);
@@ -130,7 +131,7 @@ export function sessionGroupsRoutes(config, { coordination, lifecycle, pendingSe
         const pending = approvals();
         const changed = pending && [...pending.keys()].some(id => !before?.has(id));
         const incomplete = pending && !changed ? missing : [...missing,"approvals"];
-        const result = groupOverview(snapshot, sessions, pending);
+        const result = groupOverview(snapshot, sessions, pending, config.issuePrefixes?.());
         const partial = incomplete.length > 0;
         json(res, 200, { ok: true, ...result, partial, ...(partial && {incomplete}) }, { validator: !partial });
       } else {

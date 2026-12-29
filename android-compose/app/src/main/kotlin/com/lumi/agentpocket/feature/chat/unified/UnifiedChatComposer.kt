@@ -325,6 +325,7 @@ internal fun BoxScope.UnifiedChatComposer(
             val microRunningLabel = stringResource(R.string.chat_progress_micro_running)
             val microBackgroundLabel = stringResource(R.string.chat_progress_micro_background)
             val microGoalLabel = stringResource(R.string.chat_progress_micro_goal)
+            val compacting = state.runProgress?.isCompacting == true && state.runProgress.pendingApproval == null && !state.streamCursorNotice.requiresAttention
             val streamActive = state.chatStatus in setOf("running", "waiting", "streaming", "in_progress")
             val hasBackgroundTasks = !streamActive && RunProgressModels.hasActiveBackgroundTasks(state.runProgress, state.liveTools)
             val timer = state.runProgress?.primaryWaitTimer
@@ -348,11 +349,13 @@ internal fun BoxScope.UnifiedChatComposer(
                             else -> localizedRunPhaseLabel(state.runProgress?.phase).ifBlank { microGoalLabel }
                         }
                         FusedRuntimeLipSpec(
-                            timer = timer,
+                            timer = timer.takeUnless { compacting },
+                            compacting = compacting,
+                            sessionId = session.id,
                             isGoal = true,
-                            tokenText = token,
-                            turnStartedAt = state.sessionGoal?.startedAt?.ifBlank { null } ?: state.runProgress?.turnStartedAt,
-                            isRunning = goalCardState.isRunning || goalCardState.waitingOnSubagents,
+                            tokenText = if (compacting) stringResource(R.string.compact_short) else token,
+                            turnStartedAt = if (compacting) state.runProgress?.compactionAnchor() else state.sessionGoal?.startedAt?.ifBlank { null } ?: state.runProgress?.turnStartedAt,
+                            isRunning = compacting || goalCardState.isRunning || goalCardState.waitingOnSubagents,
                             progressFraction = goalCardState.stepProgressFraction,
                             canShowStop = canPauseRunningNow && goalCardState.isRunning,
                         )
@@ -360,7 +363,7 @@ internal fun BoxScope.UnifiedChatComposer(
                         null
                     }
                 }
-                !goalCardState.suppressStreamingProgressBar && (streamActive || hasBackgroundTasks || hasCursorNotice || timer != null) -> {
+                !goalCardState.suppressStreamingProgressBar && (compacting || streamActive || hasBackgroundTasks || hasCursorNotice || timer != null) -> {
                     val eff = RunProgressDensityTier.resolveEffectiveTier(
                         preferred = runProgressTier,
                         needsAttention = streamNeedsAttention,
@@ -385,11 +388,13 @@ internal fun BoxScope.UnifiedChatComposer(
                             null
                         }
                         FusedRuntimeLipSpec(
-                            timer = timer,
+                            timer = timer.takeUnless { compacting },
+                            compacting = compacting,
+                            sessionId = session.id,
                             isGoal = false,
-                            tokenText = token,
-                            turnStartedAt = state.runProgress?.turnStartedAt,
-                            isRunning = streamActive || hasBackgroundTasks,
+                            tokenText = if (compacting) stringResource(R.string.compact_short) else token,
+                            turnStartedAt = state.runProgress?.compactionAnchor(),
+                            isRunning = compacting || streamActive || hasBackgroundTasks,
                             progressFraction = progressFrac,
                             canShowStop = canPauseRunningNow && streamActive,
                         )
@@ -402,6 +407,9 @@ internal fun BoxScope.UnifiedChatComposer(
         }
 
         val accessoriesAndEditor: @Composable ColumnScope.() -> Unit = {
+            if (state.runProgress == null) {
+                CompactSettlement(session.id, state.recentCompaction, slashReceipts)
+            }
             UnifiedComposerAccessories(
                 sessionId = session.id,
                 sessionAgent = session.agent,
@@ -697,8 +705,9 @@ private fun UnifiedComposerAccessories(
                 sessionId = sessionId,
                 cardState = goalCardState,
                 timers = runProgress?.activeWaitTimers.orEmpty(),
+                compaction = runProgress?.compaction,
                 needsAttention = streamCursorNotice.requiresAttention || runProgress?.pendingApproval != null,
-                turnStartedAt = sessionGoal?.startedAt?.ifBlank { null } ?: runProgress?.turnStartedAt,
+                turnStartedAt = if (runProgress?.isCompacting == true) runProgress.compactionAnchor() else sessionGoal?.startedAt?.ifBlank { null } ?: runProgress?.turnStartedAt,
                 paper = !tokens.capabilities.floatingChrome,
                 night = night,
                 palette = palette,

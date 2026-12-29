@@ -801,7 +801,23 @@ internal class SessionStreamEventProcessor(
                 return ProgressEventOutcome(current, shouldReconcileQueued = false)
             }
             val platform = current.activeSession.agent
-            val parsed = RunProgressModels.parseProgressJson(payload, platform, current.runProgress)
+            val frame = RunProgressModels.parseProgressJson(payload, platform, current.runProgress)
+            val prior = current.recentCompaction
+            val event = frame.compaction
+            val sameKey = prior != null && event != null && event.eventKey(sid).isNotBlank() &&
+                event.eventKey(sid) == prior.eventKey(sid)
+            val parsed = when {
+                !sameKey || prior == null || event == null -> frame
+                !prior.isActive && event.isActive -> frame.copy(compaction = prior)
+                else -> frame.copy(compaction = event.copy(
+                    startedAt = event.startedAt.ifBlank { prior.startedAt },
+                    beforeTokens = event.beforeTokens ?: prior.beforeTokens,
+                    afterTokens = event.afterTokens ?: prior.afterTokens,
+                    beforePercent = event.beforePercent ?: prior.beforePercent,
+                    afterPercent = event.afterPercent ?: prior.afterPercent,
+                    durationMs = event.durationMs ?: prior.durationMs
+                ))
+            }
             onSaveRunProgress(parsed)
             val incomingGoalField = resolveIncomingSessionGoalField(
                 snapshotObj = null,
@@ -830,15 +846,23 @@ internal class SessionStreamEventProcessor(
             )
             val normalizedParsedStatus = parsed.status.trim().lowercase(Locale.ROOT)
             val normalizedCurrentStatus = current.chatStatus.trim().lowercase(Locale.ROOT)
-            val progressActive = normalizedParsedStatus in setOf("running", "waiting", "streaming")
             val currentActive = normalizedCurrentStatus in setOf("running", "waiting", "streaming")
-            val nextStatus = if (progressActive && !currentActive) parsed.status else current.chatStatus
-            val progressInactive = !progressActive && !currentActive &&
+            val explicitStatus = payload.optString("status").isNotBlank()
+            val progressActive = normalizedParsedStatus in setOf("running", "waiting", "streaming") &&
+                (parsed.compaction == null || currentActive || explicitStatus)
+            val idleSettlement = parsed.compaction?.isActive == false &&
+                (isConfirmedIdleSessionStatus(normalizedParsedStatus) || !explicitStatus && !currentActive)
+            val nextStatus = when {
+                idleSettlement -> if (explicitStatus) parsed.status else current.chatStatus
+                progressActive && !currentActive -> parsed.status
+                else -> current.chatStatus
+            }
+            val progressInactive = idleSettlement || !progressActive && !currentActive &&
                 isConfirmedIdleSessionStatus(normalizedParsedStatus)
             val nextTurnId = if (progressInactive) "" else parsed.turnId.ifBlank { current.currentTurnId }
             val nextSendModes = reconcileSendModesWithLiveTurn(
                 sendModes = current.liveSendModes,
-                active = progressActive || currentActive,
+                active = progressActive || currentActive && !idleSettlement,
                 liveTurnId = nextTurnId,
                 confirmedInactive = progressInactive,
                 authoritativePayload = false,
@@ -850,8 +874,15 @@ internal class SessionStreamEventProcessor(
             }
             val hasBackgroundTasks = RunProgressModels.hasActiveBackgroundTasks(parsed) ||
                 RunProgressModels.hasActiveWaitTimers(parsed)
-            val effectiveRunProgress = if (progressActive || currentActive || hasBackgroundTasks) parsed else null
-            val effectiveArchived = if (!progressActive && !currentActive && !hasBackgroundTasks && parsed.hasRichContent) parsed else current.lastCompletedRunProgress
+            val effectiveRunProgress = when {
+                progressActive || hasBackgroundTasks || parsed.isCompacting -> parsed
+                idleSettlement -> null
+                currentActive -> parsed
+                else -> null
+            }
+            val effectiveArchived = if (progressInactive && !hasBackgroundTasks && !parsed.isCompacting && parsed.hasRichContent) {
+                parsed
+            } else current.lastCompletedRunProgress
             val compatSteps = if (effectiveRunProgress != null && effectiveRunProgress.steps.isNotEmpty()) {
                 effectiveRunProgress.steps.map { WorkbenchModels.PlanStepItem(it.id, it.title, it.status) }
             } else if (effectiveRunProgress == null) emptyList() else current.planSteps
@@ -872,6 +903,7 @@ internal class SessionStreamEventProcessor(
                 liveSteerAvailable = nextLiveSteerAvailable,
                 liveSendModes = nextSendModes,
                 runProgress = effectiveRunProgress,
+                recentCompaction = parsed.compaction,
                 lastCompletedRunProgress = effectiveArchived,
                 sessionGoal = nextSessionGoal,
                 sessionPastGoals = nextSessionPastGoals,
@@ -935,7 +967,8 @@ internal class SessionStreamEventProcessor(
             liveTools = if (newInput) emptyList() else current.liveTools,
             planSteps = if (newInput) emptyList() else current.planSteps,
             runProgress = if (newInput) null else current.runProgress,
-            lastCompletedRunProgress = if (newInput) null else current.lastCompletedRunProgress
+            recentCompaction = if (newInput) null else current.recentCompaction,
+                lastCompletedRunProgress = if (newInput) null else current.lastCompletedRunProgress
             // Note: sessionGoal is intentionally preserved on follow-up / /compact newInput!
         )
 
@@ -1009,8 +1042,9 @@ internal class SessionStreamEventProcessor(
             val backgroundStillActive = !active && resolvedBackgroundActive &&
                 RunProgressModels.hasActiveBackgroundTasks(current.runProgress, current.liveTools)
             val effectiveRunProgress = when {
-                active -> current.runProgress ?: restoredOnResume
-                isTerminalStopped -> current.runProgress?.takeIf { backgroundStillActive }?.copy(waitTimers = emptyList())
+                active -> current.runProgress ?: restoredOnResume?.copy(compaction = null)
+                normalizedStatus == "idle" && current.runProgress?.isCompacting == true -> current.runProgress
+                isTerminalStopped -> current.runProgress?.takeIf { backgroundStillActive }?.copy(waitTimers = emptyList(), compaction = null)
                 isUnknown || backgroundStillActive -> current.runProgress
                 normalizedStatus == "idle" && current.runProgress?.status == "idle" && incomingBackgroundActive != false &&
                     incomingBackgroundTaskCount != 0 && RunProgressModels.hasActiveWaitTimers(current.runProgress) -> current.runProgress
@@ -1124,6 +1158,7 @@ internal class SessionStreamEventProcessor(
                 liveTools = effectiveTools,
                 planSteps = effectiveSteps,
                 runProgress = effectiveRunProgress,
+                recentCompaction = if (isTerminalStopped || turnChanged) null else current.recentCompaction,
                 lastCompletedRunProgress = archivedProgress,
                 sessionGoal = nextSessionGoal,
                 sessionCanClearGoal = resolvedCanClearGoal,

@@ -101,7 +101,9 @@ internal fun SlashComposerSlot(
             "${it.turnId}|${it.status}|${it.updatedAt.ifBlank { it.lastEventAt }}|${it.turnStartedAt}"
         }.orEmpty()
     }
+    val compact = state.runProgress?.compaction ?: state.recentCompaction
     val sessionSignal = remember(
+        compact, state.runProgress?.turnId,
         state.chatStatus,
         state.currentTurnId,
         state.justSentNonce,
@@ -141,6 +143,9 @@ internal fun SlashComposerSlot(
                 ?: state.lastCompletedRunProgress?.updatedAt?.ifBlank { state.lastCompletedRunProgress.lastEventAt }
         )
         SlashSessionSignal(
+            sessionId = session.id,
+            compaction = compact,
+            compactionTurnId = state.runProgress?.turnId.orEmpty(),
             chatStatus = state.chatStatus,
             currentTurnId = state.currentTurnId,
             justSentNonce = state.justSentNonce,
@@ -250,7 +255,10 @@ internal fun SlashComposerSlot(
         isChatSessionRunning(state.chatStatus, state.activeSession?.status, state.runProgress)
     val unifiedGoalCardActive = true // IDEA-030: GoalTaskStatusCard renders the single unified collapsible card above composer
 
+    val activeCompact = state.runProgress?.isCompacting == true
+    val barVisible = activeCompact && controller?.visibleCompactBars?.containsValue(session.id) == true
     receipts.forEach {
+        if (it.hideCompactStrip(activeCompact, barVisible)) return@forEach
         if (isGoalModeActiveReceipt(it)) {
             if (!unifiedGoalCardActive && !progressBarShowsGoal && it.intent.id !in collapsedGoalIds) {
                 GoalModeStatusStrip(
@@ -273,6 +281,8 @@ internal fun SlashComposerSlot(
             SlashActionStrip(
                 spec = spec,
                 text = it.message,
+                compactAnchor = it.compactStartedAt.ifBlank { state.runProgress?.turnStartedAt.orEmpty() }
+                    .takeIf { _ -> it.isCompact && it.observedRunning && it.mode == SlashReceipt.Mode.ACCEPTED },
                 action = label,
                 click = {
                     if (it.isDismissible) controller?.dismiss(owner, it.intent.id)

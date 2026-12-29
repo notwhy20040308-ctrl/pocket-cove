@@ -186,8 +186,16 @@ internal object BacklogIssueParser {
         val id = optStr(obj, "id")
         val title = optStr(obj, "title")
         if (id.isEmpty() || title.isEmpty()) return null
+        val key = optNullableStr(obj, "display_id") ?: optNullableStr(obj, "displayId") ?: id
         return IssueItem(
             id = id,
+            displayId = key,
+            legacyId = optNullableStr(obj, "legacy_id") ?: optNullableStr(obj, "legacyId")
+                ?: id.takeIf { it.startsWith("ISS-") && it != key }.orEmpty(),
+            keyPrefix = optNullableStr(obj, "key_prefix") ?: optNullableStr(obj, "keyPrefix")
+                ?: key.substringBefore('-', "").uppercase(Locale.ROOT),
+            issueNumber = obj.optLong("issue_number", obj.optLong("issueNumber", -1L)).takeIf { it >= 0 }
+                ?: extractIssueNumber(key),
             project = optStr(obj, "project", "agent-pocket"),
             title = title,
             description = optStr(obj, "description"),
@@ -215,6 +223,10 @@ internal object BacklogIssueParser {
 
     fun issueToJson(item: IssueItem): JSONObject = JSONObject().apply {
         put("id", item.id)
+        put("display_id", item.displayKey())
+        put("legacy_id", item.legacyId.ifBlank { null } ?: JSONObject.NULL)
+        put("key_prefix", item.effectiveKeyPrefix())
+        put("issue_number", item.effectiveIssueNumber() ?: JSONObject.NULL)
         put("project", item.project)
         put("title", item.title)
         put("description", item.description)
@@ -317,10 +329,11 @@ internal object BacklogIssueParser {
         }
         val times = java.util.IdentityHashMap<IssueItem, Long>()
         val comparator = when (sortMode) {
-            HubIssueSortMode.NUMBER_DESC -> Comparator<IssueItem> { a, b ->
-                val byId = compareIssueIdDesc(a.id, b.id)
-                if (byId != 0) byId else compareIssueTimeDesc(a, b, times)
-            }
+            HubIssueSortMode.NUMBER_DESC -> compareBy<IssueItem> {
+                it.displayKey().removePrefix("LOCAL-").startsWith("ISS-", ignoreCase = true)
+            }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.effectiveKeyPrefix() }
+                .thenByDescending { it.effectiveIssueNumber() }
+                .thenByDescending { it.id }
             HubIssueSortMode.RECENT -> Comparator<IssueItem> { a, b ->
                 val byAcceptance = b.isPendingAcceptance().compareTo(a.isPendingAcceptance())
                 if (byAcceptance != 0) return@Comparator byAcceptance

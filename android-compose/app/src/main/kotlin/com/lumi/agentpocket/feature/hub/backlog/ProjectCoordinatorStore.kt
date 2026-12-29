@@ -356,7 +356,7 @@ internal object ProjectCoordinatorStore {
         val attRefs = issue.attachmentRefs()
         val factLabel = HubCardActionPolicy.resolveIssueFactState(issue, owner).badgeLabel
         return buildString {
-            append("请统筹跟进 [${issue.id}] ${issue.title.trim()}（${issue.shortSeverityLabel()} · $factLabel）")
+            append("请统筹跟进 [${issue.displayKey()}] ${issue.title.trim()}（${issue.shortSeverityLabel()} · $factLabel）")
             if (issue.module.isNotBlank()) {
                 append("\n模块：${issue.module.trim()}")
             }

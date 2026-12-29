@@ -164,7 +164,7 @@ internal sealed interface PendingCoordinatorHandoff {
 
     data class Issue(val issue: BacklogModels.IssueItem) : PendingCoordinatorHandoff {
         override val projectId: String get() = issue.project
-        override val itemLabel: String get() = issue.id
+        override val itemLabel: String get() = issue.displayKey()
     }
 
     data class Idea(val idea: BacklogModels.IdeaItem) : PendingCoordinatorHandoff {

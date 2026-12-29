@@ -19,7 +19,7 @@ internal data class OutlineTitleParts(
 )
 
 private val LEADING_BRACKET_TAG_REGEX = Regex("""^(?:\[([^\[\]\n]{1,64})]|【([^【】\n]{1,64})】)\s*""")
-private val SHORT_CODE_REGEX = Regex("""\b(?:P-[A-Za-z0-9]{1,8}|ISS-\d{1,5}|PR-\d{1,5}|#[0-9]{1,5})\b""")
+private val SHORT_CODE_REGEX = Regex("""\b(?:P-[A-Za-z0-9]{1,8}|(?!(?:UTF|SHA|ISO|HTTP|ERR|RFC)-)[A-Z]{2,6}[0-9]?-\d+|#[0-9]{1,5})\b""")
 private val MOBILE_BOILERPLATE_REGEX = Regex("""^(?:来自手机(?:\s*AgentPocket)?|AgentPocket|系统消息|转发自[^\s·]+)\s*[·:：\-–—|]*\s*""", RegexOption.IGNORE_CASE)
 private val MESSAGE_HEADER_REGEX = Regex("""^\[Message]\s+[^\n]*?\bcontent=\s*""", RegexOption.IGNORE_CASE)
 private val LEADING_LIST_OR_HEADING_REGEX = Regex("""^(?:#{1,6}\s+|[-*•>]\s+|\d+[.、)]\s+)+""")

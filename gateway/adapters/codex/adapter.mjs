@@ -21,7 +21,8 @@ import { toolActivity } from "../history/tool-activity.mjs";
 import { subagentCall, subagentResult } from "../history/subagent-call.mjs";
 import { codexItemActivity, followupTurn, qualifyFollowup } from "./native-activity.mjs";
 import { codexToolResult, toolDisplay } from "../history/tool-display.mjs";
-import { progressLog } from "../history/run-trace.mjs";
+import { isCompactionWithinWindow, mergeCompaction } from "../../contracts/compaction-progress.mjs";
+import { progressLog, recentCompaction } from "../history/run-trace.mjs";
 import { codexProgressMetadata, codexProgressRecord } from "./progress.mjs";
 import { resolveCodexLaunchSpec } from "./config.mjs";
 import { codexMessageMeta } from "./message-meta.mjs";
@@ -900,6 +901,17 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     ownerGenerations.set(id, (ownerGenerations.get(id) ?? 0) + 1);
     ownerChecks.delete(id);
   }
+  // Keep the last observed bridge event through the idle edge even when
+  // the rollout is still being flushed. Never retain reply content here.
+  const bridgeEvents = new Map();
+  function rememberCompaction(id, turn, event) {
+    if (!event) return;
+    const prior = bridgeEvents.get(id);
+    const compaction = mergeCompaction(event, prior?.compaction);
+    bridgeEvents.delete(id);
+    bridgeEvents.set(id, { turn, compaction });
+    if (bridgeEvents.size > 64) bridgeEvents.delete(bridgeEvents.keys().next().value);
+  }
   const desktop = codexDesktop(config, get, { onInvalidate: invalidateOwnerCheck });
   const permissions = codexPermissions(config, get, desktop);
   const activeWithoutTurn = Symbol("activeWithoutTurn");
@@ -1649,7 +1661,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
           rememberPersistedAt(id, ev.message.createdAt);
         }
       }
-      const items = status === "running" && turn ? await desktop?.liveReply(id, turn) : undefined;
+      const snapshot = status === "running" && turn ? await desktop?.liveTurnState(id, turn) : undefined;
+      rememberCompaction(id, turn, snapshot?.compaction);
+      const items = snapshot?.items;
       const liveMessages = [];
       if (items?.length) {
         let retainedIds;
@@ -1682,21 +1696,44 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         ...(awaitingBoundary && { awaitingTerminal: true }),
         ...(!awaitingBoundary && { currentTurnId: turn }),
         ...(turnEnded && { turnEnded, terminalTurnId: endedTurn }), liveMessages,
+        ...(snapshot?.compaction && { compaction: snapshot.compaction }),
         writable: writable(id, turnInfo),
         steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn };
     },
     async progress(id, session) {
       const row = await get(id);
       if (row.archived) return undefined;
-      if (session?.status && session.status !== "running" && !session.currentTurnId) return undefined;
+      const idle = session?.status && session.status !== "running" && !session.currentTurnId;
       const parse = (record, offset) => codexProgressRecord(record, offset, id);
-      const trace = (await progressSource(data.rolloutReader(row.file), row.scope + ":progress", { parse })).turn?.snapshot();
-      if (!trace || trace.ended || (session.currentTurnId && trace.nativeTurn && session.currentTurnId !== trace.nativeTurn)) return undefined;
+      const reader = data.rolloutReader(row.file);
+      const scope = row.scope + ":progress";
+      const trace = idle ? { compaction: await recentCompaction(reader, scope, parse).catch(() => undefined) }
+        : (await progressSource(reader, scope, { parse }).catch(() => undefined))?.turn?.snapshot();
+      const wrongTurn = session?.currentTurnId && trace?.nativeTurn && session.currentTurnId !== trace.nativeTurn;
+      const ended = !trace || trace.ended || wrongTurn;
+      if (trace?.userAt) desktop?.cancelPendingCompaction(id, trace.userAt);
+      const rollout = wrongTurn ? undefined : trace?.compaction;
+      const bridge = await desktop?.compaction(id, session?.currentTurnId, rollout);
+      const prior = bridgeEvents.get(id);
+      const current = session?.currentTurnId;
+      if (prior && (!isCompactionWithinWindow(prior.compaction) || current && prior.turn !== current)) bridgeEvents.delete(id);
+      if (prior?.compaction?.state === "active" && idle && prior.turn && !bridge && bridgeEvents.has(id)) {
+        const last = await desktop?.liveTurnState(id, prior.turn);
+        if (last?.compaction?.state !== "active") bridgeEvents.delete(id);
+        if (last?.compaction) rememberCompaction(id, prior.turn, last.compaction);
+      }
+      if (bridge) rememberCompaction(id, current ?? prior?.turn, bridge);
+      const recent = bridgeEvents.get(id)?.compaction;
+      const event = mergeCompaction(bridge, rollout, recent);
+      const activeEvidence = bridge?.state === "active" || !ended && !idle;
+      const compaction = isCompactionWithinWindow(event) && (event.state !== "active" || activeEvidence)
+        ? event : undefined;
+      if (idle || ended) return compaction ? { compaction } : undefined;
       // A partial tail without a turn boundary cannot prove that an unmatched call is still open.
       if (!trace.active && !trace.nativeTurn) delete trace.waitTimers;
       const goal = progressMetadata.readGoal(id);
       const { at, ...details } = goal ?? {};
-      return { ...trace, goal: details.title ? details : trace.goal,
+      return { ...trace, compaction, goal: details.title ? details : trace.goal,
         lastEventAt: [trace.lastEventAt, at].filter(Boolean).sort().at(-1),
         subagents: progressMetadata.subagents(id, trace),
         extensions: { ...trace.extensions, branch: await progressMetadata.branch(id) } };

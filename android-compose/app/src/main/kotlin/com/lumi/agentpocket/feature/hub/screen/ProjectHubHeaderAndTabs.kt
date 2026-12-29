@@ -319,6 +319,7 @@ internal fun ColumnScope.HubPageContent(
             idea, store, idea.id in hub.pendingIdeaStatusUpdates, night, theme,
             { host.modals.previewAttachment = it }, actions.onUpdateIdeaStatus, { host.modals.editingIdea = it },
             host.requestIdeaHandoff, actions.onPromoteIdeaToIssue,
+            promotedKey = hub.issues.firstOrNull { it.id == idea.promotedTo }?.displayKey() ?: idea.promotedTo,
             position = pos,
             expanded = (idea.hubKey in host.openedIdeas).takeIf { currentPage == HubPage.Ideas },
             onExpandedChange = { open ->

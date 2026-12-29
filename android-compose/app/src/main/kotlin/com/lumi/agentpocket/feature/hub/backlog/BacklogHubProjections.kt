@@ -35,11 +35,11 @@ internal object BacklogHubProjections {
         val (waiting, working) = activeIssues.partition { issueStageStep(it).first == 1 }
         val (acceptanceIdeas, activeIdeas) = hubIdeas(ideas, "active").partition { it.isPendingAcceptance() }
         val advancingIdeas = activeIdeas.count { ideaSimpleStage(it) == IdeaStage.Advancing }
-        val issuesById = issues.associateBy { it.project to it.id }
+        val issuesById = issues.associateBy { it.id }
         val releases = batches.filter { !it.isActive() }
             .sortedByDescending { PocketModels.parseIsoMs(it.updatedAt) }
             .take(5).map { batch ->
-                ReleasedBatch(batch, batch.issueIds.distinct().map { id -> issuesById[batch.project to id]?.title ?: id })
+                ReleasedBatch(batch, batch.issueIds.distinct().map { id -> issuesById[id]?.let { "${it.displayKey()} · ${it.title}" } ?: id })
             }
         return HubOverview(
             workingIssues = working, waitingIssues = waiting, activeIdeas = activeIdeas,

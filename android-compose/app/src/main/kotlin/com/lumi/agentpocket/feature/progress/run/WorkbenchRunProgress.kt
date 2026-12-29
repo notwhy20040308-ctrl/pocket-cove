@@ -164,12 +164,13 @@ fun StreamingProgressBar(
     onExternalTierChange: ((RunProgressDensityTier) -> Unit)? = null,
     renderMicroPillExternally: Boolean = true,
 ) {
+    val compacting = runProgress?.isCompacting == true
     val active = chatStatus in setOf("running", "waiting", "streaming", "in_progress")
     val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(runProgress, liveTools)
     val hasCursorNotice = streamCursorNotice.requiresAttention
     val showApproval = compact && runProgress?.pendingApproval != null
     val timers = runProgress?.activeWaitTimers.orEmpty()
-    if (!active && timers.isEmpty() && !hasBackgroundTasks && !hasCursorNotice && onPauseAndEdit == null && !showApproval) return
+    if (!active && runProgress?.compaction == null && timers.isEmpty() && !hasBackgroundTasks && !hasCursorNotice && onPauseAndEdit == null && !showApproval) return
 
     val appContext = LocalContext.current.applicationContext
     val haptics = LocalHapticFeedback.current
@@ -226,7 +227,7 @@ fun StreamingProgressBar(
     val hasExtensionCountdown = extensionBlocks.any { (ext, payload) ->
         ext.needsLiveCountdownTicker(payload, nowMs)
     }
-    val tick = RunProgressModels.hasActiveCountdownTimer(runProgress) ||
+    val tick = compacting || RunProgressModels.hasActiveCountdownTimer(runProgress) ||
         ((active || hasBackgroundTasks) && (!compact || showCompactElapsed)) || hasExtensionCountdown
     LaunchedEffect(tick, runProgress?.turnStartedAt, runProgress?.lastEventAt, hasExtensionCountdown) {
         if (!tick) return@LaunchedEffect
@@ -248,12 +249,12 @@ fun StreamingProgressBar(
     val subagents = runProgress?.subagents.orEmpty()
     val changes = runProgress?.changes?.takeIf { !it.isEmpty }
     val phaseLabel = localizedRunPhaseLabel(runProgress?.phase)
-    val hasExpandableContent = timers.isNotEmpty() || approval != null || goal != null || focus != null ||
+    val hasExpandableContent = runProgress?.compaction != null || timers.isNotEmpty() || approval != null || goal != null || focus != null ||
         effectiveSteps.isNotEmpty() || subagents.isNotEmpty() || effectiveTools.isNotEmpty() ||
         changes != null || extensionBlocks.isNotEmpty()
 
-    val elapsedText = RunProgressModels.formatElapsedMmSs(runProgress?.turnStartedAt, nowMs)
-    val timer = runProgress?.primaryWaitTimer
+    val elapsedText = RunProgressModels.formatElapsedMmSs(runProgress?.compactionAnchor(), nowMs)
+    val timer = runProgress?.primaryWaitTimer?.takeUnless { compacting }
     val countdown = timer.runtimeCountdown(nowMs)
     val staleWait = active && runProgress.staleDuringRun(nowMs)
     val staleWaitSec = if (staleWait) RunProgressModels.staleWaitSeconds(runProgress?.lastEventAt, nowMs) else 0L
@@ -287,6 +288,7 @@ fun StreamingProgressBar(
         StreamCursorNoticeKind.STREAM_ERROR -> stringResource(R.string.chat_stream_reconnecting)
     }
     val headline = when {
+        compacting && !needsAttention -> compactTitle(requireNotNull(runProgress?.compaction))
         hasCursorNotice -> streamCursorStatus.ifBlank { fallbackCursorNotice }
         approval != null -> stringResource(R.string.chat_progress_pending_approval_headline, approval.title)
         staleWait && waitLabel.isNotBlank() -> waitLabel
@@ -295,6 +297,7 @@ fun StreamingProgressBar(
     }
 
     if (compact) {
+        RegisterCompactBar(sessionId, compacting && !needsAttention)
         val compactMod = with(surfaceProvider) {
             Modifier
                 .fillMaxWidth()
@@ -313,8 +316,8 @@ fun StreamingProgressBar(
                     .clickable(role = Role.Button, onClick = onOpenFullSheet)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                RuntimeIndicator(summaryTint, active || hasBackgroundTasks || needsAttention, countdown != null && !needsAttention)
-                RuntimeTransition(headline, Modifier.weight(1f)) { title ->
+                RuntimeIndicator(summaryTint, active || hasBackgroundTasks || needsAttention, countdown != null && !needsAttention, compacting = compacting && !needsAttention)
+                RuntimeTransition(headline, Modifier.weight(1f), timerId = if (staleWait && waitLabel == waitingSecLabel) "stale" else null) { title ->
                     Text(
                         text = title,
                         color = if (needsAttention) warnColor else inkMain,
@@ -325,7 +328,7 @@ fun StreamingProgressBar(
                 }
                 if (countdown != null) {
                     CountdownBadge(countdown)
-                } else if (showCompactElapsed && elapsedText.isNotEmpty()) {
+                } else if ((showCompactElapsed || compacting) && elapsedText.isNotEmpty()) {
                     Text(
                         text = elapsedText,
                         color = inkSub,
@@ -337,7 +340,7 @@ fun StreamingProgressBar(
                 }
                 RunProgressFullscreenIcon(tint = inkSub)
             }
-            RuntimeTrack(summaryTint, headerFraction, scanning, Modifier.fillMaxWidth())
+            RuntimeTrack(summaryTint, headerFraction, scanning, Modifier.fillMaxWidth(), converging = compacting && !needsAttention)
         }
         return
     }
@@ -400,16 +403,19 @@ fun StreamingProgressBar(
         )
     }
 
+    RegisterCompactBar(sessionId, compacting && !needsAttention && effectiveTier != RunProgressDensityTier.MICRO_PILL)
     val capsuleTint = if (approval != null) warnColor else accent
     if (effectiveTier == RunProgressDensityTier.MICRO_PILL) {
         if (!renderMicroPillExternally) return
-        val compactElapsedText = RunProgressDensityTier.formatCompactRunElapsed(runProgress?.turnStartedAt, nowMs)
+        RegisterCompactBar(sessionId, compacting)
+        val compactElapsedText = if (compacting) elapsedText else RunProgressDensityTier.formatCompactRunElapsed(runProgress?.compactionAnchor(), nowMs)
         val microRunningLabel = stringResource(R.string.chat_progress_micro_running)
         val microBackgroundLabel = stringResource(R.string.chat_progress_micro_background)
         val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
         val activeSubagents = subagents.count { it.isWorking }
         val action = effectiveTools.runningAction()
         val microToken = when {
+            compacting -> stringResource(R.string.compact_short)
             countdown != null -> countdown.compact
             timer != null -> timer.label.take(12)
             effectiveSteps.isNotEmpty() -> "$doneSteps/${effectiveSteps.size}"
@@ -456,8 +462,8 @@ fun StreamingProgressBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.heightIn(min = 20.dp),
                 ) {
-                    RuntimeIndicator(summaryTint, active || hasBackgroundTasks, countdown != null)
-                    RuntimeTransition(microToken) { title ->
+                    RuntimeIndicator(summaryTint, active || hasBackgroundTasks, countdown != null, compacting = compacting)
+                    RuntimeTransition(microToken, timerId = timer?.id?.takeIf { countdown != null }) { title ->
                         Text(
                             text = title,
                             fontSize = 11.sp,
@@ -501,6 +507,7 @@ fun StreamingProgressBar(
                         }
                     }
                 }
+                if (compacting) RuntimeTrack(summaryTint, null, false, Modifier.width(64.dp), converging = true)
             }
         }
         return
@@ -562,7 +569,7 @@ fun StreamingProgressBar(
                     }
                     .padding(start = 11.dp, end = 11.dp, top = 4.dp, bottom = 7.dp)
             ) {
-                RuntimeIndicator(summaryTint, active || hasBackgroundTasks || needsAttention, countdown != null && !needsAttention)
+                RuntimeIndicator(summaryTint, active || hasBackgroundTasks || needsAttention, countdown != null && !needsAttention, compacting = compacting && !needsAttention)
                 Spacer(Modifier.width(6.dp))
                 if (approval != null) {
                     Text("!", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = headerColors.statusDotColor)
@@ -572,7 +579,7 @@ fun StreamingProgressBar(
                     Spacer(Modifier.width(5.dp))
                 }
                 val headlineInk = if (approval != null) headerColors.statusDotColor else inkMain
-                RuntimeTransition(headline, Modifier.weight(1f)) { title ->
+                RuntimeTransition(headline, Modifier.weight(1f), timerId = if (staleWait && waitLabel == waitingSecLabel) "stale" else null) { title ->
                     Text(
                         text = rememberPreviewMarkdown(title, night, headlineInk),
                         fontSize = 11.5.sp,
@@ -691,7 +698,7 @@ fun StreamingProgressBar(
                     }
                 }
             }
-            RuntimeTrack(summaryTint, headerFraction, scanning, Modifier.fillMaxWidth())
+            RuntimeTrack(summaryTint, headerFraction, scanning, Modifier.fillMaxWidth(), converging = compacting && !needsAttention)
             AnimatedVisibility(visible = expanded && hasExpandableContent) {
                 val inlinePillShape = skinTokens.shapes.chip
                 Column(
@@ -839,6 +846,7 @@ fun StreamingProgressBar(
                         }
                     }
 
+                    runProgress?.compaction?.let { RunCompactionCard(it, runProgress.turnStartedAt) }
                     if (timers.isNotEmpty()) RunWaitTimersCard(timers, nowMs)
                     extensionBlocks.forEach { (ext, payload) ->
                         ext.InlineBlock(
@@ -921,6 +929,8 @@ internal data class FusedRuntimeLipSpec(
     val progressFraction: Float?,
     val canShowStop: Boolean,
     val timer: RunProgressModels.WaitTimerItem? = null,
+    val compacting: Boolean = false,
+    val sessionId: String = "",
 )
 
 /**
@@ -945,6 +955,7 @@ internal fun ComposerFusedRuntimeLip(
     val density = LocalDensity.current
     val dragThresholdPx = with(density) { RunProgressDensityTier.DRAG_STEP_THRESHOLD_DP.dp.toPx() }
     val latestOnExpand = rememberUpdatedState(onExpandToL2)
+    RegisterCompactBar(spec.sessionId, spec.compacting)
     val countdown = spec.timer.runtimeCountdown(rememberWaitTime(listOfNotNull(spec.timer)))
     val lipTint = if (spec.isGoal && countdown == null) tokens.colors.warn else tokens.colors.accent
     val inkMain = tokens.colors.inkPrimary
@@ -995,7 +1006,9 @@ internal fun ComposerFusedRuntimeLip(
             .clickable(role = Role.Button, onClick = onExpandToL2)
             .padding(start = 15.dp, end = 14.dp, top = 7.dp, bottom = 2.dp),
     ) {
-        if (countdown != null) {
+        if (spec.compacting) {
+            RuntimeIndicator(lipTint, true, compacting = true)
+        } else if (countdown != null) {
             RuntimeIndicator(tokens.colors.live, false, clock = true)
         } else if (spec.isGoal) {
             RunProgressGoalIcon(
@@ -1016,7 +1029,7 @@ internal fun ComposerFusedRuntimeLip(
         }
 
         val token = countdown?.compact ?: spec.timer?.label?.take(12) ?: spec.tokenText
-        RuntimeTransition(token) { title ->
+        RuntimeTransition(token, timerId = spec.timer?.id?.takeIf { countdown != null }) { title ->
             Text(
                 text = title,
                 fontSize = 10.5.sp,
@@ -1030,7 +1043,8 @@ internal fun ComposerFusedRuntimeLip(
             )
         }
 
-        if (spec.timer == null && !spec.turnStartedAt.isNullOrBlank()) {
+        if (spec.compacting) CompactElapsed(spec.turnStartedAt.orEmpty())
+        else if (spec.timer == null && !spec.turnStartedAt.isNullOrBlank()) {
             FusedLipElapsedText(
                 turnStartedAt = spec.turnStartedAt,
                 isRunning = spec.isRunning,
@@ -1039,7 +1053,7 @@ internal fun ComposerFusedRuntimeLip(
         }
 
         RuntimeTrack(lipTint, if (countdown != null) countdown.fraction else spec.progressFraction,
-            spec.isRunning && countdown == null, Modifier.weight(1f).height(2.dp))
+            spec.isRunning && countdown == null, Modifier.weight(1f).height(2.dp), converging = spec.compacting)
 
         FusedLipTrailingControl(
             canShowStop = spec.canShowStop,

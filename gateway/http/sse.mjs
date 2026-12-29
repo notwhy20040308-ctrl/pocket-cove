@@ -1,3 +1,4 @@
+import { subscribeCompaction, pendingCompaction, clearCompaction } from "../application/compaction-wakeup.mjs";
 import timers from "node:timers/promises";
 import { queuedStartState } from "../contracts/session-commands.mjs";
 import { projectSendModes } from "../application/send-modes.mjs";
@@ -29,7 +30,7 @@ function writable(res, text, ms, metrics) {
 }
 
 function structuralProgress(snapshot) {
-  return JSON.stringify(snapshot && [snapshot.status, snapshot.turnId, snapshot.goal, snapshot.pastGoals, snapshot.focus, snapshot.steps, snapshot.pendingApproval]);
+  return JSON.stringify(snapshot && [snapshot.status, snapshot.turnId, snapshot.goal, snapshot.pastGoals, snapshot.focus, snapshot.steps, snapshot.pendingApproval, snapshot.compaction, snapshot.waitTimers]);
 }
 
 export async function stream(req, res, opts) {
@@ -119,6 +120,7 @@ export async function stream(req, res, opts) {
   let pendingProgress;
   let progressKey;
   let checkedAt = -Infinity;
+  unsubscribe.push(subscribeCompaction(sessionId, () => { staleProgressNeeded = true; }));
 
   function nextProgress(nextState, turnId, live, hasNewEvents = false) {
     if (!progress) return "";
@@ -132,16 +134,16 @@ export async function stream(req, res, opts) {
     const active = ["running", "waiting", "queued"].includes(nextState);
     const backgroundCleared = !active && !extensions?.backgroundActive &&
       (emittedProgress?.extensions?.backgroundActive === true || Number(emittedProgress?.backgroundTaskCount) > 0);
-    if (!active && (["running", "waiting", "queued"].includes(emittedProgress?.status) || backgroundCleared)) {
-      pendingProgress = { schemaVersion: 2, sessionId,
+    const settling = !active && (["running", "waiting", "queued"].includes(emittedProgress?.status) || backgroundCleared);
+    const idleFrame = () => ({ schemaVersion: 2, sessionId,
         platform: emittedProgress.platform, turnId: emittedProgress.turnId, status: nextState,
         ...(emittedProgress.goal ? { goal: emittedProgress.goal } : {}),
         ...(emittedProgress.pastGoals?.length ? { pastGoals: emittedProgress.pastGoals } : {}),
-        ...(extensions ? { extensions } : {}) };
-    }
+        ...(extensions ? { extensions } : {}) });
     const now = Date.now();
     const shouldCheckIdle = !active && (keyChanged || hasNewEvents);
-    const wantCheck = active || shouldCheckIdle || staleProgressNeeded;
+    const recheck = !active && (emittedProgress?.compaction || pendingCompaction(sessionId)) && now - checkedAt >= 1000;
+    const wantCheck = active || shouldCheckIdle || staleProgressNeeded || recheck;
     if (wantCheck && checkingProgress && (keyChanged || hasNewEvents)) {
       staleProgressNeeded = true;
     } else if (wantCheck && !checkingProgress && (shouldCheckIdle || staleProgressNeeded || now - checkedAt >= 175) && res.writableLength <= 16 * 1024) {
@@ -155,8 +157,12 @@ export async function stream(req, res, opts) {
           staleProgressNeeded = true;
           return;
         }
+        if (view?.compaction?.completedAt) clearCompaction(sessionId, view.compaction.completedAt);
         if (view) pendingProgress = view;
-      }).catch(() => {}).finally(() => { checkingProgress = false; });
+        else if (settling || (!active && emittedProgress?.compaction)) pendingProgress = idleFrame();
+      }).catch(() => {
+        if (progressKey === readKey && settling) pendingProgress = idleFrame();
+      }).finally(() => { checkingProgress = false; });
     }
     if (!pendingProgress) return "";
     const wire = JSON.stringify(pendingProgress);

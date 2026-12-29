@@ -232,7 +232,7 @@ internal fun RunProgressInspectorContent(
     val changesChipTitle = changes?.summaryChipLabel().orEmpty().ifBlank { sheetTitle }
 
     val compoundPreviews = remember(
-        approval, goal, focus, timers, extensionBlocks.size, steps.size, changes, subagents.size,
+        approval, goal, focus, snapshot?.compaction, timers, extensionBlocks.size, steps.size, changes, subagents.size,
         activityGroups, expandedGroupKeys, sheetTitle, goalSectionTitle,
         stepsSectionTitle, subagentsSectionTitle, toolActivitiesTitle, changesChipTitle
     ) {
@@ -241,6 +241,7 @@ internal fun RunProgressInspectorContent(
             if (approval != null) add(FastScrollPreview("!", approval.title.ifBlank { sheetTitle }))
             if (goal != null) add(FastScrollPreview("◎", goal.title.ifBlank { goalSectionTitle }))
             if (focus != null) add(FastScrollPreview("●", focus))
+            if (snapshot?.compaction != null) add(FastScrollPreview("»", sheetTitle))
             if (timers.isNotEmpty()) add(FastScrollPreview("◷", timers.first().label))
             repeat(extensionBlocks.size) { add(FastScrollPreview("·", sheetTitle)) }
             if (steps.isNotEmpty()) add(FastScrollPreview("${steps.count { it.isDone }}/${steps.size}", stepsSectionTitle))
@@ -328,6 +329,7 @@ internal fun RunProgressInspectorContent(
                             ) {
                                 Text(
                                     text = when {
+                                        snapshot?.isCompacting == true -> stringResource(R.string.compact_short)
                                         timers.isNotEmpty() -> stringResource(R.string.chat_wait_scheduled)
                                         active && elapsedText.isNotEmpty() -> stringResource(R.string.chat_progress_status_running_elapsed, elapsedText)
                                         active -> stringResource(R.string.chat_progress_status_running)
@@ -464,6 +466,11 @@ internal fun RunProgressInspectorContent(
                 }
             }
 
+            snapshot?.compaction?.let { event ->
+                item(key = "compaction") {
+                    Box(Modifier.padding(bottom = 12.dp)) { RunCompactionCard(event, snapshot.turnStartedAt) }
+                }
+            }
             if (timers.isNotEmpty()) {
                 item(key = "waitTimers") {
                     Box(Modifier.padding(bottom = 12.dp)) { RunWaitTimersCard(timers, nowMs) }
@@ -648,7 +655,7 @@ internal fun RunProgressInspectorContent(
                 }
             }
 
-            if (approval == null && goal == null && focus == null && timers.isEmpty() && extensionBlocks.isEmpty() && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {
+            if (snapshot?.compaction == null && approval == null && goal == null && focus == null && timers.isEmpty() && extensionBlocks.isEmpty() && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {
                 item(key = "empty") {
                     Surface(
                         shape = compactCardShape,

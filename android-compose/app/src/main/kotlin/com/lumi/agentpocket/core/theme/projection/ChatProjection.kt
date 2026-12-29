@@ -30,6 +30,7 @@ internal class ChatProjection(
     val hasOlderMessages: Boolean,
     val justSentNonce: Long,
     val landscapeMap: Boolean,
+    val recentCompaction: RunProgressModels.CompactionState? = null,
     val lastCompletedRunProgress: RunProgressModels.RunProgressSnapshot?,
     val liveTools: List<LiveToolActivity>,
     val loadingHistory: Boolean,

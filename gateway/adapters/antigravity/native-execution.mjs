@@ -3,19 +3,33 @@ import { iso, message } from "../../shared/common.mjs";
 import { antigravityBackgroundWait } from "../history/run-trace.mjs";
 import { shortName, toolArgs } from "../history/turn-changes.mjs";
 import { cascadeField, executionId, ownsNativeStep, sameNativeBoundary, inputAnchor } from "./native-step-turn.mjs";
-import { antigravityUserBody } from "./native-turn-actions.mjs";
 import { plannerMeta } from "./planner-phase.mjs";
 
 export { cascadeField, executionId } from "./native-step-turn.mjs";
+const compactRunning = new Set(["RUNNING", "GENERATING"]);
 const runningStep = new Set(["GENERATING", "RUNNING", "PENDING", "WAITING", "QUEUED"]);
 
-function completedControl(step) {
+export function isCompactControl(step) {
   const input = step?.userInput;
   const items = input?.items ?? [];
   const command = items.length === 1 ? items[0]?.slashCommand?.info : undefined;
-  if (command) return ["SYSTEM", "SLASH_COMMAND_TYPE_SYSTEM"].includes(command.type);
+  if (items.length && !command && items[0]?.slashCommand) return false;
+  if (command) return ["SYSTEM", "SLASH_COMMAND_TYPE_SYSTEM"].includes(command.type) &&
+    typeof command.name === "string" && command.name.toLowerCase() === "compact";
   const content = items.length === 1 ? items[0]?.text : !items.length ? input?.userResponse : undefined;
-  return typeof content === "string" && antigravityUserBody({ content }).trim() === "/compact";
+  return typeof content === "string" && content.trim() === "/compact";
+}
+
+export function activeCheckpoint(steps, offset, id, run) {
+  const input = steps.findLastIndex(step => cascadeField(step.type) === "USER_INPUT");
+  if (input < 0 || !run || executionId(steps[input]) !== run || !ownsNativeStep(steps[input], id, offset + input)) return;
+  const index = steps.findLastIndex(step => cascadeField(step.type) === "CHECKPOINT");
+  const step = steps[index];
+  if (index <= input || index !== steps.length - 1 || executionId(step) !== run ||
+      !ownsNativeStep(step, id, offset + index) ||
+      !compactRunning.has(cascadeField(step.status))) return;
+  return { state: "active", eventId: "ag-cp-" + (offset + index), source: "antigravity.checkpoint",
+    trigger: isCompactControl(steps[input]) ? "manual" : "auto", startedAt: step.metadata?.createdAt };
 }
 
 function idleAtRevision(local, count) {
@@ -217,7 +231,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
       }
       const recentAt = Date.parse(latest?.metadata?.createdAt ?? latest?.createdAt);
       const freshStep = Number.isFinite(recentAt) && Date.now() - recentAt < 60_000;
-      if (freshStep && ((latestType === "USER_INPUT" && !(completedControl(latest) && idleAtRevision(local, stepCount))) || (latestType === "PLANNER_RESPONSE" && (pendingCalls.size > 0 || latest?.plannerResponse?.toolCalls?.length > 0)))) {
+      if (freshStep && ((latestType === "USER_INPUT" && !(isCompactControl(latest) && idleAtRevision(local, stepCount))) || (latestType === "PLANNER_RESPONSE" && (pendingCalls.size > 0 || latest?.plannerResponse?.toolCalls?.length > 0)))) {
         return {
           status: "running",
           executionPhase: "foreground_active",
@@ -323,7 +337,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     const result = reply && replyText(reply);
     const emptyReply = reply === lastStep && lastStatus === "DONE" && !reply?.plannerResponse?.toolCalls?.length &&
       [reply?.plannerResponse?.modifiedResponse, reply?.plannerResponse?.response].some(text => typeof text === "string") && !result;
-    const compact = completedControl(latestInput);
+    const compact = isCompactControl(latestInput);
     const checkpoint = compact && latestInput === steps.at(-2) && lastStatus === "DONE" &&
       cascadeField(lastStep?.type) === "CHECKPOINT" && ownsNativeStep(lastStep, id, stepOffset + steps.length - 1);
     const idleInput = compact && latestInput === lastStep && lastStatus === "DONE" &&
@@ -353,7 +367,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
       terminalExecutions.set(k, fact);
       if (terminalExecutions.size > 256) terminalExecutions.delete(terminalExecutions.keys().next().value);
     }
-    invalidateSummary();
+    invalidateSummary?.();
     const terminalStepCount = Number(confirmed.stepCount);
     const nextStatus = outcome === "error" ? "error" : "idle";
     const confirmedView = observedState(id, confirmed);
@@ -441,7 +455,8 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
       ? previous.observedStepCount : stepCount;
     let tail = await executionTail(connection, id, { stepCount: hint }, count);
     if (!tail.steps.length && hint !== stepCount) tail = await executionTail(connection, id, summary, count);
-    if (!latestExecution(tail.steps) && tail.stepOffset > 0 && count < 32) {
+    if ((!latestExecution(tail.steps) || tail.steps.some(step => cascadeField(step.type) === "CHECKPOINT") &&
+        !tail.steps.some(step => cascadeField(step.type) === "USER_INPUT")) && tail.stepOffset > 0 && count < 32) {
       const wider = await executionTail(connection, id, { stepCount: hint }, 32).catch(() => undefined);
       if (wider?.steps.length) tail = wider;
     }
@@ -449,12 +464,13 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     const observedStepCount = stepOffset + steps.length;
     const activeTurnId = latestExecution(steps);
     if (!activeTurnId) return null;
-    if (foregroundFinished(steps, activeTurnId, observedStepCount === stepCount, observed.backgroundCandidate)) {
+    const compaction = activeCheckpoint(steps, stepOffset, id, activeTurnId);
+    if (!compaction && foregroundFinished(steps, activeTurnId, observedStepCount === stepCount, observed.backgroundCandidate)) {
       return { activeTurnId: null, backgroundWaiting: true, stepCount, messages: [],
         extensions: { foregroundStatus: "idle", ...(observed.backgroundCandidate ? { backgroundActive: true } : {}) } };
     }
     const messages = includeMessages ? await plannerMessages(connection, id, tail, activeTurnId) : [];
-    return { activeTurnId, summaryStepCount: stepCount, observedStepCount,
+    return { activeTurnId, ...(compaction && { compaction }), summaryStepCount: stepCount, observedStepCount,
       replySteps: messages.map(message => Number(message.id.slice(3))),
       // The steps can already be final while an earlier inventory still says the turn is running.
       messages: observedStepCount === stepCount ? messages : messages.filter(message => message.status !== "final") };
@@ -612,7 +628,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     return {
       snapshot() {
         const recent = turnSnapshots.get(id)?.last;
-        return { activeTurnId: recent?.activeTurnId, messages: recent?.messages ?? [], tools: [] };
+        return { activeTurnId: recent?.activeTurnId, ...(recent?.compaction && { compaction: recent.compaction }), messages: recent?.messages ?? [], tools: [] };
       },
       close() {},
     };

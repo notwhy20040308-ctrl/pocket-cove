@@ -119,6 +119,7 @@ data class AgentPocketUiState(
     val liveTools: List<LiveToolActivity> = emptyList(),
     val planSteps: List<WorkbenchModels.PlanStepItem> = emptyList(),
     val runProgress: RunProgressModels.RunProgressSnapshot? = null,
+    val recentCompaction: RunProgressModels.CompactionState? = null,
     val lastCompletedRunProgress: RunProgressModels.RunProgressSnapshot? = null,
     val sessionGoal: RunProgressModels.RunGoal? = null,
     val sessionCanClearGoal: Boolean = false,

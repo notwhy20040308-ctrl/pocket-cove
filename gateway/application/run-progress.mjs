@@ -1,3 +1,4 @@
+import { compactionHeadline, mergeCompaction, trimCompactionOptionalFields } from "../contracts/compaction-progress.mjs";
 import { boundedWireObject } from "../shared/common.mjs";
 import { dateStamp, words } from "../shared/text-and-date.mjs";
 import { normalizeWaitTimers, primaryWaitTimer } from "../contracts/wait-timers.mjs";
@@ -47,6 +48,7 @@ export function progressFrame(data, extension) {
   if (extensions && Object.keys(extensions).length) frame.extensions = extensions;
   else delete frame.extensions;
 
+  const trimmedCompaction = trimCompactionOptionalFields(frame.compaction);
   const legacy = extension?.key && boundedWireObject(data[extension.key], limitBytes);
   if (extension?.key) {
     if (legacy) {
@@ -69,12 +71,14 @@ export function progressFrame(data, extension) {
     else if (extension?.key && Object.hasOwn(frame, extension.key)) delete frame[extension.key];
     else if (frame.extensions) delete frame.extensions;
     else if (frame.waitTimers.length > 1) frame.waitTimers.pop();
+    else if (trimmedCompaction && frame.compaction !== trimmedCompaction) frame.compaction = trimmedCompaction;
     else if (frame.goal?.detail) frame.goal = { ...frame.goal, detail: undefined };
     else if (frame.activities?.length) frame.activities.shift();
     else if (frame.steps?.length) {
       const removable = frame.steps.findLastIndex(step => step.status !== "in_progress");
       frame.steps.splice(removable, 1);
-    } else break;
+    } else if (frame.compaction) delete frame.compaction;
+    else break;
   }
   for (const key of ["activities", "steps", "subagents", "pastGoals", "waitTimers"]) if (!frame[key]?.length) delete frame[key];
   return frame;
@@ -88,7 +92,7 @@ export function buildProgress(session, source, live, policy = {}) {
   const local = source && (!nativeTurn || !source.nativeTurn || source.nativeTurn === nativeTurn) ? source : undefined;
   const turnId = nativeTurn || local?.turnId;
   const plan = live?.activeTurnId === turnId ? live?.progress : undefined;
-  if (!local && !turnId && status === "running" && !policy.allowRunningWithoutTurnId) return undefined;
+  if (!local && !turnId && !live?.compaction && status === "running" && !policy.allowRunningWithoutTurnId) return undefined;
   const started = dateStamp(local?.turnStartedAt ?? plan?.turnStartedAt);
   const tools = new Map((local?.activities ?? []).map(item => [item.id, item]));
   if (status === "running") for (const row of live?.tools ?? []) {
@@ -108,7 +112,9 @@ export function buildProgress(session, source, live, policy = {}) {
   const waitTimers = normalizeWaitTimers(local?.waitTimers);
   const timer = primaryWaitTimer(waitTimers);
   const timerReason = timer?.kind === "wait_agent" ? "subagent" : timer?.kind === "wait_command" ? "tool" : "timer";
-  const waitReason = pendingApproval ? "approval" : timer ? timerReason
+  const compaction = mergeCompaction(!live?.activeTurnId || live.activeTurnId === turnId ? live?.compaction : undefined, local?.compaction);
+  const compacting = compactionHeadline(compaction);
+  const waitReason = pendingApproval ? "approval" : compacting ? "compacting" : timer ? timerReason
     : status === "waiting" || status === "queued" ? "queued" : status === "running"
     ? local?.waitingForAgent ? "subagent" : task || local?.waitReason === "tool" ? "tool" : "thinking" : undefined;
   const event = [local?.lastEventAt, plan?.lastEventAt,
@@ -122,7 +128,7 @@ export function buildProgress(session, source, live, policy = {}) {
       ? session.extensions.backgroundTaskCount
       : undefined;
   const backgroundHeadline = status !== "running" && backgroundTaskCount ? local?.headline : undefined;
-  const headline = words(backgroundHeadline ?? focus ?? currentStep?.title ?? task?.title ??
+  const headline = words((pendingApproval ? undefined : compacting) ?? backgroundHeadline ?? focus ?? currentStep?.title ?? task?.title ??
     activities.at(-1)?.title ?? local?.goal?.title ?? (status === "running" ? policy.defaultRunningHeadline : undefined), 40);
   const extension = policy.progressExtension;
   const legacy = extension?.key && local?.[extension.key];
@@ -132,11 +138,12 @@ export function buildProgress(session, source, live, policy = {}) {
       ? session.pastGoals
       : undefined;
   return progressFrame({ schemaVersion: 2, sessionId, platform, turnId: words(turnId, 128), status,
-    turnStartedAt: started, activeStepStartedAt: dateStamp(local?.activeStepStartedAt ?? activeTool?.at ?? currentStep?.startedAt),
+    turnStartedAt: started, ...(compaction && { compaction }),
+    activeStepStartedAt: dateStamp((compacting && compaction.startedAt) ?? local?.activeStepStartedAt ?? activeTool?.at ?? currentStep?.startedAt),
     lastEventAt: event, updatedAt: event ?? started,
-    waitTimers, waitReason, waitDetail: words(pendingApproval?.title ?? timer?.label ?? (waitReason === "subagent" ? "等待子代理返回"
+    waitTimers, waitReason, waitDetail: words(pendingApproval?.title ?? compacting ?? timer?.label ?? (waitReason === "subagent" ? "等待子代理返回"
       : waitReason === "queued" ? "等待当前队列" : task?.title ?? local?.focus), 72),
-    headline, phase: local?.phase, goal: local?.goal, ...(pastGoals ? { pastGoals } : {}), focus, pendingApproval,
+    headline, phase: compacting && !pendingApproval ? "compacting" : local?.phase, goal: local?.goal, ...(pastGoals ? { pastGoals } : {}), focus, pendingApproval,
     ...(backgroundTaskCount ? { backgroundTaskCount } : {}),
     ...(local?.observedActivityCount !== undefined && activities.every(row => row.activityOrdinal !== undefined) &&
       { observedActivityCount: local.observedActivityCount }),

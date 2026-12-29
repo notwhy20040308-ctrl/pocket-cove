@@ -48,4 +48,16 @@
     <string name="status_online">Online</string>
     <string name="status_connecting">Connecting…</string>
     <string name="status_stale">Stale</string>
+    <string name="issue_original_number"> · Original %1$s</string>
+    <string name="compact_short">Compacting</string>
+    <string name="compact_title">Compacting context</string>
+    <string name="compact_auto_title">Auto-compacting context</string>
+    <string name="compact_done">Compaction complete</string>
+    <string name="compact_failed">Compaction interrupted</string>
+    <string name="compact_check">Check compaction result</string>
+    <string name="compact_hint">You can keep this chat open while context is condensed.</string>
+    <string name="compact_manual">Manual</string>
+    <string name="compact_auto">Automatic</string>
+    <string name="compact_before">Before</string>
+    <string name="compact_sent">Compact request submitted</string>
 </resources>

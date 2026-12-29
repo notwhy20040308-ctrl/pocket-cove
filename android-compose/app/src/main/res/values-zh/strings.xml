@@ -48,4 +48,16 @@
     <string name="status_online">在线</string>
     <string name="status_connecting">连接中…</string>
     <string name="status_stale">已过期</string>
+    <string name="issue_original_number"> · 原号 %1$s</string>
+    <string name="compact_short">压缩中</string>
+    <string name="compact_title">正在压缩上下文</string>
+    <string name="compact_auto_title">正在自动压缩上下文</string>
+    <string name="compact_done">压缩完成</string>
+    <string name="compact_failed">压缩中断</string>
+    <string name="compact_check">压缩结果待核对</string>
+    <string name="compact_hint">上下文正在整理，请稍候，完成后会自动更新。</string>
+    <string name="compact_manual">手动</string>
+    <string name="compact_auto">自动</string>
+    <string name="compact_before">压缩前</string>
+    <string name="compact_sent">已提交压缩请求…</string>
 </resources>

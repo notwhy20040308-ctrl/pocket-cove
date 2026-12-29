@@ -24,7 +24,7 @@ export function archiveEligible(row, group, pending) {
     !row.pendingApproval && row.waitReason !== "approval" && !pending.has(row.id) &&
     (!row.goal || goalFinished) && row.capabilities?.includes("archive");
 }
-export function groupOverview(snapshot, sessions, pending = new Map()) {
+export function groupOverview(snapshot, sessions, pending = new Map(), prefixes) {
   const members = {};
   const buckets = new Map(snapshot.groups.map(g => [g.groupId, []]));
   for (const row of sessions) {
@@ -32,7 +32,7 @@ export function groupOverview(snapshot, sessions, pending = new Map()) {
     const groupId = snapshot.assignments[row.id];
     const isPending = pending.has(row.id) || Boolean(row.pendingApproval) || row.waitReason === "approval";
     if (!groupId && !row.pinned && !isPending) continue;
-    const { operatorKind } = classifySessionOperator(row);
+    const { operatorKind } = classifySessionOperator(row, prefixes);
     const member = {
       id: row.id, agent: row.agent, title: row.title, preview: row.preview, summary: row.summary,
       updatedAt: row.updatedAt, status: row.status, currentTurnId: row.currentTurnId,

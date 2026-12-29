@@ -1,5 +1,13 @@
 import { platformIdentities } from "../contracts/platform-identities.mjs";
 
+import { projectPrefixes } from "../contracts/session-topology.mjs";
+
+function projectTicket(title, prefixes) {
+  const allowed = projectPrefixes(prefixes);
+  return allowed.size && Array.from(title.matchAll(/\b([A-Z]{2,6}[0-9]?)-\d+\b/gi))
+    .some(match => allowed.has(match[1].toUpperCase()));
+}
+
 const QA_TITLE_RE = /\b(?:qa|probe|smoke|fixture|synthetic|isolated|study\s+guide|timing\s+sample|timing\s+experiment|interrupt\s+test|system\s+test|ready\s+reply|compliance\s+check|colors?\s+of|pocket_release_|background[- ]delivery\s+test|native\s+ui\s+test|verification\s+test|integration\s+check|test\s+failure)\b|探针|测试连接|连通性|测试回复|低权限批准测试|隔离开发验收|独立实屏复验|独立签名热更|联测窗口|专用联调|正文流\s*QA|QA\s*窗口/i;
 const WORKER_TITLE_RE = /(?:^|\s)(?:ISS|IDEA)-\d+\b|\b(?:codex-backend-gateway|android-ui-polish|codex-readonly-audit)\b|^\[Swarm\]|\bWave\s*\d+\b|开发回执|独立评审|蜂群审计|架构重审|并行验收|任务复核就绪|工作台测试失败复核|短号接续问题修复|Short Number Routing Fix/i;
 const WORKER_PREVIEW_RE = /^【AgentPocket(?:\s+协作)?\s+P-[0-9A-Z]+】|^\[Swarm\]/i;
@@ -29,11 +37,12 @@ export function cleanPreviewText(raw, maxLen = 96) {
   return text.length > maxLen ? text.slice(0, maxLen - 1) + "…" : text;
 }
 
-export function classifySessionOperator(row) {
+export function classifySessionOperator(row, { knownPrefixes } = {}) {
   const title = String(row?.title ?? "");
   const preview = String(row?.summary || row?.preview || "");
+  const worker = WORKER_TITLE_RE.test(title) || projectTicket(title, knownPrefixes);
   if (row?.pinned) return { operatorKind: "human", signals: ["pinned"] };
-  if (row?.status === "running" && !WORKER_TITLE_RE.test(title) && !WORKER_PREVIEW_RE.test(preview) && row?.sessionKind !== "subagent" && !row?.parentSessionId) {
+  if (row?.status === "running" && !worker && !WORKER_PREVIEW_RE.test(preview) && row?.sessionKind !== "subagent" && !row?.parentSessionId) {
     return { operatorKind: "human", signals: ["active_human"] };
   }
   if (PERSONAL_TOPIC_RE.test(title) || PERSONAL_TOPIC_RE.test(preview)) {
@@ -42,7 +51,7 @@ export function classifySessionOperator(row) {
   if (QA_TITLE_RE.test(title)) return { operatorKind: "ai_probe", signals: ["qa_probe"] };
   if (row?.sessionKind === "subagent" || row?.parentSessionId) return { operatorKind: "ai_worker", signals: ["subagent"] };
   if (WORKER_PREVIEW_RE.test(preview)) return { operatorKind: "ai_worker", signals: ["dispatch_preview"] };
-  if (WORKER_TITLE_RE.test(title)) return { operatorKind: "ai_worker", signals: ["worker_title"] };
+  if (worker) return { operatorKind: "ai_worker", signals: ["worker_title"] };
   return { operatorKind: "human", signals: ["direct_chat"] };
 }
 
@@ -65,10 +74,10 @@ export function resolveSessionProject(row) {
   const direct = row?.project?.name || row?.project?.id || row?.projectName || pathLeaf(row?.projectPath || row?.cwd || row?.workspace);
   return normalizeProjectName(direct);
 }
-function explicitBracketTag(title) {
+function explicitBracketTag(title, knownPrefixes) {
   const m = /^(?:【([^】]{1,20})】|\[([^\]]{1,20})\])/.exec(String(title ?? "").trim());
   const tag = (m?.[1] || m?.[2] || "").trim();
-  if (!tag || /^(?:ISS|IDEA|P)-/i.test(tag) || /^swarm$/i.test(tag)) return "";
+  if (!tag || projectTicket(tag, knownPrefixes) || /^BATCH-\d+$/i.test(tag) || /^(?:ISS|IDEA|P)-/i.test(tag) || /^swarm$/i.test(tag)) return "";
   return tag;
 }
 function bucketOrderRank(name, audience) {
@@ -104,12 +113,12 @@ function sessionSortWeight(row) {
   const ts = Date.parse(row?.updatedAt ?? "") || 0;
   return [active + pinned, ts];
 }
-export function buildSmartTargets(ungroupedRows) {
+export function buildSmartTargets(ungroupedRows, { knownPrefixes, selfPrefixes } = {}) {
   if (!ungroupedRows.length) return [];
   const primary = ungroupedRows.map(row => {
     const title = String(row.title ?? "");
     const preview = String(row.summary || row.preview || "");
-    const { operatorKind } = classifySessionOperator(row);
+    const { operatorKind } = classifySessionOperator(row, { knownPrefixes });
 
     if (operatorKind === "ai_probe") {
       return { row, bucket: "AI 后台 · 测试与探针", audience: "ai", kind: "qa" };
@@ -133,13 +142,13 @@ export function buildSmartTargets(ungroupedRows) {
     if (group && !/新会话等待接手/.test(title)) {
       return { row, bucket: group.name, audience: "human", kind: "project" };
     }
-    if (proj === "AgentPocket" || proj === "APM 与蜂群" || AGENTPOCKET_TITLE_RE.test(title) || APM_TITLE_RE.test(title) || (grouping.some(rule => rule.name === proj) && /新会话等待接手/.test(title))) {
+    if (proj === "AgentPocket" || proj === "APM 与蜂群" || AGENTPOCKET_TITLE_RE.test(title) || projectTicket(title, selfPrefixes) || APM_TITLE_RE.test(title) || (grouping.some(rule => rule.name === proj) && /新会话等待接手/.test(title))) {
       return { row, bucket: "核心统筹与研发", audience: "human", kind: "core" };
     }
     if (proj) {
       return { row, bucket: proj, audience: "human", kind: "project" };
     }
-    const tag = explicitBracketTag(title);
+    const tag = explicitBracketTag(title, knownPrefixes);
     if (tag) {
       return { row, bucket: tag, audience: "human", kind: "tag" };
     }

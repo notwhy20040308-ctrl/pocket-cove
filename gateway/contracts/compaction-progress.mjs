@@ -101,7 +101,23 @@ export function fitCompactionBudget(compaction, maxBytes = COMPACTION_MAX_BYTES)
     if (Buffer.byteLength(JSON.stringify(copy)) <= maxBytes) return copy;
     delete copy[key];
   }
-  return copy;
+  return Buffer.byteLength(JSON.stringify(copy)) <= maxBytes ? copy : undefined;
+}
+
+export function mergeCompaction(...sources) {
+  let event;
+  for (const raw of sources) {
+    const next = normalizeCompaction(raw);
+    if (!next) continue;
+    if (!event) event = next;
+    else if (event.eventId && event.eventId === next.eventId) {
+      const terminal = event.state === "active" && next.state !== "active";
+      const merged = terminal ? { ...event, ...next } : { ...next, ...event };
+      if (merged.trigger === "unknown") merged.trigger = terminal ? event.trigger : next.trigger;
+      event = merged;
+    }
+  }
+  return normalizeCompaction(event);
 }
 
 export function isCompactionWithinWindow(compaction, nowMs = Date.now(), windowMs = COMPACTION_RECENT_WINDOW_MS) {
@@ -111,7 +127,7 @@ export function isCompactionWithinWindow(compaction, nowMs = Date.now(), windowM
   const atMs = stamp ? Date.parse(stamp) : Number.NaN;
   if (!Number.isFinite(atMs)) return false;
   const age = nowMs - atMs;
-  return age >= -5_000 && age <= windowMs;
+  return age >= -5_000 && age < windowMs;
 }
 
 export function compactionHeadline(compaction) {

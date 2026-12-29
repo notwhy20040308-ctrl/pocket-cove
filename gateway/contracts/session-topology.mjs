@@ -20,14 +20,25 @@ export function relationHeader(value) {
   return { fromSessionId: value.fromSessionId, kind: value.kind, taskRef: value.taskRef?.trim(), label: value.label?.trim() };
 }
 
-export function textRelations(text) {
+const reserved = new Set("ISS IDEA BATCH PROJ LOCAL WORK CHG RUN TOP PR OP PI BRD ERR HTTP UTF SHA ISO RFC".split(" "));
+
+export function projectPrefixes(values) {
+  return new Set(Array.from(values ?? []).filter(value =>
+    typeof value === "string" && /^[A-Z]{2,6}[0-9]?$/.test(value) && !reserved.has(value)));
+}
+
+export function textRelations(text, { knownPrefixes } = {}) {
   const targets = new Set();
   for (const [link] of text.matchAll(links)) {
     const raw = link.replace(/^(?:conversation|session):\/\//i, "").replace(/\.+$/, "");
     const key = conversationLinkSessionKey("conversation://" + raw);
     if (key) targets.add(key);
   }
-  const taskRefs = new Set(Array.from(text.matchAll(/\b(?:ISS|IDEA|BATCH)-\d+\b/gi), m => m[0].toUpperCase()));
+  const allowed = projectPrefixes(knownPrefixes);
+  const taskRefs = new Set();
+  for (const [key, prefix] of text.matchAll(/\b([A-Z]{2,6}[0-9]?)-\d+\b/gi)) {
+    if (/^(ISS|IDEA|BATCH)$/i.test(prefix) || allowed.has(prefix.toUpperCase())) taskRefs.add(key.toUpperCase());
+  }
   const assignment = /<subtask_assignment(?:\s[^<>]*)?>/i.exec(text);
   let assignmentTaskRef;
   if (assignment) {

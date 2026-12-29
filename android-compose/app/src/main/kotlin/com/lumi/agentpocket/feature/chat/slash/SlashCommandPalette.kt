@@ -417,6 +417,7 @@ internal fun SlashActionStrip(
     action: String?,
     click: () -> Unit,
     cancel: (() -> Unit)? = null,
+    compactAnchor: String? = null,
     leadingAction: Boolean = false
 ) {
     val provider = LocalUiSurfaceProvider.current
@@ -446,7 +447,17 @@ internal fun SlashActionStrip(
             )
         }
         if (leadingAction) actionButton()
-        Text(text, color = spec.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(vertical = 7.dp))
+        if (compactAnchor != null) {
+            RuntimeIndicator(spec.accentColor, true, compacting = true)
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(text, color = spec.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    CompactElapsed(compactAnchor)
+                }
+                RuntimeTrack(spec.accentColor, null, false, Modifier.fillMaxWidth(), converging = true)
+            }
+        } else Text(text, color = spec.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(vertical = 7.dp))
         if (cancel != null) Text(
             stringResource(R.string.common_cancel),
             color = spec.textSecondary,

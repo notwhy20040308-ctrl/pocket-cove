@@ -52,6 +52,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const gatewayId = await loadGatewayId(config.stateDir);
   const modelProfiles = sessionModelProfiles(join(config.stateDir, "session-model-profiles.sqlite"));
   const sends = operations(join(config.stateDir, "operations.sqlite"), undefined, {
+    prefixes: config.issuePrefixes,
     observesTicketlessSteer: session => directory.parse(session, { includeDisabled: true })?.platform.observesTicketlessSteer === true,
   });
   const lifecycle = sessionMutations(join(config.stateDir, "session-mutations.sqlite"));

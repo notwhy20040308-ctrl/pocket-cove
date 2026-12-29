@@ -28,6 +28,7 @@ internal fun AgentPocketUiState.chatProjection() = ChatProjection(
     hasOlderMessages = hasOlderMessages,
     justSentNonce = justSentNonce,
     landscapeMap = landscapeMap,
+    recentCompaction = recentCompaction,
     lastCompletedRunProgress = lastCompletedRunProgress,
     liveTools = liveTools,
     loadingHistory = loadingHistory,

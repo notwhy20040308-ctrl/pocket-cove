@@ -186,7 +186,8 @@ internal fun EditIssueSheet(
                     title = stringResource(R.string.hub_issue_edit_title),
                     theme = theme,
                     night = night,
-                    badgeText = issue.id,
+                    badgeText = issue.displayKey() + issue.legacyId.takeIf { it.isNotBlank() && it != issue.displayKey() }
+                        ?.let { stringResource(R.string.issue_original_number, it) }.orEmpty(),
                     badgeColor = theme.colors.inkSecondary,
                     badgeMonospace = true,
                     onDismiss = onDismiss

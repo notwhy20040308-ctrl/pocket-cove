@@ -338,6 +338,7 @@ internal fun GoalTaskStatusCard(
     externalTier: RunProgressDensityTier? = null,
     onExternalTierChange: ((RunProgressDensityTier) -> Unit)? = null,
     renderMicroPillExternally: Boolean = true,
+    compaction: RunProgressModels.CompactionState? = null,
     timers: List<RunProgressModels.WaitTimerItem> = emptyList(),
     needsAttention: Boolean = false,
 ) {
@@ -443,7 +444,9 @@ internal fun GoalTaskStatusCard(
     } else {
         skinTokens.colors.insetBg
     }
-    val timer = timers.firstOrNull { it.hasCountdown } ?: timers.firstOrNull()
+    val compacting = compaction?.isActive == true && !goalNeedsAttention
+    RegisterCompactBar(sessionId, compacting && (effectiveTier != RunProgressDensityTier.MICRO_PILL || renderMicroPillExternally))
+    val timer = (timers.firstOrNull { it.hasCountdown } ?: timers.firstOrNull()).takeUnless { compacting }
     val nowMs = rememberWaitTime(timers)
     val countdown = timer.runtimeCountdown(nowMs)
     val live = cardState.isRunning || cardState.submitting || cardState.waitingOnSubagents
@@ -488,8 +491,8 @@ internal fun GoalTaskStatusCard(
         !statusLine.isNullOrBlank() -> statusLine
         else -> stringResource(R.string.chat_goal_mode_active_title)
     }
-    val collapsedTitle = cardState.collapsedHeadline.ifBlank { fallbackTitle }
-    val showStatusSubtitle = !statusLine.isNullOrBlank() && cardState.collapsedHeadline.isNotBlank()
+    val collapsedTitle = if (compacting) compactTitle(requireNotNull(compaction)) else cardState.collapsedHeadline.ifBlank { fallbackTitle }
+    val showStatusSubtitle = !compacting && !statusLine.isNullOrBlank() && cardState.collapsedHeadline.isNotBlank()
     val fullObjective = buildString {
         append(cardState.goalTitle.ifBlank { fallbackTitle })
         if (cardState.goalDetail.isNotBlank() && cardState.goalDetail != cardState.goalTitle) {
@@ -507,6 +510,7 @@ internal fun GoalTaskStatusCard(
         val microGoalLabel = stringResource(R.string.chat_progress_micro_goal)
         val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
         val microMetric = when {
+            compacting -> stringResource(R.string.compact_short)
             countdown != null -> countdown.compact
             timer != null -> timer.label.take(12)
             cardState.totalSteps > 0 -> "${cardState.doneSteps}/${cardState.totalSteps}"
@@ -550,8 +554,8 @@ internal fun GoalTaskStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.heightIn(min = 20.dp),
                 ) {
-                    RuntimeIndicator(signalTint, live || goalNeedsAttention, countdown != null && !goalNeedsAttention)
-                    RuntimeTransition(microMetric) { title ->
+                    RuntimeIndicator(signalTint, live || goalNeedsAttention, countdown != null && !goalNeedsAttention, compacting = compacting)
+                    RuntimeTransition(microMetric, timerId = timer?.id?.takeIf { countdown != null }) { title ->
                         Text(
                             text = title,
                             fontSize = 11.sp,
@@ -564,7 +568,8 @@ internal fun GoalTaskStatusCard(
                             softWrap = false,
                         )
                     }
-                    if (countdown == null && showElapsed && !turnStartedAt.isNullOrBlank()) {
+                    if (compacting) CompactElapsed(turnStartedAt.orEmpty())
+                    else if (countdown == null && showElapsed && !turnStartedAt.isNullOrBlank()) {
                         GoalCardElapsedTimeText(
                             turnStartedAt = turnStartedAt,
                             isRunning = cardState.isRunning,
@@ -572,6 +577,7 @@ internal fun GoalTaskStatusCard(
                         )
                     }
                 }
+                if (compacting) RuntimeTrack(signalTint, null, false, Modifier.width(64.dp), converging = true)
             }
         }
         return
@@ -629,7 +635,7 @@ internal fun GoalTaskStatusCard(
                     }
                     .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 4.dp)
             ) {
-                RuntimeIndicator(signalTint, live || goalNeedsAttention, countdown != null && !goalNeedsAttention)
+                RuntimeIndicator(signalTint, live || goalNeedsAttention, countdown != null && !goalNeedsAttention, compacting = compacting)
 
                 Spacer(Modifier.width(9.dp))
 
@@ -685,7 +691,8 @@ internal fun GoalTaskStatusCard(
                     }
                 }
 
-                if (countdown != null) CountdownBadge(countdown)
+                if (compacting) CompactElapsed(turnStartedAt.orEmpty())
+                else if (countdown != null) CountdownBadge(countdown)
                 else if (showElapsed && !turnStartedAt.isNullOrBlank()) {
                     GoalCardElapsedTimeText(
                         turnStartedAt = turnStartedAt,
@@ -724,7 +731,7 @@ internal fun GoalTaskStatusCard(
                 }
             }
             RuntimeTrack(signalTint, if (countdown != null) countdown.fraction else cardState.stepProgressFraction,
-                live && !goalNeedsAttention && countdown == null, Modifier.fillMaxWidth())
+                live && !goalNeedsAttention && countdown == null, Modifier.fillMaxWidth(), converging = compacting)
             // Expanded Details Drawer (honors LocalReduceMotion)
             AnimatedVisibility(
                 visible = expanded,
@@ -749,6 +756,7 @@ internal fun GoalTaskStatusCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
+                    compaction?.let { RunCompactionCard(it, turnStartedAt) }
                     if (timers.isNotEmpty()) RunWaitTimersCard(timers, nowMs)
 
                     // Focus & phase chips

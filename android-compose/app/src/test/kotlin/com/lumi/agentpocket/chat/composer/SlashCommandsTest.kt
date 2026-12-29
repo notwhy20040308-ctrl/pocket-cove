@@ -10,6 +10,16 @@ import org.junit.Test
 import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class SlashCommandsTest {
+    @Test fun compactRejectsDelayedCountsAndOrdinaryWaiting() {
+        val cmd = SlashCommand("session.compact", "compact", "Compact", kind = "rpc_action", revision = "r1")
+        val intent = SlashIntent.create("s", SlashSnapshot("scope", "r1", "tag", listOf(cmd)), cmd, "")
+        val base = SlashSessionSignal(compactionCount = 3, nowMs = 10000)
+        val receipt = SlashReceipt(intent, "", SlashReceipt.Mode.ACCEPTED, baseline = base, acceptedAtMs = base.nowMs)
+        assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(receipt, base.copy(compactionCount = 4)))
+        val result = reconcileAcceptedSlashReceipt(receipt, base.copy(nowMs = 130000, chatStatus = "waiting"))
+        assertEquals(SlashReceipt.Mode.CHECK, (result as SlashReceiptReconcile.Update).receipt.mode)
+    }
+
     private val hint = SlashCatalogHint("codex:a", "scope", "r1", "available")
     private fun page(name: String, revision: String = "r1") = JSONObject()
         .put("schemaVersion", 1).put("scopeId", hint.scope).put("catalogRevision", revision)
@@ -281,10 +291,10 @@ class SlashCommandsTest {
         } finally { GlassProbe.testTrace = previous }
     }
 
-    @Test fun acceptedSlashReceiptAdvancesThroughExecutionToCompletionAndAutoDismisses() {
-        val compactCmd = SlashCommand("session.compact", "compact", "压缩上下文", kind = "rpc_action", revision = "r1")
-        val snapshot = SlashSnapshot("scope", "r1", "tag", listOf(compactCmd))
-        val intent = SlashIntent.create("antigravity:s1", snapshot, compactCmd, "")
+    @Test fun genericReceiptAdvancesThroughExecutionToCompletionAndAutoDismisses() {
+        val planCmd = SlashCommand("session.plan", "plan", "计划", kind = "rpc_action", revision = "r1")
+        val snapshot = SlashSnapshot("scope", "r1", "tag", listOf(planCmd))
+        val intent = SlashIntent.create("antigravity:s1", snapshot, planCmd, "")
         val base = SlashSessionSignal(
             chatStatus = "idle",
             currentTurnId = "t1",
@@ -299,7 +309,7 @@ class SlashCommandsTest {
         )
         val accepted = SlashReceipt(
             intent = intent,
-            message = "平台已受理 /compact",
+            message = "平台已受理 /plan",
             mode = SlashReceipt.Mode.ACCEPTED,
             accepted = true,
             baseline = base,
@@ -309,54 +319,46 @@ class SlashCommandsTest {
         assertTrue(accepted.isDismissible)
         assertTrue(accepted.blocksResubmit)
 
-        // 1. Running observed -> "正在执行 /compact…"
+        // 1. Running observed -> "正在执行 /plan…"
         val runningUpdate = reconcileAcceptedSlashReceipt(
             accepted,
             base.copy(chatStatus = "running", currentTurnId = "t2", nowMs = 10_500L)
         ) as SlashReceiptReconcile.Update
         assertTrue(runningUpdate.receipt.observedRunning)
-        assertEquals("正在执行 /compact…", runningUpdate.receipt.message)
+        assertEquals("正在执行 /plan…", runningUpdate.receipt.message)
         assertEquals(SlashReceipt.Mode.ACCEPTED, runningUpdate.receipt.mode)
 
-        // 2. Returned to idle -> COMPLETED ("/compact 已完成"), no longer blocks resubmit
+        // 2. Returned to idle -> COMPLETED ("/plan 已完成"), no longer blocks resubmit
         val completedUpdate = reconcileAcceptedSlashReceipt(
             runningUpdate.receipt,
             base.copy(chatStatus = "idle", currentTurnId = "t2", contextOccupancyPercent = 6.0, nowMs = 12_000L)
         ) as SlashReceiptReconcile.Update
         assertEquals(SlashReceipt.Mode.COMPLETED, completedUpdate.receipt.mode)
-        assertEquals("/compact 已完成", completedUpdate.receipt.message)
+        assertEquals("/plan 已完成", completedUpdate.receipt.message)
         assertFalse(completedUpdate.receipt.blocksResubmit)
 
-        // 3. Direct compaction telemetry drop while idle (missed brief running frame) -> COMPLETED
-        val directCompact = reconcileAcceptedSlashReceipt(
-            accepted,
-            base.copy(chatStatus = "idle", compactionCount = 2, contextOccupancyPercent = 6.0, nowMs = 11_000L)
-        ) as SlashReceiptReconcile.Update
-        assertEquals(SlashReceipt.Mode.COMPLETED, directCompact.receipt.mode)
-        assertEquals("/compact 已完成", directCompact.receipt.message)
-
-        // 4. Subsequent user message (justSentNonce > baseline) -> immediate Dismiss
+        // 3. Subsequent user message (justSentNonce > baseline) -> immediate Dismiss
         assertEquals(
             SlashReceiptReconcile.Dismiss,
             reconcileAcceptedSlashReceipt(accepted, base.copy(justSentNonce = 6L, nowMs = 10_800L))
         )
 
-        // 5. Completed run snapshot changed between polls -> COMPLETED
+        // 4. Completed run snapshot changed between polls -> COMPLETED
         val runKeyDone = reconcileAcceptedSlashReceipt(
             accepted,
             base.copy(lastCompletedRunKey = "t2|completed|2026-11-29T12:56:10Z|", nowMs = 10_900L)
         ) as SlashReceiptReconcile.Update
         assertEquals(SlashReceipt.Mode.COMPLETED, runKeyDone.receipt.mode)
 
-        // 6. Error terminal state after running -> "/compact 执行异常"
+        // 5. Error terminal state after running -> "/plan 执行异常"
         val errorDone = reconcileAcceptedSlashReceipt(
             runningUpdate.receipt,
             base.copy(chatStatus = "error", nowMs = 12_500L)
         ) as SlashReceiptReconcile.Update
         assertEquals(SlashReceipt.Mode.COMPLETED, errorDone.receipt.mode)
-        assertEquals("/compact 执行异常", errorDone.receipt.message)
+        assertEquals("/plan 执行异常", errorDone.receipt.message)
 
-        // 7. Bounded idle safety timeout -> Dismiss so banner never stays stuck forever
+        // 6. Bounded idle safety timeout -> Dismiss so banner never stays stuck forever
         assertEquals(
             SlashReceiptReconcile.Dismiss,
             reconcileAcceptedSlashReceipt(accepted, base.copy(nowMs = 10_000L + SLASH_ACCEPTED_IDLE_TIMEOUT_MS))

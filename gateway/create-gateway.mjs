@@ -7,6 +7,7 @@ import { createAgentControl } from "./create-agent-control.mjs";
 import { architectureRoutes } from "./bff/architecture-routes.mjs";
 import { createProjectContext } from "./bff/apm/project-context.mjs";
 import { projectRoutes } from "./bff/apm/project-routes.mjs";
+import { issuePrefixes } from "./bff/apm/issue-prefixes.mjs";
 import { workbenchHub } from "./bff/apm/hub.mjs";
 import { mobileRecapRoutes } from "./bff/recap-routes.mjs";
 import { mobileRoutes } from "./bff/routes.mjs";
@@ -14,6 +15,9 @@ import { browserViewportRoutes } from "./bff/browser-viewport-routes.mjs";
 import { mobileUsageIndex } from "./bff/usage-index.mjs";
 
 export async function createGateway(config, { workbenchProvider: createProvider } = {}) {
+  const prefixes = issuePrefixes(config);
+  await prefixes.ready();
+  config = { ...config, issuePrefixes: prefixes };
   const hub = createProvider ? undefined : workbenchHub(config);
   const usageIndex = mobileUsageIndex(config);
   let workbenchProvider;

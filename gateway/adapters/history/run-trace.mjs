@@ -286,12 +286,21 @@ function toolSignal(id, name, raw, at, plannedIndex, background = false) {
 export function codexTrace(row, offset, threadId) {
   const item = row.payload;
   const at = dateStamp(row.timestamp);
+  if (item?.thread_id && threadId && item.thread_id !== threadId) return;
+  const turn = agentId(item?.turn_id);
+  if (item?.turn_id != null && !turn && ["event_msg", "compacted"].includes(row.type)) return;
+  if (row.type === "compacted") return { compact: { kind: "compacted" }, nativeTurn: turn, offset, at };
   if (row.type === "event_msg") {
-    if (item?.thread_id && threadId && item.thread_id !== threadId) return;
+    if (item?.type === "token_count" && item.info?.last_token_usage) {
+      return { usage: item.info.last_token_usage, windowTokens: item.info.model_context_window, nativeTurn: turn, at };
+    }
+    if (["item_started", "item_completed"].includes(item?.type) && /^contextCompaction$/i.test(item.item?.type)) {
+      return { compact: { kind: item.type, id: item.item.id }, nativeTurn: turn, offset, at };
+    }
     const activity = codexItemActivity(item, threadId);
     if (activity) return { activity: { ...activity, at }, nativeTurn: activity.turnId, at };
     if (item?.type === "task_started") return { boundary: "start", nativeTurn: agentId(item.turn_id), at: dateStamp(item.started_at) ?? at, offset };
-    if (["task_complete", "turn_aborted"].includes(item?.type)) return { boundary: "end", nativeTurn: agentId(item.turn_id), at, offset };
+    if (["task_complete", "turn_aborted"].includes(item?.type)) return { boundary: "end", interrupted: item.type === "turn_aborted", nativeTurn: agentId(item.turn_id), at, offset };
     if (item?.type === "plan_update" || item?.type === "turn_plan_updated") {
       return { steps: normalizeSteps(item.plan, at), at };
     }
@@ -322,16 +331,36 @@ function resultSignal(output, id, at, nativeState, index, start, nativeResult) {
     commits: commitsFromOutput(data), agentStates: payload.status && typeof payload.status === "object" ? payload.status : undefined };
 }
 
+function promptUsage(row) {
+  const usage = row.usage ?? row.metadata?.usage;
+  const input = usage?.input_tokens ?? usage?.inputTokens;
+  const cache = usage?.cache_read_tokens ?? usage?.cacheReadTokens;
+  if (Number.isSafeInteger(input) || Number.isSafeInteger(cache)) return (input ?? 0) + (cache ?? 0);
+}
+
+function checkpointStatus(status) {
+  if (status === "DONE") return "completed";
+  if (["RUNNING", "GENERATING"].includes(status)) return "active";
+  if (["FAILED", "ERROR", "CANCELED", "INTERRUPTED"].includes(status)) return "failed";
+}
+
 export function antigravityTrace(row, offset, callLimit = 32) {
   const at = dateStamp(row.created_at);
   const index = Number.isSafeInteger(row.step_index) ? row.step_index : undefined;
   if (row.type === "USER_INPUT" && (row.source === "USER_EXPLICIT" || row.source === "USER")) {
     const sessionGoal = parseAntigravityGoalCommand(row.content, at, index);
-    return { boundary: "start", turnId: "ag-" + (index ?? offset), offset, at, ...(sessionGoal ? { sessionGoal } : {}) };
+    return { boundary: "start", manualCompact: unwrapAntigravityUserText(row.content) === "/compact", turnId: "ag-" + (index ?? offset), offset, at, ...(sessionGoal ? { sessionGoal } : {}) };
+  }
+  if (row.type === "CHECKPOINT" && index !== undefined) {
+    const state = checkpointStatus(row.status);
+    if (state) return { at, checkpoint: { state, eventId: "ag-cp-" + index, source: "antigravity.checkpoint",
+      startedAt: at, completedAt: state === "active" ? undefined : dateStamp(row.completed_at ?? row.finished_at) ?? at,
+      beforeTokens: promptUsage(row), windowTokens: row.usage?.context_window } };
   }
   if (row.source === "MODEL" && row.type === "PLANNER_RESPONSE") {
+    const measurement = { planner: true, promptTokens: promptUsage(row) };
     if (row.tool_calls?.length || row.truncated_fields?.includes?.("tool_calls")) return {
-      at, commentary: words(row.content, 96),
+      ...measurement, at, commentary: words(row.content, 96),
       calls: (Array.isArray(row.tool_calls) ? row.tool_calls : []).slice(0, callLimit).map((call, i) => {
         const nativeId = call?.id ?? call?.call_id;
         return { ...toolSignal(nativeId ?? "ag-" + (index ?? offset) + "-" + i,
@@ -340,9 +369,9 @@ export function antigravityTrace(row, offset, callLimit = 32) {
     };
     const goalCompleted = row.status === "DONE" && hasStandaloneGoalCompleteMarker(row.content);
     if (row.status === "DONE" && typeof row.content === "string" && row.content.trim()) {
-      return { boundary: "end", offset, at, ...(goalCompleted ? { goalCompleted: true } : {}) };
+      return { boundary: "end", offset, at, ...measurement, ...(goalCompleted ? { goalCompleted: true } : {}) };
     }
-    return { at, ...(goalCompleted ? { goalCompleted: true } : {}) };
+    return { at, ...measurement, ...(goalCompleted ? { goalCompleted: true } : {}) };
   }
   const result = antigravityToolResult(row);
   if (result) return { at: result.at, result };
@@ -390,6 +419,7 @@ export function foldTurn(start, retainedActivities = 96) {
   const changes = changeSet();
   let state = { turnId: start?.turnId ?? start?.nativeTurn, nativeTurn: start?.nativeTurn, turnStartedAt: start?.at,
     lastEventAt: start?.at, active: start?.boundary === "start" };
+  let beforeTokens, windowTokens, lastMarker, awaitingBaseline = false, afterCheckpoint = false;
   function append(call) {
     if (ordinals?.has(call.id) && !tools.has(call.id)) return;
     if (call.steps) {
@@ -450,6 +480,57 @@ export function foldTurn(start, retainedActivities = 96) {
   }
   function apply(signal) {
     if (signal.nativeTurn && state.nativeTurn && signal.nativeTurn !== state.nativeTurn) return;
+    if (signal.recoveredCompaction) state.compaction = signal.recoveredCompaction;
+    if (signal.checkpoint) {
+      const prior = state.compaction;
+      if (prior?.eventId !== signal.checkpoint.eventId || prior.state === "active") {
+        state.compaction = { ...signal.checkpoint, trigger: start?.manualCompact ? "manual" : "auto" };
+        if (prior?.eventId === signal.checkpoint.eventId) state.compaction.startedAt = prior.startedAt ?? signal.at;
+        afterCheckpoint = true;
+      }
+    }
+    if (afterCheckpoint && signal.planner) {
+      afterCheckpoint = false;
+      if (signal.promptTokens > 0) state.compaction.afterTokens = signal.promptTokens;
+    }
+    if (signal.boundary === "end" && state.compaction?.state === "active" && state.nativeTurn) {
+      state.compaction.state = signal.interrupted ? "failed" : "completed";
+      state.compaction.completedAt = signal.at;
+    }
+    if (signal.usage && state.nativeTurn && state.active) {
+      const usage = signal.usage;
+      if (Number.isSafeInteger(usage.input_tokens) && usage.input_tokens > 0) {
+        beforeTokens = usage.input_tokens;
+        lastMarker = undefined;
+        windowTokens = signal.windowTokens ?? windowTokens;
+        awaitingBaseline = false;
+      } else if (awaitingBaseline && usage.input_tokens === 0 && usage.output_tokens === 0 && usage.total_tokens > 0) {
+        state.compaction.afterTokens = usage.total_tokens;
+        state.compaction.windowTokens ??= signal.windowTokens;
+        awaitingBaseline = false;
+      }
+    }
+    if (signal.compact && state.nativeTurn && state.active) {
+      const previous = state.compaction;
+      const eventId = "cx-cp-" + state.nativeTurn + "-" + (signal.compact.id ?? signal.offset);
+      const same = previous && (previous.eventId === eventId || (lastMarker && lastMarker !== signal.compact.kind &&
+        (lastMarker === "compacted" || signal.compact.kind === "compacted")));
+      if (!same) {
+        state.compaction = { eventId, source: "codex.rollout", trigger: "unknown",
+          ...(signal.compact.kind === "item_started" && { startedAt: signal.at }), beforeTokens, windowTokens };
+        beforeTokens = undefined;
+        windowTokens = undefined;
+      }
+      lastMarker = signal.compact.kind;
+      const event = state.compaction;
+      if (signal.compact.kind !== "item_started" || !event.state) {
+        event.state = signal.compact.kind === "item_started" ? "active" : "completed";
+        if (event.state === "completed") {
+          event.completedAt ??= signal.at;
+          awaitingBaseline = event.afterTokens === undefined;
+        }
+      }
+    }
     if (signal.at && (!state.lastEventAt || signal.at > state.lastEventAt)) state.lastEventAt = signal.at;
     if (signal.commentary) state.focus = signal.commentary;
     if (signal.call) append(signal.call);
@@ -522,6 +603,14 @@ export function foldTurn(start, retainedActivities = 96) {
   return { apply, snapshot, scheduleCandidates, hasForegroundWork, activityFor, covers };
 }
 
+export async function recentCompaction(file, scope, parse) {
+  const { records } = await logRecentRecords(file, scope, parse, signal => signal.boundary === "start", { budget: 65536 });
+  if (records[0]?.boundary !== "start") return;
+  const turn = foldTurn(records[0]);
+  for (const row of records.slice(1)) turn.apply(row);
+  return turn.snapshot().compaction;
+}
+
 export function progressLog(parser) {
   const cache = new Map();
   return async function read(file, scope, { parse = parser, companionRevision } = {}) {
@@ -563,7 +652,11 @@ export function progressLog(parser) {
       const fresh = await logRecentRecords(file, scope, parse, signal => Boolean(signal.boundary));
       const first = fresh.records[0];
       const turn = first ? foldTurn(first.boundary ? first : undefined) : undefined;
-      if (first?.boundary === "end") turn.apply(first);
+      if (first?.boundary === "end") {
+        turn.apply(first);
+        const compact = await recentCompaction(file, scope, parse);
+        if (compact) turn.apply({ recoveredCompaction: compact });
+      }
       for (const signal of fresh.records.slice(first?.boundary ? 1 : 0)) turn?.apply(signal);
       return { turn, priorSchedules: [], next: fresh.next, awaitingCompanion: fresh.records.some(signal => signal.awaitingCompanion) };
     })();

@@ -82,6 +82,39 @@ const modelWrites = new Map();
 const goalWrites = new Set();
 const desktopSettingsRequests = new Map();
 const partialReplies = new Map();
+const activeCompactions = new Map();
+
+function trackCompaction(method, params) {
+  const { threadId, turnId, item, turn } = params ?? {};
+  if (!threadKey.test(threadId ?? "")) return;
+  const previous = activeCompactions.get(threadId);
+  const id = turnId ?? turn?.id ?? previous?.turnId;
+  if (!threadKey.test(id ?? "")) return;
+  const observed = /^contextCompaction$/i.test(item?.type);
+  const started = observed && method === "item/started";
+  const finished = (observed && method === "item/completed") || method === "thread/compacted";
+  const ended = ["turn/completed", "turn/failed", "turn/aborted"].includes(method);
+  if (!started && !finished && !ended) return;
+  if (previous && previous.turnId !== id && !started && previous.compaction.state === "active") return;
+  const now = new Date().toISOString();
+  const current = previous?.turnId === id ? previous.compaction : undefined;
+  if (current?.state === "active" && observed && item.id && !current.eventId.endsWith("-" + item.id) && finished) return;
+  if (ended && current?.state !== "active") return;
+  const eventId = "cx-cp-" + id + "-" + (item?.id ?? "thread");
+  if (started && current?.eventId === eventId && current.state !== "active") return;
+  const failed = (ended && (method !== "turn/completed" || ["failed", "interrupted"].includes(turn?.status))) ||
+    (finished && ["failed", "interrupted"].includes(item?.status));
+  const compaction = {
+    source: "codex.bridge", trigger: "unknown",
+    eventId: started ? eventId : current?.eventId ?? eventId,
+    startedAt: started ? now : current?.startedAt,
+    state: started ? "active" : failed ? "failed" : "completed",
+    ...(!started && { completedAt: current?.completedAt ?? now }),
+  };
+  activeCompactions.delete(threadId);
+  activeCompactions.set(threadId, { turnId: id, compaction });
+  if (activeCompactions.size > 64) activeCompactions.delete(activeCompactions.keys().next().value);
+}
 const trace = [];
 const nativeNotifications = [];
 let initialized = false;
@@ -295,6 +328,7 @@ async function childOutput(line) {
   callbacks?.packet(value);
   const request = pending.get(value.id) ?? desktopSettingsRequests.get(value.id);
   permissionView?.packet(value, request?.method);
+  trackCompaction(value.method, value.params);
   const { threadId, turnId, itemId, delta } = value.params ?? {};
   // Desktop can start an item before the phone verifies ownership of the thread.
   // Keep its prefix in bounded process memory; the reader authorizes at lookup.
@@ -640,10 +674,13 @@ const server = createServer(async (req, res) => {
     const threadId = url.searchParams.get("threadId"), turnId = url.searchParams.get("turnId");
     if (!threadKey.test(threadId ?? "") || !threadKey.test(turnId ?? "")) { res.writeHead(400).end(); return; }
     if (!initialized || production && !approved.has(threadId)) { res.writeHead(403).end(); return; }
+    const event = activeCompactions.get(threadId);
+    const latest = url.searchParams.get("latestCompaction") === "1";
+    const compaction = event && (event.turnId === turnId || latest) ? event.compaction : undefined;
     const items = [...partialReplies.values()].filter(row => row.threadId === threadId && row.turnId === turnId && row.fromStart && row.text)
       .map(({ itemId, text, at, phase }) => ({ itemId, text, at, phase }));
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-      .end(JSON.stringify({ threadId, turnId, items }));
+      .end(JSON.stringify({ threadId, turnId, items, compaction }));
     return;
   }
   if (!production && req.method === "GET" && url.pathname === "/previous-reply") {

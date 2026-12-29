@@ -38,7 +38,8 @@ internal data class HubDrawerEntry(
     val status: String,
     val summary: String = "",
     val date: String = "",
-    @StringRes val statusRes: Int = 0
+    @StringRes val statusRes: Int = 0,
+    val aliases: List<String> = emptyList()
 ) {
     val metadata: String
         get() = listOf(status, date.take(10)).filter(String::isNotBlank).joinToString(" · ")
@@ -46,7 +47,7 @@ internal data class HubDrawerEntry(
         get() = listOf("$id $title".trim(), summary).filter(String::isNotBlank).joinToString("\n")
 
     fun matches(query: String): Boolean =
-        listOf(id, title, summary, status, date).any { it.contains(query, ignoreCase = true) }
+        (listOf(id, title, summary, status, date) + aliases).any { it.contains(query, ignoreCase = true) }
 }
 
 private enum class DrawerIssueStage(val label: String, @StringRes val labelRes: Int) {
@@ -67,7 +68,7 @@ private fun BacklogModels.IssueItem.toHubDrawerEntry(stage: DrawerIssueStage): H
     val summary = description.takeUnless { it == cleanTitle }.orEmpty()
         .let { if (it.length > 360) it.take(359).trimEnd() + "…" else it }
     val date = (if (stage == DrawerIssueStage.Closed) closedAt else "").ifBlank { updatedAt.ifBlank { createdAt } }
-    return HubDrawerEntry(drawerDisplayText(id), cleanTitle, stage.label, summary, date, stage.labelRes)
+    return HubDrawerEntry(displayKey(), cleanTitle, stage.label, summary, date, stage.labelRes, listOf(id, legacyId))
 }
 
 private fun BacklogModels.IdeaItem.toHubDrawerEntry(): HubDrawerEntry {

@@ -123,6 +123,7 @@ internal data class RunProgressSlice(
     val liveTools: List<LiveToolActivity> = emptyList(),
     val planSteps: List<WorkbenchModels.PlanStepItem> = emptyList(),
     val runProgress: RunProgressModels.RunProgressSnapshot? = null,
+    val recentCompaction: RunProgressModels.CompactionState? = null,
     val lastCompletedRunProgress: RunProgressModels.RunProgressSnapshot? = null,
     val sessionGoal: RunProgressModels.RunGoal? = null,
     val sessionCanClearGoal: Boolean = false,
@@ -320,6 +321,7 @@ internal fun AgentPocketUiState.toRunProgressSlice(): RunProgressSlice = RunProg
     liveTools = liveTools,
     planSteps = planSteps,
     runProgress = runProgress,
+    recentCompaction = recentCompaction,
     lastCompletedRunProgress = lastCompletedRunProgress,
     sessionGoal = sessionGoal,
     sessionCanClearGoal = sessionCanClearGoal,
@@ -479,6 +481,7 @@ internal fun runProgressFieldsChanged(prev: AgentPocketUiState, next: AgentPocke
         prev.liveTools != next.liveTools ||
         prev.planSteps != next.planSteps ||
         prev.runProgress != next.runProgress ||
+        prev.recentCompaction != next.recentCompaction ||
         prev.lastCompletedRunProgress != next.lastCompletedRunProgress ||
         prev.sessionGoal != next.sessionGoal ||
         prev.sessionCanClearGoal != next.sessionCanClearGoal ||

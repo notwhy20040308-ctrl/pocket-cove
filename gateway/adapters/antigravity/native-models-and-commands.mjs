@@ -2,6 +2,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { HttpError, sha } from "../../shared/common.mjs";
 import { modelSettingLabels, modelSettingsChanged, modelSettingsSelection, modelValue } from "../../contracts/model-settings.mjs";
 import { nextInvocation, workspaceKeys } from "./native-connection.mjs";
+import { wakeCompaction } from "../../application/compaction-wakeup.mjs";
 import { installedCommands, slashDefinitions } from "./slash-commands.mjs";
 
 export const nativeDefaultProfile = "__native_default__";
@@ -229,6 +230,9 @@ export function createNativeModelsAndCommands(config, connection, execution, mod
           items: [{ item }, ...(text ? [{ text }] : [])], messageOrigin: "AGENT_MESSAGE_ORIGIN_IDE",
           deliveryStrategy: nextInvocation, cascadeConfig: execCascadeConfig }, 6000);
         if (!response || typeof response !== "object" || Array.isArray(response)) throw new Error("Invalid slash response");
+        if (item.slashCommand?.info?.name === "compact" && /^(?:SLASH_COMMAND_TYPE_)?SYSTEM$/.test(item.slashCommand.info.type)) {
+          wakeCompaction("antigravity:" + id);
+        }
         return { ...anchor, receiptState: "accepted" };
       } catch (error) {
         if (error.code === "UPSTREAM_REJECTED") throw new HttpError(422, "ANTIGRAVITY_COMMAND_REJECTED", "原 IDE 拒绝了命令");

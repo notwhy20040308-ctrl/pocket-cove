@@ -400,11 +400,11 @@ function receiptView(row, attempt, id, { includeText = false } = {}) {
   };
 }
 
-export function operations(file, clock = Date.now, { observesTicketlessSteer = () => false } = {}) {
+export function operations(file, clock = Date.now, { prefixes, observesTicketlessSteer = () => false } = {}) {
   const db = open(file, clock, observesTicketlessSteer);
   const history = historyFacts();
   const checkpoint = backgroundCheckpoint(db, file, "operations", history);
-  const topology = topologyStore(db, checkpoint.schedule, history);
+  const topology = topologyStore(db, checkpoint.schedule, history, prefixes);
   const bindRelation = db.prepare("UPDATE operations SET relation=? WHERE key=?");
   const batches = queueBatches(db);
   const nativeOperation = "(coalesced_batch_id IS NULL OR coalesced_batch_id=operation_id)";

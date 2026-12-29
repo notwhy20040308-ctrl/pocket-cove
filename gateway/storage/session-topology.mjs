@@ -2,7 +2,7 @@ import { relationWriter, writeHistory } from "./history-facts.mjs";
 import { edgeId, textRelations } from "../contracts/session-topology.mjs";
 
 // Only derived links and ticket membership survive the read. The operation store owns the connection.
-export function topologyStore(db, scheduleMaintenance, history) {
+export function topologyStore(db, scheduleMaintenance, history, prefixes = () => undefined) {
   db.exec(`CREATE TABLE IF NOT EXISTS session_relation_edges(
     id TEXT NOT NULL, source TEXT NOT NULL, fromSessionId TEXT NOT NULL, toSessionId TEXT NOT NULL,
     kind TEXT NOT NULL, taskRef TEXT, label TEXT, messageRef TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
@@ -26,7 +26,7 @@ export function topologyStore(db, scheduleMaintenance, history) {
       if (!from || !to || from === to) return;
       sink.edge(edgeId(from,to,kind,task),source,from,to,kind,task ?? null,label ?? null,messageRef ?? null,at,at);
     }
-    const derived = textRelations(typeof text === "string" ? text : "");
+    const derived = textRelations(typeof text === "string" ? text : "", prefixes());
     if (taskRef) derived.taskRefs.add(taskRef);
     if (relation) {
       add(relation.fromSessionId, session, relation.kind, "explicit_header", relation.taskRef, relation.label);

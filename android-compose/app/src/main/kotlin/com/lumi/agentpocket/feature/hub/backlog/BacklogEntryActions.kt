@@ -149,7 +149,7 @@ internal class BacklogEntryActions(
                         remoteAvailable = true
                     )
                 }
-                showToast(appContext.localizedString(R.string.hub_toast_issue_logged, normalized.id))
+                showToast(appContext.localizedString(R.string.hub_toast_issue_logged, normalized.displayKey()))
             } else {
                 showToast(appContext.localizedString(R.string.hub_toast_issue_cached))
             }
@@ -334,7 +334,7 @@ internal class BacklogEntryActions(
                             remoteAvailable = true
                         )
                     }
-                    showToast(appContext.localizedString(R.string.hub_toast_entry_saved, issueId))
+                    showToast(appContext.localizedString(R.string.hub_toast_entry_saved, patched?.displayKey() ?: existingIssue?.displayKey() ?: issueId))
                 } else {
                     val err = attempt.exceptionOrNull()
                     val isDefinite4xx = err is PocketHttp.ApiError && err.status in 400..499
@@ -622,7 +622,7 @@ internal class BacklogEntryActions(
     fun promoteIdeaToIssue(idea: BacklogModels.IdeaItem) {
         val currentIdea = cache.currentHub.ideas.firstOrNull { it.id == idea.id } ?: idea
         if (!currentIdea.promotedTo.isNullOrBlank()) {
-            showToast(appContext.localizedString(R.string.hub_toast_idea_already_promoted, currentIdea.promotedTo))
+            showToast(appContext.localizedString(R.string.hub_toast_idea_already_promoted, cache.currentHub.issues.find { it.id == currentIdea.promotedTo }?.displayKey() ?: currentIdea.promotedTo))
             return
         }
         if (currentIdea.localPending || currentIdea.id.startsWith("LOCAL-")) {
@@ -666,7 +666,7 @@ internal class BacklogEntryActions(
                                 remoteAvailable = true
                             )
                         }
-                        showToast(appContext.localizedString(R.string.hub_toast_idea_promoted, promotedIssue.id))
+                        showToast(appContext.localizedString(R.string.hub_toast_idea_promoted, promotedIssue.displayKey()))
                     } else if (promotedIdea != null) {
                         cache.updateHub(persist = true) { prev ->
                             prev.copy(

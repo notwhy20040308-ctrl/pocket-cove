@@ -51,7 +51,7 @@ function newGroup(name, sortOrder, colorToken = "accent", audience) {
   };
 }
 
-export function sessionGroups(file) {
+export function sessionGroups(file, prefixes = () => undefined) {
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=2000;
     CREATE TABLE IF NOT EXISTS directory (id INTEGER PRIMARY KEY, value TEXT NOT NULL, undo TEXT);
@@ -85,7 +85,7 @@ export function sessionGroups(file) {
       const candidates = new Map(rows.map(r => [r.id, r]));
       if (suggestions !== undefined && !Array.isArray(suggestions)) invalid("建议列表无效");
       const isAiPlan = suggestions !== undefined;
-      const targets = isAiPlan ? suggestions : buildSmartTargets(rows.filter(r => !assignments[r.id]));
+      const targets = isAiPlan ? suggestions : buildSmartTargets(rows.filter(r => !assignments[r.id]), prefixes());
       const seen = new Set();
       for (const target of targets) {
         const row = candidates.get(target?.sessionId);

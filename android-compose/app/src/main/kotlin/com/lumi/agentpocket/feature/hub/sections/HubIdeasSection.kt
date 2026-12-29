@@ -33,6 +33,7 @@ internal fun IdeaCard(
     onPromote: (BacklogModels.IdeaItem) -> Unit,
     position: HubGroupPosition = HubGroupPosition.IN_CONTAINER,
     expanded: Boolean? = null,
+    promotedKey: String? = idea.promotedTo,
     onExpandedChange: (Boolean) -> Unit = {}
 ) {
     val stage = BacklogModels.ideaSimpleStage(idea)
@@ -46,7 +47,7 @@ internal fun IdeaCard(
         listOfNotNull(idea.id.takeIf { it.isNotBlank() }, tag).joinToString(" · ")
     }
     val subtitleLeft = previewSummary.ifBlank { fallbackMeta }
-    val promotedText = idea.promotedTo?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.hub_idea_promoted_fmt, it) }
+    val promotedText = promotedKey?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.hub_idea_promoted_fmt, it) }
     val syncPendingText = if (pending || idea.localPending) stringResource(R.string.hub_status_sync_pending) else null
     val metaLabels = remember(idea.tags, promotedText, syncPendingText) {
         idea.tags.filter { it.isNotBlank() }.map { "#$it" } +

@@ -31,7 +31,8 @@ import { hasCompletedCompact, nativeHistory as readNativeHistory, isNativeCursor
 import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
 import { createAntigravityReadIndex } from "./read-index-source.mjs";
-import { readAgyBackgroundTasks } from "./sqlite-fallback.mjs";
+import { mergeCompaction, isCompactionWithinWindow } from "../../contracts/compaction-progress.mjs";
+import { readAgyCompactionTail, readAgyBackgroundTasks } from "./sqlite-fallback.mjs";
 import { activeScheduleTimers, mergeScheduleCandidates, unmatchedScheduleTasks } from "./wait-timers.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
 import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, fullTranscriptStamp, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
@@ -346,7 +347,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const signal = antigravityTrace(value, offset);
       // A planner message may precede a background result in the same user turn.
       return signal?.boundary === "end"
-        ? { at: signal.at, foregroundEnded: true, ...(signal.goalCompleted ? { goalCompleted: true } : {}) }
+        ? { ...signal, boundary: undefined, foregroundEnded: true, ...(signal.goalCompleted ? { goalCompleted: true } : {}) }
         : signal;
     };
     if (!needsFullToolCalls(record)) return project(record);
@@ -1211,7 +1212,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     },
     async progress(id, session) {
       const row = await get(id);
-      if (!row.file && !row.database) return;
+      const live = native.watch?.(id)?.snapshot();
+      if (!row.file && !row.database && !live?.compaction) return;
       const [progressState, goalHistory, bgTasks] = await Promise.all([
         row.file ? readProgress(row, id) : Promise.resolve({ turn: undefined }),
         row.file ? readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] })) : Promise.resolve({ goal: undefined, pastGoals: [] }),
@@ -1221,6 +1223,16 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const pastGoals = goalHistory?.pastGoals;
       const hasPastGoals = Boolean(pastGoals?.length);
       const trace = progressState.turn?.snapshot();
+      let tail;
+      if (row.database) {
+        try { tail = readAgyCompactionTail(row.database, id); }
+        catch { /* Older or busy databases use transcript observations. */ }
+      }
+      const current = session?.currentTurnId;
+      const observed = !current || live?.activeTurnId === current ? live?.compaction : undefined;
+      const event = mergeCompaction(observed, tail, trace?.compaction);
+      const compaction = event?.state === "active" ? (!session || running(session) ? event : undefined)
+        : isCompactionWithinWindow(event) ? event : undefined;
       const goal = sessionGoal ?? trace?.goal;
       const bgActivities = backgroundTaskActivities(bgTasks);
       const bgCount = bgTasks.length;
@@ -1248,6 +1260,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         if (bgCount > 0) {
           return {
             ...(waitTimers.length && { waitTimers }),
+            ...(compaction && { compaction }),
             activities: bgActivities,
             backgroundTaskCount: bgCount,
             headline: backgroundTaskHeadline(bgCount),
@@ -1259,14 +1272,16 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
           };
         }
         if (!trace || trace.ended) {
-          return goal || hasPastGoals ? {
+          return compaction || goal || hasPastGoals ? {
+            ...(compaction && { compaction }),
             ...(goal ? { goal } : {}),
             ...(hasPastGoals ? { pastGoals } : {}),
             ...(lastEventAt ? { lastEventAt } : {}),
           } : undefined;
         }
         if (session && !running(session) && !session.extensions?.backgroundActive) {
-          return goal || hasPastGoals ? {
+          return compaction || goal || hasPastGoals ? {
+            ...(compaction && { compaction }),
             turnId: trace.turnId,
             turnStartedAt: trace.turnStartedAt,
             ...(lastEventAt ? { lastEventAt } : {}),
@@ -1276,6 +1291,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         }
         return {
           ...trace,
+          compaction,
           ...(goal ? { goal } : {}),
           ...(hasPastGoals ? { pastGoals } : {}),
           ...(lastEventAt ? { lastEventAt } : {}),
@@ -1288,6 +1304,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         : traceActivities;
       return {
         ...trace,
+        compaction,
         ...(mergedActivities.length ? { activities: mergedActivities } : {}),
         ...(bgCount > 0 ? {
           backgroundTaskCount: bgCount,

@@ -4,7 +4,7 @@ import {createBatch, batchAction} from "./local-ledger-batches.mjs";
 import {createIdea, createIssue, ideaFields, invalid, LedgerError, patchIssue, promote} from "./local-ledger-records.mjs";
 
 const prefixes = {issues:"ISS", ideas:"IDEA", batches:"BATCH"};
-const entities = /^\/api\/(issues|ideas|batches)(?:\/([A-Z]+-\d+)(?:\/(promote|issues|l1|freeze|verify|release))?)?$/;
+const entities = /^\/api\/(issues|ideas|batches)(?:\/([A-Z][A-Z0-9]{1,7}-\d+)(?:\/(promote|issues|l1|freeze|verify|release))?)?$/;
 const notFound = () => { throw new LedgerError(404, "LEDGER_NOT_FOUND", "Entry or action not found"); };
 const ok = (fields, status = 200) => ({status, body:{ok:true, ...fields}});
 

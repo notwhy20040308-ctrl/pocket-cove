@@ -31,8 +31,12 @@ internal data class SlashSessionSignal(
     val serverGoalId: String? = null,
     val lastCompletedGoalStatus: String? = null,
     val lastCompletedGoalMode: String? = null,
-    val lastCompletedGoalUpdatedAtMs: Long? = null
+    val lastCompletedGoalUpdatedAtMs: Long? = null,
+    val sessionId: String = "",
+    val compaction: RunProgressModels.CompactionState? = null,
+    val compactionTurnId: String = ""
 ) {
+    val compactionEventKey get() = compaction?.eventKey(sessionId).orEmpty()
     val isActiveRun: Boolean
         get() = chatStatus in setOf("running", "streaming", "waiting")
     val isIdleOrTerminal: Boolean
@@ -46,7 +50,11 @@ internal data class SlashReceipt(
     val accepted: Boolean = false,
     val baseline: SlashSessionSignal? = null,
     val observedRunning: Boolean = false,
-    val acceptedAtMs: Long = 0L
+    val acceptedAtMs: Long = 0L,
+    val compactKey: String = "",
+    val compactTurn: String = "",
+    val compactStartedAt: String = "",
+    val serverAcceptedMs: Long? = null
 ) {
     enum class Mode { BUSY, RETRY, CHECK, ACCEPTED, COMPLETED, FINISHED }
 
@@ -73,7 +81,6 @@ internal const val SLASH_COMPLETED_AUTO_DISMISS_MS: Long = 2_800L
 internal const val SLASH_ACCEPTED_IDLE_TIMEOUT_MS: Long = 12_000L
 internal const val SLASH_GOAL_ACCEPTED_GRACE_TIMEOUT_MS: Long = 180_000L
 private const val SLASH_SILENT_UPDATE_GRACE_MS: Long = 1_500L
-private const val SLASH_COMPACT_OCCUPANCY_DROP_THRESHOLD: Double = 8.0
 
 internal val GOAL_RECEIPT_TERMINAL_STATUSES = setOf(
     "complete", "completed", "done", "canceled", "cancelled", "failed"
@@ -99,7 +106,7 @@ internal fun reconcileAcceptedSlashReceipt(
 ): SlashReceiptReconcile {
     fun tr(resId: Int, fallback: String, vararg args: Any): String =
         context?.localizedString(resId, *args) ?: fallback
-    if (receipt.mode != SlashReceipt.Mode.ACCEPTED) return SlashReceiptReconcile.Unchanged
+    if (receipt.isCompact) return reconcileCompact(receipt, signal, context)
     val baseline = receipt.baseline
     val elapsedMs = if (receipt.acceptedAtMs > 0L) (signal.nowMs - receipt.acceptedAtMs).coerceAtLeast(0L) else 0L
     val isGoalCommand = receipt.intent.name.equals("goal", ignoreCase = true)
@@ -183,27 +190,7 @@ internal fun reconcileAcceptedSlashReceipt(
         }
     }
 
-    // 3. Explicit /compact completion telemetry (compactionCount, lastCompactedAt, or clear occupancy drop)
-    if (receipt.intent.name.equals("compact", ignoreCase = true) && baseline != null && signal.isIdleOrTerminal) {
-        val countAdvanced = baseline.compactionCount != null &&
-            signal.compactionCount != null &&
-            signal.compactionCount > baseline.compactionCount
-        val compactedAtAdvanced = !signal.lastCompactedAt.isNullOrBlank() &&
-            signal.lastCompactedAt != baseline.lastCompactedAt
-        val occupancyDropped = baseline.contextOccupancyPercent != null &&
-            signal.contextOccupancyPercent != null &&
-            (baseline.contextOccupancyPercent - signal.contextOccupancyPercent) >= SLASH_COMPACT_OCCUPANCY_DROP_THRESHOLD
-        if (countAdvanced || compactedAtAdvanced || occupancyDropped) {
-            return SlashReceiptReconcile.Update(
-                receipt.copy(
-                    message = tr(R.string.slash_exec_done, "/${receipt.intent.name} 已完成", receipt.intent.name),
-                    mode = SlashReceipt.Mode.COMPLETED
-                )
-            )
-        }
-    }
-
-    // 4. Observed execution returned to idle/error -> transition to COMPLETED end stage.
+    // Observed execution returned to idle/error -> transition to COMPLETED end stage.
     if (receipt.observedRunning && signal.isIdleOrTerminal) {
         val doneText = if (signal.chatStatus == "error") {
             tr(R.string.slash_exec_error, "/${receipt.intent.name} 执行异常", receipt.intent.name)
@@ -218,7 +205,7 @@ internal fun reconcileAcceptedSlashReceipt(
         )
     }
 
-    // 5. Completed run snapshot advanced between polls (even if brief running frame wasn't sampled).
+    // Completed run snapshot advanced between polls (even if brief running frame wasn't sampled).
     if (baseline != null && signal.isIdleOrTerminal &&
         signal.lastCompletedRunKey.isNotBlank() &&
         signal.lastCompletedRunKey != baseline.lastCompletedRunKey
@@ -231,7 +218,7 @@ internal fun reconcileAcceptedSlashReceipt(
         )
     }
 
-    // 6. Session timestamp/updatedAt advanced cleanly while idle after brief grace period.
+    // Session timestamp/updatedAt advanced cleanly while idle after brief grace period.
     if (baseline != null && signal.isIdleOrTerminal && elapsedMs >= SLASH_SILENT_UPDATE_GRACE_MS) {
         val updatedAdvanced = (signal.sessionTimestampMs > baseline.sessionTimestampMs) ||
             (signal.sessionUpdatedAt.isNotBlank() && signal.sessionUpdatedAt != baseline.sessionUpdatedAt)
@@ -245,7 +232,7 @@ internal fun reconcileAcceptedSlashReceipt(
         }
     }
 
-    // 7. Bounded idle safety timeout so an accepted receipt can never stay pinned forever.
+    // Bounded idle safety timeout so an accepted receipt can never stay pinned forever.
     if (signal.isIdleOrTerminal && !receipt.observedRunning && elapsedMs >= SLASH_ACCEPTED_IDLE_TIMEOUT_MS) {
         return SlashReceiptReconcile.Dismiss
     }
@@ -285,6 +272,8 @@ internal class SlashCommandController(
         private set
     private val latestSignals = mutableMapOf<String, SlashSessionSignal>()
     private val timers = mutableMapOf<String, Job>()
+
+    val visibleCompactBars = mutableStateMapOf<Any, String>()
 
     fun onConnectionChanged() {
         connectionNonce++
@@ -407,27 +396,33 @@ internal class SlashCommandController(
 
     private fun scheduleCompletedAutoDismiss(owner: String, id: String) {
         val key = "$owner|$id"
-        timers.remove(key)?.cancel()
-        timers[key] = scope.launch {
-            delay(SLASH_COMPLETED_AUTO_DISMISS_MS)
+        timers.scheduleReceiptTimer(scope, key) {
+            val compact = receipts[owner].orEmpty().find { it.intent.id == id }?.isCompact == true
+            delay(if (compact) SLASH_COMPACT_COMPLETED_DISMISS_MS else SLASH_COMPLETED_AUTO_DISMISS_MS)
             val current = receipts[owner].orEmpty().find { it.intent.id == id }
             if (current?.mode == SlashReceipt.Mode.COMPLETED) {
                 receipts[owner] = receipts[owner].orEmpty().filterNot { it.intent.id == id && it.mode == SlashReceipt.Mode.COMPLETED }
             }
-            timers.remove(key)
         }
     }
 
     private fun scheduleAcceptedIdleWatchdog(owner: String, id: String, isGoal: Boolean = false) {
         val key = "$owner|$id"
-        timers.remove(key)?.cancel()
-        val timeoutMs = if (isGoal) SLASH_GOAL_ACCEPTED_GRACE_TIMEOUT_MS else SLASH_ACCEPTED_IDLE_TIMEOUT_MS
-        timers[key] = scope.launch {
-            delay(timeoutMs + 100L)
+        val receipt = receipts[owner].orEmpty().find { it.intent.id == id }
+        val timeoutMs = when {
+            receipt?.isCompact == true -> receipt.compactTimeoutMs() - (System.currentTimeMillis() - receipt.acceptedAtMs).coerceAtLeast(0L)
+            isGoal -> SLASH_GOAL_ACCEPTED_GRACE_TIMEOUT_MS
+            else -> SLASH_ACCEPTED_IDLE_TIMEOUT_MS
+        }
+        timers.scheduleReceiptTimer(scope, key) {
+            delay(timeoutMs.coerceAtLeast(0L) + if (receipt?.isCompact == true) 0L else 100L)
             val sig = latestSignals[owner]?.copy(nowMs = System.currentTimeMillis())
                 ?: SlashSessionSignal(nowMs = System.currentTimeMillis())
             observeSession(owner, sig)
-            timers.remove(key)
+            val next = receipts[owner].orEmpty().find { it.intent.id == id }
+            if (timers[key] === coroutineContext[Job] && next?.isCompact == true && next.mode == SlashReceipt.Mode.ACCEPTED) {
+                scheduleAcceptedIdleWatchdog(owner, id)
+            }
         }
     }
 
@@ -440,7 +435,7 @@ internal class SlashCommandController(
         val dismissedIds = mutableListOf<String>()
         val next = buildList {
             for (receipt in current) {
-                if (receipt.mode != SlashReceipt.Mode.ACCEPTED) {
+                if (receipt.mode != SlashReceipt.Mode.ACCEPTED && !receipt.isCompact) {
                     add(receipt)
                     continue
                 }
@@ -453,7 +448,10 @@ internal class SlashCommandController(
                     is SlashReceiptReconcile.Update -> {
                         changed = true
                         add(action.receipt)
-                        if (action.receipt.mode == SlashReceipt.Mode.COMPLETED) {
+                        if (action.receipt.mode != SlashReceipt.Mode.ACCEPTED && receipt.mode == SlashReceipt.Mode.ACCEPTED) {
+                            timers.remove("$owner|${receipt.intent.id}")?.cancel()
+                        }
+                        if (action.receipt.mode == SlashReceipt.Mode.COMPLETED && receipt.mode != SlashReceipt.Mode.COMPLETED) {
                             completedIds.add(action.receipt.intent.id)
                         }
                     }
@@ -471,23 +469,24 @@ internal class SlashCommandController(
         val prior = receipts[owner].orEmpty().find { it.intent.body.optString("commandId") == intent.body.optString("commandId") }
         if (prior?.mode == SlashReceipt.Mode.BUSY) return
         if (prior != null && prior.blocksResubmit && prior.intent.id != intent.id) return
-        val effectiveBaseline = baseline ?: latestSignals[owner]
+        val effectiveBaseline = if (check && intent.name == "compact") prior?.baseline ?: baseline else baseline ?: latestSignals[owner]
+        val requestedAt = prior?.takeIf { check }?.acceptedAtMs?.takeIf { it > 0L } ?: System.currentTimeMillis()
         if (WorkbenchFixtures.isOfflineDemoSessionId(intent.sid)) {
             val now = System.currentTimeMillis()
             val isGoal = intent.name.equals("goal", ignoreCase = true)
             onOfflineDemoExecute?.invoke(intent)
-            if (isGoal) {
+            if (isGoal || intent.name == "compact") {
                 val receipt = SlashReceipt(
                     intent = intent,
                     message = app.localizedString(R.string.slash_notice_accepted, intent.name),
                     mode = SlashReceipt.Mode.ACCEPTED,
                     accepted = true,
                     baseline = effectiveBaseline,
-                    observedRunning = true,
+                    observedRunning = isGoal,
                     acceptedAtMs = now
                 )
                 publish(owner, receipt)
-                scheduleAcceptedIdleWatchdog(owner, intent.id, isGoal = true)
+                scheduleAcceptedIdleWatchdog(owner, intent.id, isGoal = isGoal)
             } else {
                 val receipt = SlashReceipt(
                     intent = intent,
@@ -503,7 +502,10 @@ internal class SlashCommandController(
             }
             return
         }
-        fun notice(text: String, mode: SlashReceipt.Mode) = SlashReceipt(intent, text, mode)
+        fun notice(text: String, mode: SlashReceipt.Mode) = SlashReceipt(
+            intent, text, mode, baseline = effectiveBaseline, acceptedAtMs = requestedAt,
+            serverAcceptedMs = prior?.takeIf { check }?.serverAcceptedMs
+        )
         fun stale(): SlashReceipt {
             refresh[owner] = (refresh[owner] ?: 0) + 1
             return notice(app.localizedString(R.string.slash_notice_updated), SlashReceipt.Mode.FINISHED)
@@ -531,12 +533,16 @@ internal class SlashCommandController(
                             val now = System.currentTimeMillis()
                             SlashReceipt(
                                 intent = intent,
-                                message = app.localizedString(R.string.slash_notice_accepted, intent.name),
+                                message = if (intent.name == "compact") app.localizedString(R.string.compact_sent)
+                                    else app.localizedString(R.string.slash_notice_accepted, intent.name),
                                 mode = SlashReceipt.Mode.ACCEPTED,
                                 accepted = true,
                                 baseline = effectiveBaseline,
                                 observedRunning = false,
-                                acceptedAtMs = now
+                                acceptedAtMs = if (intent.name == "compact") requestedAt else now,
+                                serverAcceptedMs = reply.optLong("acceptedAtMs").takeIf { it > 0 }
+                                    ?: PocketModels.parseIsoMs(reply.optString("acceptedAt")).takeIf { it > 0 }
+                                    ?: prior?.takeIf { check }?.serverAcceptedMs
                             )
                         }
                     }

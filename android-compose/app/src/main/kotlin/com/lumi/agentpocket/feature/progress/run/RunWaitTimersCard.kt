@@ -28,7 +28,9 @@ internal fun WaitTimerItem.countdown(nowMs: Long, prefix: String, remaining: Str
 }
 
 internal fun RunProgressModels.RunProgressSnapshot?.staleDuringRun(nowMs: Long): Boolean =
-    RunProgressModels.isStaleWait(this?.lastEventAt, nowMs) &&
+    !(this?.compaction?.isActive == true && PocketModels.parseIsoMs(compaction.startedAt).let {
+        it > 0 && nowMs - it in 0L until 180_000L
+    }) && RunProgressModels.isStaleWait(this?.lastEventAt, nowMs) &&
         this?.activeWaitTimers.orEmpty().none {
             it.kind != "cron" && PocketModels.parseIsoMs(it.dueAt) > nowMs
         }

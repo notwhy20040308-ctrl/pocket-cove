@@ -1,3 +1,4 @@
+import { wakeCompaction, clearCompaction } from "../../application/compaction-wakeup.mjs";
 import { compactMenuEntry, compactUnavailable, codexFileCommands, desktopMenuCommands, pathKey } from "./slash-commands.mjs";
 import { deliverAsyncAnswer } from "./async-question.mjs";
 import { codexInput } from "./input.mjs";
@@ -65,6 +66,17 @@ export function codexDesktop(config, lookup, options = {}) {
   const writes = new Map();
   const settings = new Map();
   const threadOwners = new Map();
+  const pendingCompactions = new Map();
+  function forgetCompaction(id) {
+    const request = pendingCompactions.get(id);
+    if (!request) return;
+    clearTimeout(request.timeout);
+    pendingCompactions.delete(id);
+    clearCompaction("codex:" + id);
+  }
+  function clearPending() {
+    for (const id of pendingCompactions.keys()) forgetCompaction(id);
+  }
   let catalogueOwner;
   let modelList;
   let modelExpires = 0;
@@ -101,6 +113,7 @@ export function codexDesktop(config, lookup, options = {}) {
     if (method === "disconnect") {
       modelExpires = 0;
       goalCapabilities.clear();
+      clearPending();
       threadOwners.clear();
       notifyInvalidated();
     }
@@ -435,14 +448,20 @@ export function codexDesktop(config, lookup, options = {}) {
       throw ownerUnavailable();
     }
     if (thread.status?.type !== "active") throw ownerUnavailable();
+    const request = pendingCompactions.get(id);
     const page = await rpc.call("thread/turns/list", {
-      threadId: id, limit: 1, sortDirection: "desc", itemsView: "notLoaded"
+      threadId: id, limit: 1, sortDirection: "desc", itemsView: request ? "full" : "notLoaded"
     }, owner).catch(() => undefined);
     const turn = page?.data?.[0];
     if (endedTurn && turn?.id === endedTurn && ["completed", "failed", "interrupted"].includes(turn.status)) {
       return { turn: null, status: "idle", ownerReadyAtMs };
     }
     if (turn?.status !== "inProgress" || !modelValue(turn.id)) return { turn: undefined, status: "active", ownerReadyAtMs };
+    if (request && turn.items?.some(item => item.type === "userMessage")) forgetCompaction(id);
+    else if (request && request.baselineTurnId !== undefined && turn.id !== request.baselineTurnId &&
+        sha(ownerKey(owner)) === request.ownerRevision) {
+      request.observedTurnId = turn.id;
+    }
     return { turn: turn.id, status: "active", ownerReadyAtMs };
   }
 
@@ -477,6 +496,7 @@ export function codexDesktop(config, lookup, options = {}) {
       });
       if (!resumed) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
     }
+    forgetCompaction(id);
     const result = await native.call("thread/queue/add", {
       threadId: id, clientUserMessageId: operationId,
       input
@@ -538,11 +558,21 @@ export function codexDesktop(config, lookup, options = {}) {
             currentThread = await resumeLoadedThread(id, owner);
           }
           if (currentThread?.status?.type !== "idle") throw new HttpError(409, "SESSION_BUSY", "当前轮结束后可压缩");
+          const page = currentThread.turns?.length ? undefined : await rpc.call("thread/turns/list",
+            { threadId: id, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }, owner).catch(() => undefined);
+          const baselineTurnId = currentThread.turns?.at(-1)?.id ?? (Array.isArray(page?.data) ? page.data[0]?.id ?? null : undefined);
           const anchor = { ownerRevision, nativeId: id };
           checkpoint(anchor);
+          const startedAt = Date.now();
           try {
             const result = await native.call("thread/compact/start", { threadId: id }, owner, status.commandPackRevision);
             if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid compact response");
+            forgetCompaction(id);
+            const timeout = setTimeout(() => forgetCompaction(id), Math.max(0, startedAt + 180_000 - Date.now()));
+            timeout.unref();
+            pendingCompactions.set(id, { startedAt, baselineTurnId, ownerRevision, owner, timeout });
+            if (pendingCompactions.size > 64) forgetCompaction(pendingCompactions.keys().next().value);
+            wakeCompaction("codex:" + id);
             return { ...anchor, receiptState: "accepted" };
           } catch (error) {
             if (error instanceof HttpError) throw error;
@@ -669,7 +699,44 @@ export function codexDesktop(config, lookup, options = {}) {
       }
       return started;
     },
-    close: () => rpc.close?.(),
+    cancelPendingCompaction(id, userAt) {
+      if (Date.parse(userAt) >= pendingCompactions.get(id)?.startedAt) forgetCompaction(id);
+    },
+    close() { clearPending(); rpc.close?.(); },
+    liveTurnState: (id, turn) => ids.has(id) ? native.liveTurnState(id, turn, threadOwners.get(id)).catch(() => undefined) : undefined,
+    async compaction(id, turn, rollout) {
+      const request = pendingCompactions.get(id);
+      if (!request) return;
+      if (Date.parse(rollout?.completedAt) >= request.startedAt) {
+        forgetCompaction(id);
+        return { ...rollout, trigger: "manual" };
+      }
+      if (Date.now() - request.startedAt >= 180_000) {
+        forgetCompaction(id);
+        return;
+      }
+      if (!turn || turn !== request.observedTurnId) {
+        const observation = await observeTurn(id, request.owner).catch(() => undefined);
+        turn = observation?.turn;
+      }
+      if (pendingCompactions.get(id) !== request) return;
+      const owner = threadOwners.get(id) ?? request.owner;
+      if (sha(ownerKey(owner)) !== request.ownerRevision) {
+        forgetCompaction(id);
+        return;
+      }
+      const snapshot = await native.liveTurnState(id, turn || id, owner).catch(() => undefined);
+      if (pendingCompactions.get(id) !== request) return;
+      const event = snapshot?.compaction;
+      if (event && Date.parse(event.completedAt ?? event.startedAt) >= request.startedAt) {
+        if (event.state !== "active") forgetCompaction(id);
+        return { ...event, trigger: "manual" };
+      }
+      if (turn && turn === request.observedTurnId && turn !== request.baselineTurnId) {
+        return { state: "active", trigger: "manual", eventId: "cx-cp-" + turn + "-thread",
+          source: "codex.compact", startedAt: new Date(request.startedAt).toISOString() };
+      }
+    },
     liveReply: (id, turn) => ids.has(id) ? native.liveReply(id, turn, threadOwners.get(id)).catch(() => undefined) : undefined,
     previousReply: id => ids.has(id) ? native.previousReply(id).catch(() => undefined) : undefined,
     readAccount: (method, params) => native.call(method, params),
@@ -778,6 +845,7 @@ export function codexDesktop(config, lookup, options = {}) {
       }
       const prompt = `【AgentPocket ${reference}】\n${text}`;
       let admissionTimeout;
+      forgetCompaction(id);
       const result = await native.call("thread/queue/add", {
         threadId: id, clientUserMessageId: operationId,
         input: codexInput(prompt, images)

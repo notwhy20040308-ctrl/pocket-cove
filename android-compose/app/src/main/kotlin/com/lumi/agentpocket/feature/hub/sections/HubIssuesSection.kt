@@ -86,14 +86,14 @@ internal fun IssuesAndBatchesTab(
                 add(FastScrollPreview("0", emptyLabel))
             } else {
                 visible.forEach { item ->
-                    add(FastScrollPreview(item.id, item.title))
+                    add(FastScrollPreview(item.displayKey(), item.title))
                 }
             }
             if (shelved.isNotEmpty() && filter != "closed" && filter != BacklogModels.PENDING_ACCEPTANCE) {
                 add(FastScrollPreview("${shelved.size}", shelvedHeading))
                 if (showShelved) {
                     shelved.forEach { item ->
-                        add(FastScrollPreview(item.id, item.title))
+                        add(FastScrollPreview(item.displayKey(), item.title))
                     }
                 }
             }
@@ -390,7 +390,7 @@ internal fun IssueCard(
                 ""
             }
             Text(
-                text = listOf(issue.id, projectLabel, time).filter { it.isNotBlank() }.joinToString(" · "),
+                text = listOf(issue.displayKey(), projectLabel, time).filter { it.isNotBlank() }.joinToString(" · "),
                 maxLines = 1,
                 softWrap = false,
                 color = theme.colors.inkSecondary,

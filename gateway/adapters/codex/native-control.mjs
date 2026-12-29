@@ -114,6 +114,16 @@ export function desktopControl({ controlFile, tokenFile }) {
     return reply;
   }
 
+  async function liveTurnState(threadId, turnId, preferredOwner) {
+    const owner = preferredOwner ?? await binding();
+    if (!supportedVersion(owner.liveReplyVersion)) return;
+    const query = new URLSearchParams({ threadId, turnId });
+    if (turnId === threadId) query.set("latestCompaction", "1");
+    const snapshot = await request("/live-reply?" + query, undefined, 700, owner);
+    if (snapshot?.threadId !== threadId || snapshot.turnId !== turnId || !Array.isArray(snapshot.items)) return;
+    return { items: snapshot.items, ...(snapshot.compaction && { compaction: snapshot.compaction }) };
+  }
+
   return {
     binding,
     peerBindings,
@@ -134,12 +144,9 @@ export function desktopControl({ controlFile, tokenFile }) {
       if (!reply || !Object.hasOwn(reply, "result")) throw new Error("Invalid native desktop response");
       return reply.result;
     },
+    liveTurnState,
     async liveReply(threadId, turnId, preferredOwner) {
-      const owner = preferredOwner ?? await binding();
-      if (!supportedVersion(owner.liveReplyVersion)) return;
-      const query = new URLSearchParams({ threadId, turnId });
-      const snapshot = await request("/live-reply?" + query, undefined, 700, owner);
-      if (snapshot?.threadId === threadId && snapshot.turnId === turnId && Array.isArray(snapshot.items)) return snapshot.items;
+      return (await liveTurnState(threadId, turnId, preferredOwner))?.items;
     },
     async previousReply(id) {
       if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return;

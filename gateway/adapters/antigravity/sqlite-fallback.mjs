@@ -1,3 +1,4 @@
+import { normalizeCompaction } from "../../contracts/compaction-progress.mjs";
 import { eventLoopSlice } from "../../shared/event-loop-slice.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
@@ -259,6 +260,58 @@ function modelStep(row, cascadeId) {
   if (step.isCompactionStep && step.cleared && embedded?.outputTokens > 0) step.status = "done";
   if (step.kind === "generation" && step.cleared) step.status = "done";
   return step;
+}
+
+// Bounded replay: an input outside this tail cannot establish ownership.
+export function readAgyCompactionTail(file, cascadeId) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout=75; BEGIN");
+    const actual = db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()?.cascade_id;
+    if (actual?.toLowerCase() !== cascadeId.toLowerCase()) return;
+    const payload = db.prepare("PRAGMA table_info(steps)").all().some(col => col.name === "step_payload")
+      ? "CASE WHEN step_type=14 AND length(step_payload)<=65536 THEN step_payload END" : "NULL";
+    const rows = db.prepare(`SELECT idx,step_type,status,
+      CASE WHEN length(metadata)<=? THEN metadata END metadata, ${payload} payload
+      FROM steps ORDER BY idx DESC LIMIT 96`).all(maxBlob);
+    const active = new Map();
+    for (const row of rows.reverse()) {
+      if (!row.metadata) return;
+      const step = modelStep(row, cascadeId);
+      if (!step) continue;
+      if (step.kind === "input" && row.payload) step.content = describeTurnStep(row, step)?.content;
+      putActiveStep(active, step);
+    }
+    const steps = [...active.values()].sort((a, b) => a.stepIndex - b.stepIndex);
+    const input = steps.findLast(step => step.kind === "input" && !step.cleared);
+    if (!input?.runId || steps.some(step => step.kind === "input" && step.stepIndex > input.stepIndex)) return;
+    const tail = steps.filter(step => step.stepIndex > input.stepIndex && !step.cleared);
+    const cp = tail.findLast(step => step.isCompactionStep);
+    if (!cp?.status || cp.runId !== input.runId || tail.some(step => step.runId && step.runId !== input.runId)) return;
+    if (cp.status === "running" && steps.some(step => step.stepIndex > cp.stepIndex && !step.cleared)) return;
+    const after = tail.find(step => step.stepIndex > cp.stepIndex && step.type === 15);
+    const hasReports = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata'").get();
+    function measurement(step) {
+      if (!step || step.runId !== cp.runId) return {};
+      const embedded = step.embedded && (step.embedded.inputTokens + step.embedded.cacheReadTokens || undefined);
+      if (!hasReports || step.generationIndex === undefined) return { tokens: embedded };
+      const row = db.prepare("SELECT data FROM gen_metadata WHERE idx=? AND length(data)<=?").get(step.generationIndex, maxBlob);
+      if (!row || turnRunId(field(row.data, 4)) !== cp.runId) return { tokens: embedded };
+      const decoded = generator(row.data);
+      if (decoded?.indices.length !== 1 || decoded.indices[0] !== step.rowId) return { tokens: embedded };
+      const report = decoded.report;
+      return { tokens: embedded ?? (report.inputTokens + report.cacheReadTokens || undefined), window: report.reportedContextLimitTokens };
+    }
+    const before = measurement(cp);
+    const next = measurement(after);
+    const durationMs = cp.durationNs === undefined ? undefined : Number(cp.durationNs / 1_000_000n);
+    return normalizeCompaction({ eventId: "ag-cp-" + cp.stepIndex, source: "antigravity.checkpoint",
+      state: cp.status === "running" ? "active" : cp.status === "done" ? "completed" : "failed",
+      trigger: input.content?.trim() === "/compact" ? "manual" : "auto",
+      startedAt: cp.createdAtMs == null ? undefined : new Date(cp.createdAtMs).toISOString(),
+      completedAt: cp.createdAtMs == null || durationMs === undefined ? undefined : new Date(cp.createdAtMs + durationMs).toISOString(),
+      durationMs, beforeTokens: before.tokens, afterTokens: next.tokens, windowTokens: before.window ?? next.window });
+  } finally { db.close(); }
 }
 
 // A settings read needs the observed model, not the session's billing history.
