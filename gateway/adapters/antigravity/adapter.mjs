@@ -16,7 +16,7 @@ import { antigravityActivityDetail, antigravityActivityDiff } from "../history/a
 import { mediaRecords } from "../history/media-record.mjs";
 import { toolActivity } from "../history/tool-activity.mjs";
 import { toolDisplay } from "../history/tool-display.mjs";
-import { antigravitySessionGoalHistoryLog, antigravityToolResult, antigravityTrace, foldTurn, progressLog } from "../history/run-trace.mjs";
+import { antigravityScheduleHistoryLog, antigravitySessionGoalHistoryLog, antigravityToolResult, antigravityTrace, foldTurn, progressLog } from "../history/run-trace.mjs";
 import { readTurnTools } from "../history/tool-trace.mjs";
 import { boundedStatusProgress } from "../history/status-progress.mjs";
 import { cleared, missing, nativeId, registeredBridge, staleRunning, toolName } from "../shared/desktop.mjs";
@@ -32,7 +32,7 @@ import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
 import { createAntigravityReadIndex } from "./read-index-source.mjs";
 import { readAgyBackgroundTasks } from "./sqlite-fallback.mjs";
-import { activeScheduleTimers } from "./wait-timers.mjs";
+import { activeScheduleTimers, mergeScheduleCandidates, unmatchedScheduleTasks } from "./wait-timers.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
 import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, fullTranscriptStamp, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
 import { antigravityUserImages } from "./input-media.mjs";
@@ -364,6 +364,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   const coalesceDiff = createInFlightCoalescer();
   const progressSource = progressLog();
   const sessionGoalSource = antigravitySessionGoalHistoryLog();
+  const scheduleHistorySource = antigravityScheduleHistoryLog();
   const companionRevision = async id => source.resolveFullTranscript(id).then(file => stat(file, { bigint: true })).then(fullTranscriptStamp).catch(() => undefined);
   const readSessionGoalHistory = (row, id) => row?.file
     ? sessionGoalSource(row.file, row.scope + ":goal", {
@@ -1228,7 +1229,17 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const bgLatestAt = bgTimes.at(-1);
       const lastEventAt = [trace?.lastEventAt, sessionGoal?.updatedAt, pastGoals?.[0]?.completedAt, bgLatestAt].filter(Boolean).sort().at(-1);
       const foregroundRunning = Boolean(trace && !trace.ended) && (!session || running(session));
-      const waitTimers = activeScheduleTimers(progressState.turn?.scheduleCandidates() ?? [], bgTasks, foregroundRunning);
+      const priorSchedules = progressState.priorSchedules ?? [];
+      const currentSchedules = progressState.turn?.scheduleCandidates() ?? [];
+      let scheduleCandidates = [...priorSchedules, ...currentSchedules];
+      if (row.file && unmatchedScheduleTasks(scheduleCandidates, bgTasks).length > 0) {
+        const historical = await scheduleHistorySource(row.file, row.scope + ":schedules", {
+          parse: liveTrace(id),
+          companionRevision: () => companionRevision(id),
+        }).catch(() => []);
+        scheduleCandidates = [...mergeScheduleCandidates(historical, priorSchedules), ...currentSchedules];
+      }
+      const waitTimers = activeScheduleTimers(scheduleCandidates, bgTasks, foregroundRunning);
       if (trace) {
         delete trace.waitTimers;
         if (waitTimers.length) trace.waitTimers = waitTimers;

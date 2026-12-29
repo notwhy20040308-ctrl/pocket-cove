@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -264,9 +264,71 @@ test("antigravityAdapter projects running background tasks while foreground stay
     assert.equal(frame.extensions?.backgroundTaskCount, 2);
     assert.ok(!JSON.stringify(frame).includes("file:///"), "progress frame must not leak logUri");
 
-    // Mark both background tasks DONE in SQLite and verify cache invalidates & clears cleanly.
+    // Append a second foreground turn that finishes idle while turn-1's schedule alarm is still running in SQLite.
+    await appendFile(
+      transcriptFile,
+      [
+        JSON.stringify({
+          step_index: 104,
+          type: "USER_INPUT",
+          source: "USER_EXPLICIT",
+          status: "DONE",
+          content: "follow-up question",
+          created_at: "2026-12-11T00:01:00.000Z",
+        }),
+        JSON.stringify({
+          step_index: 105,
+          type: "PLANNER_RESPONSE",
+          source: "MODEL",
+          status: "DONE",
+          content: "follow-up reply",
+          created_at: "2026-12-11T00:01:02.000Z",
+        }),
+      ].join("\n") + "\n",
+      "utf8"
+    );
+
+    // Warm adapter (incremental cross-turn) preserves turn-1's active schedule timer.
+    const crossTurnPage = await adapter.page(convId, null, 10);
+    const crossTurnRaw = await adapter.progress(convId, crossTurnPage.session);
+    const crossTurnFrame = buildProgress(crossTurnPage.session, crossTurnRaw, undefined, {});
+    assert.equal(crossTurnFrame.status, "idle");
+    assert.equal(crossTurnFrame.backgroundTaskCount, 2);
+    assert.equal(crossTurnFrame.waitReason, "timer");
+    assert.equal(crossTurnFrame.waitTimers?.length, 1);
+    assert.equal(crossTurnFrame.waitTimers[0].dueAt, "2026-12-11T00:09:01.000Z");
+
+    // Cold adapter (simulating gateway restart after turn 2) also recovers turn-1's active schedule timer.
+    const coldAdapter = antigravityAdapter({
+      stateDir: join(dir, "state-cold"),
+      antigravityBrain: brainDir,
+      antigravityConversations: convDir,
+      antigravitySummaries: join(dir, "missing-summaries.db"),
+      antigravityUsageSnapshot: null,
+    });
+    const coldPage = await coldAdapter.page(convId, null, 10);
+    const coldRaw = await coldAdapter.progress(convId, coldPage.session);
+    const coldFrame = buildProgress(coldPage.session, coldRaw, undefined, {});
+    assert.equal(coldFrame.status, "idle");
+    assert.equal(coldFrame.backgroundTaskCount, 2);
+    assert.equal(coldFrame.waitReason, "timer");
+    assert.equal(coldFrame.waitTimers?.length, 1);
+    assert.equal(coldFrame.waitTimers[0].dueAt, "2026-12-11T00:09:01.000Z");
+
+    // Cancel ONLY the schedule task (step 101) while run_command (step 102) keeps running -> timer clears cleanly.
+    const dbCancelTimer = new DatabaseSync(dbPath);
+    dbCancelTimer.exec("UPDATE steps SET status = 3 WHERE idx = 101;");
+    dbCancelTimer.close();
+    const afterCancelPage = await adapter.page(convId, null, 10);
+    const afterCancelRaw = await adapter.progress(convId, afterCancelPage.session);
+    const afterCancelFrame = buildProgress(afterCancelPage.session, afterCancelRaw, undefined, {});
+    assert.equal(afterCancelFrame.backgroundTaskCount, 1);
+    assert.equal(afterCancelFrame.waitTimers, undefined);
+    assert.equal(afterCancelFrame.waitReason, undefined);
+
+    // Mark remaining background task DONE in SQLite and verify cache invalidates & clears cleanly.
     const dbUpdate = new DatabaseSync(dbPath);
-    dbUpdate.exec("UPDATE steps SET status = 3 WHERE idx IN (101, 102);");
+    dbUpdate.exec("UPDATE steps SET status = 3 WHERE idx = 102;");
     dbUpdate.close();
 
     const clearedPage = await adapter.page(convId, null, 10);

@@ -1,6 +1,6 @@
 import { sha } from "../../shared/common.mjs";
 import { codexWaitTimer } from "../codex/wait-timers.mjs";
-import { scheduleTimer } from "../antigravity/wait-timers.mjs";
+import { mergeScheduleCandidates, scheduleTimer } from "../antigravity/wait-timers.mjs";
 import { normalizeWaitTimers } from "../../contracts/wait-timers.mjs";
 import { logChanges, logRecentRecords, statLog } from "./log-feed.mjs";
 import { approvalHint, normalizeSteps } from "../../application/run-progress.mjs";
@@ -541,9 +541,10 @@ export function progressLog(parser) {
               if (signal?.resolve) return { async resolve() { return { message: await signal.resolve() }; } };
               if (signal) return { message: signal };
             }, before.next, Infinity);
-            let { turn, awaitingCompanion } = before;
+            let { turn, priorSchedules = [], awaitingCompanion } = before;
             for (const { message } of fresh.events) {
               if (message.boundary === "start") {
+                priorSchedules = mergeScheduleCandidates(priorSchedules, turn?.scheduleCandidates());
                 turn = foldTurn(message);
                 awaitingCompanion = false;
               } else {
@@ -551,7 +552,7 @@ export function progressLog(parser) {
                 awaitingCompanion ||= message.awaitingCompanion;
               }
             }
-            return { turn, next: fresh.next, awaitingCompanion };
+            return { turn, priorSchedules, next: fresh.next, awaitingCompanion };
           }
         } catch { /* A replaced cursor gets a fresh native boundary scan. */ }
       }
@@ -564,7 +565,7 @@ export function progressLog(parser) {
       const turn = first ? foldTurn(first.boundary ? first : undefined) : undefined;
       if (first?.boundary === "end") turn.apply(first);
       for (const signal of fresh.records.slice(first?.boundary ? 1 : 0)) turn?.apply(signal);
-      return { turn, next: fresh.next, awaitingCompanion: fresh.records.some(signal => signal.awaitingCompanion) };
+      return { turn, priorSchedules: [], next: fresh.next, awaitingCompanion: fresh.records.some(signal => signal.awaitingCompanion) };
     })();
     cache.delete(scope);
     if (cache.size >= 24) cache.delete(cache.keys().next().value);
@@ -730,5 +731,40 @@ export function antigravitySessionGoalLog() {
   const readHistory = antigravitySessionGoalHistoryLog();
   return async function read(file, scope, options) {
     return (await readHistory(file, scope, options)).goal;
+  };
+}
+
+const AG_SCHEDULE_PREFILTER = /schedule|background task/i;
+
+export function antigravityScheduleHistoryLog() {
+  const cache = new Map();
+  return async function read(file, scope, { parse, companionRevision, budget = AG_GOAL_SCAN_BUDGET } = {}) {
+    const info = await statLog(file);
+    const identity = [info.ino, info.dev, info.birthtimeMs].join(":");
+    const signature = identity + ":" + info.size + ":" + info.mtimeMs;
+    const companion = await companionRevision?.();
+    const prior = cache.get(scope);
+    if (prior?.signature === signature && prior.companion === companion) return prior.result;
+
+    const acceptLine = (data) => {
+      const latin1 = data.toString("latin1");
+      return AG_SCHEDULE_PREFILTER.test(latin1) ||
+        (latin1.includes("truncated_fields") && latin1.includes("tool_calls"));
+    };
+
+    const result = (async () => {
+      const fresh = await logRecentRecords(file, scope, parse, () => false, { budget, accept: acceptLine });
+      const turn = foldTurn(undefined, 256);
+      for (const signal of fresh.records) {
+        if (signal && !signal.boundary) turn.apply(signal);
+      }
+      return mergeScheduleCandidates([], turn.scheduleCandidates());
+    })();
+
+    cache.delete(scope);
+    if (cache.size >= 32) cache.delete(cache.keys().next().value);
+    cache.set(scope, { signature, identity, size: info.size, companion, result });
+    try { return await result; }
+    catch (error) { if (cache.get(scope)?.result === result) cache.delete(scope); throw error; }
   };
 }

@@ -67,13 +67,15 @@ function schedule(args, name = "schedule") {
   return turn;
 }
 
-test("schedule unwraps scalar JSON, reconciles idle tasks and clears after cancellation", () => {
-  const turn = schedule({ DurationSeconds: "540", TimerCondition: '"never"', Prompt: '"Check build"' });
+test("schedule unwraps scalar JSON, uses safe generic label, reconciles idle tasks and clears after cancellation", () => {
+  const turn = schedule({ DurationSeconds: "540", TimerCondition: '"never"', Prompt: '"OTP 123456"' });
   const timers = (tasks, running) => activeScheduleTimers(turn.scheduleCandidates(), tasks, running);
   const [timer] = timers([], true);
   assert.equal(timer.durationMs, 540000);
   assert.equal(timer.dueAt, "2026-12-29T02:19:00.000Z");
-  assert.equal(timer.label, "Check build");
+  assert.equal(timer.label, "定时唤醒");
+  assert.equal(buildProgress(session, turn.snapshot()).waitDetail, "定时唤醒");
+  assert.ok(!JSON.stringify(buildProgress(session, turn.snapshot())).includes("123456"));
   assert.equal(timer.condition, "never");
   assert.equal(timer.cancellable, false);
   assert.equal(turn.snapshot().activities[0].title, "定时等待");
@@ -95,15 +97,18 @@ test("schedule unwraps scalar JSON, reconciles idle tasks and clears after cance
   assert.deepEqual(timers([], false), []);
 });
 
-test("cron has no invented due time and unsafe prompts fall back to a generic label", () => {
-  const turn = schedule({ CronExpression: '"*/5 * * * *"', Prompt: "token=hidden" }, "schedule_task");
+test("cron has no invented due time and never reflects arbitrary prompts", () => {
+  const turn = schedule({ CronExpression: '"*/5 * * * *"', Prompt: "OTP 654321 token=hidden" }, "schedule_task");
   const [cron] = turn.snapshot().waitTimers;
   assert.equal(cron.kind, "cron");
   assert.equal(cron.cronExpression, "*/5 * * * *");
   assert.equal(cron.cancellable, false);
   assert.equal(cron.dueAt, undefined);
-  assert.equal(cron.label, "定时唤醒");
-  assert.equal(buildProgress(session, turn.snapshot()).waitReason, "timer");
+  assert.equal(cron.label, "周期定时任务");
+  const progress = buildProgress(session, turn.snapshot());
+  assert.equal(progress.waitReason, "timer");
+  assert.equal(progress.waitDetail, "周期定时任务");
+  assert.ok(!JSON.stringify(progress).includes("654321"));
 });
 
 test("progress keeps the earliest four active timers and trims secondary timers within 8 KiB", () => {
