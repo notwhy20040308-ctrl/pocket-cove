@@ -104,15 +104,34 @@ export function fitCompactionBudget(compaction, maxBytes = COMPACTION_MAX_BYTES)
   return Buffer.byteLength(JSON.stringify(copy)) <= maxBytes ? copy : undefined;
 }
 
+function codexTurnPlaceholderPrefix(eventId) {
+  if (typeof eventId !== "string" || !eventId.startsWith("cx-cp-") || !eventId.endsWith("-thread")) return undefined;
+  const prefix = eventId.slice(0, -"thread".length);
+  return prefix.length > "cx-cp-".length ? prefix : undefined;
+}
+
+function sameCompactionEventId(left, right) {
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const leftPrefix = codexTurnPlaceholderPrefix(left);
+  if (leftPrefix && right.startsWith(leftPrefix)) return true;
+  const rightPrefix = codexTurnPlaceholderPrefix(right);
+  return Boolean(rightPrefix && left.startsWith(rightPrefix));
+}
+
 export function mergeCompaction(...sources) {
   let event;
   for (const raw of sources) {
     const next = normalizeCompaction(raw);
     if (!next) continue;
     if (!event) event = next;
-    else if (event.eventId && event.eventId === next.eventId) {
+    else if (sameCompactionEventId(event.eventId, next.eventId)) {
       const terminal = event.state === "active" && next.state !== "active";
       const merged = terminal ? { ...event, ...next } : { ...next, ...event };
+      if (codexTurnPlaceholderPrefix(merged.eventId)) {
+        const concrete = codexTurnPlaceholderPrefix(event.eventId) ? next.eventId : event.eventId;
+        if (concrete && !codexTurnPlaceholderPrefix(concrete)) merged.eventId = concrete;
+      }
       if (merged.trigger === "unknown") merged.trigger = terminal ? event.trigger : next.trigger;
       event = merged;
     }

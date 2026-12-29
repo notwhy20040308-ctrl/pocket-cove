@@ -561,9 +561,9 @@ export function codexDesktop(config, lookup, options = {}) {
           const page = currentThread.turns?.length ? undefined : await rpc.call("thread/turns/list",
             { threadId: id, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }, owner).catch(() => undefined);
           const baselineTurnId = currentThread.turns?.at(-1)?.id ?? (Array.isArray(page?.data) ? page.data[0]?.id ?? null : undefined);
-          const anchor = { ownerRevision, nativeId: id };
-          checkpoint(anchor);
           const startedAt = Date.now();
+          const anchor = { ownerRevision, nativeId: id, acceptedAtMs: startedAt, acceptedAt: new Date(startedAt).toISOString() };
+          checkpoint(anchor);
           try {
             const result = await native.call("thread/compact/start", { threadId: id }, owner, status.commandPackRevision);
             if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid compact response");
@@ -730,7 +730,7 @@ export function codexDesktop(config, lookup, options = {}) {
       const event = snapshot?.compaction;
       if (event && Date.parse(event.completedAt ?? event.startedAt) >= request.startedAt) {
         if (event.state !== "active") forgetCompaction(id);
-        return { ...event, trigger: "manual" };
+        return { ...event, startedAt: event.startedAt ?? new Date(request.startedAt).toISOString(), trigger: "manual" };
       }
       if (turn && turn === request.observedTurnId && turn !== request.baselineTurnId) {
         return { state: "active", trigger: "manual", eventId: "cx-cp-" + turn + "-thread",

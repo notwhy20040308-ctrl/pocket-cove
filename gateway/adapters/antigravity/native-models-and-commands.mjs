@@ -221,7 +221,9 @@ export function createNativeModelsAndCommands(config, connection, execution, mod
       if (!observed.idleConfirmed && !(summary && (await currentExecution(connection, id, latest.summaries))?.backgroundWaiting)) {
         throw new HttpError(409, "SESSION_BUSY", "当前轮结束后可执行命令");
       }
-      const anchor = { ownerRevision, nativeId: id, startStepIndex: stepCount ?? 0 };
+      const startedAt = Date.now();
+      const anchor = { ownerRevision, nativeId: id, startStepIndex: stepCount ?? 0,
+        acceptedAtMs: startedAt, acceptedAt: new Date(startedAt).toISOString() };
       checkpoint(anchor);
       try {
         const execPlanner = mergePlannerConfig(profilePlanner);

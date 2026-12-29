@@ -531,6 +531,7 @@ internal class SlashCommandController(
                             notice(app.localizedString(R.string.slash_notice_checking_platform, intent.name), SlashReceipt.Mode.CHECK)
                         } else {
                             val now = System.currentTimeMillis()
+                            val payloadObj = reply.optJSONObject("result") ?: reply
                             SlashReceipt(
                                 intent = intent,
                                 message = if (intent.name == "compact") app.localizedString(R.string.compact_sent)
@@ -541,7 +542,9 @@ internal class SlashCommandController(
                                 observedRunning = false,
                                 acceptedAtMs = if (intent.name == "compact") requestedAt else now,
                                 serverAcceptedMs = reply.optLong("acceptedAtMs").takeIf { it > 0 }
+                                    ?: payloadObj.optLong("acceptedAtMs").takeIf { it > 0 }
                                     ?: PocketModels.parseIsoMs(reply.optString("acceptedAt")).takeIf { it > 0 }
+                                    ?: PocketModels.parseIsoMs(payloadObj.optString("acceptedAt")).takeIf { it > 0 }
                                     ?: prior?.takeIf { check }?.serverAcceptedMs
                             )
                         }

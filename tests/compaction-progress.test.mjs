@@ -339,9 +339,13 @@ test("desktop compact receipt needs a distinct observed turn or bridge evidence,
   const compact = menu.find(item => item.name === "compact");
   const accept = async () => {
     status = "idle";
-    await compact.execute("",()=>{});
+    const receipt = await compact.execute("",()=>{});
+    assert.equal(receipt.receiptState, "accepted");
+    assert.ok(Number.isSafeInteger(receipt.acceptedAtMs) && receipt.acceptedAtMs > 0);
+    assert.equal(Date.parse(receipt.acceptedAt), receipt.acceptedAtMs);
     assert.ok(pendingCompaction("codex:"+id));
     status = "active";
+    return receipt;
   };
   await accept();
   assert.equal(await client.compaction(id),undefined);
@@ -349,6 +353,20 @@ test("desktop compact receipt needs a distinct observed turn or bridge evidence,
   assert.equal(await client.compaction(id),undefined);
   turn = {id:next, status:"inProgress",items:[{type:"userMessage"}]};
   assert.equal(await client.compaction(id),undefined);
+  assert.equal(pendingCompaction("codex:"+id),false);
+  await accept();
+  turn = {id:next, status:"inProgress",items:[]};
+  const inferred = await client.compaction(id);
+  assert.equal(inferred.state,"active");
+  assert.equal(inferred.eventId, "cx-cp-" + next + "-thread");
+  compaction = { state: "completed", source: "codex.bridge", trigger: "unknown",
+    eventId: "cx-cp-" + next + "-item1", completedAt: new Date().toISOString() };
+  const finished = await client.compaction(id, next);
+  assert.equal(finished.state, "completed");
+  assert.equal(finished.eventId, "cx-cp-" + next + "-item1");
+  assert.equal(finished.trigger, "manual");
+  assert.ok(finished.startedAt);
+  compaction = undefined;
   assert.equal(pendingCompaction("codex:"+id),false);
   await accept();
   turn = {id:next, status:"inProgress",items:[]};
@@ -381,6 +399,24 @@ test("clock expiry and merge do not re-activate completed events or leak token v
   const view2 = buildProgress(session, { compaction: local }, { compaction: { ...active, startedAt:now } });
   assert.equal(view2.compaction.state,"completed");
   assert.equal(view2.compaction.beforePercent,51.4);
+  const upgraded = buildProgress(
+    session,
+    { compaction: { state: "completed", trigger: "unknown", eventId: "cx-cp-t9-item1",
+      completedAt: now, beforeTokens: 200000, windowTokens: 400000 } },
+    { compaction: { state: "active", trigger: "manual", eventId: "cx-cp-t9-thread", startedAt: now } },
+  );
+  assert.equal(upgraded.compaction.state, "completed");
+  assert.equal(upgraded.compaction.eventId, "cx-cp-t9-item1");
+  assert.equal(upgraded.compaction.trigger, "manual");
+  assert.equal(upgraded.compaction.beforePercent, 50);
+  const isolated = buildProgress(
+    session,
+    { compaction: { state: "completed", trigger: "manual", eventId: "cx-cp-t9-item1",
+      completedAt: now, beforeTokens: 200000, windowTokens: 400000 } },
+    { compaction: { state: "active", trigger: "manual", eventId: "cx-cp-t9-item2", startedAt: now } },
+  );
+  assert.equal(isolated.compaction.eventId, "cx-cp-t9-item2");
+  assert.equal(isolated.compaction.beforeTokens, undefined);
   assert.equal(isCompactionWithinWindow(completed, Date.parse(now)+15000),false);
   assert.equal(normalizeCompaction({ ...completed,eventId:"超".repeat(90) })?.state,"completed");
 });

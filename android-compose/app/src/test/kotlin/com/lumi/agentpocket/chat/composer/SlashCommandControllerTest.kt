@@ -62,13 +62,58 @@ class SlashCommandControllerTest {
     }
 
     @Test fun sameEventEnrichesCompletionExactlyOnce() {
-        val completed = next(accepted, base.copy(compaction = done))
+        val anchored = accepted.copy(serverAcceptedMs = start)
+        val completed = next(anchored, base.copy(compaction = done))
         val late = base.copy(compaction = done.copy(beforePercent = 87.0, afterPercent = 12.0))
         val updated = next(completed, late)
         assertEquals(SlashReceipt.Mode.COMPLETED, updated.mode)
         assertTrue(updated.message.contains("87% → 12%"))
         assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(updated, late))
         assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(updated, base.copy(compaction = done)))
+    }
+
+    @Test fun slowPhoneClockWithoutServerAnchorNeverCompletesOnPriorSettlement() {
+        val slowPhone = accepted.copy(acceptedAtMs = start - 5000, serverAcceptedMs = null)
+        val prior = done.copy(eventId = "prior-1", startedAt = "", completedAt = "2026-12-29T11:59:59Z")
+        assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(slowPhone, base.copy(compaction = prior)))
+        assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(slowPhone, base.copy(lastCompactedAt = prior.completedAt)))
+        assertEquals(SlashReceipt.Mode.CHECK, next(slowPhone, base.copy(nowMs = start - 5000 + 120000, compaction = prior)).mode)
+        val withServerAnchor = slowPhone.copy(serverAcceptedMs = start)
+        assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(withServerAnchor, base.copy(compaction = prior)))
+        assertEquals(SlashReceipt.Mode.COMPLETED, next(withServerAnchor, base.copy(compaction = done)).mode)
+    }
+
+    @Test fun sameTurnThreadPlaceholderUpgradesToConcreteItemCompletion() {
+        val anchored = accepted.copy(serverAcceptedMs = start)
+        val threadActive = RunProgressModels.CompactionState(
+            state = "active", trigger = "manual", eventId = "cx-cp-t2-thread", startedAt = "2026-12-29T12:00:00Z"
+        )
+        val live = next(anchored, base.copy(compaction = threadActive, compactionTurnId = "t2", currentTurnId = "t2"))
+        assertTrue(live.observedRunning)
+        assertEquals("s|cx-cp-t2-thread", live.compactKey)
+        assertEquals("t2", live.compactTurn)
+
+        // Different turn cannot satisfy this active turn
+        val otherTurnDone = RunProgressModels.CompactionState(
+            state = "completed", trigger = "manual", eventId = "cx-cp-t3-item1",
+            startedAt = "2026-12-29T12:00:00Z", completedAt = "2026-12-29T12:00:15Z"
+        )
+        assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(live, base.copy(compaction = otherTurnDone, currentTurnId = "")))
+
+        // Concrete item on same turn t2 completes cleanly even after turn returns to idle (empty turnId)
+        val concreteDone = RunProgressModels.CompactionState(
+            state = "completed", trigger = "manual", eventId = "cx-cp-t2-item1",
+            startedAt = "2026-12-29T12:00:00Z", completedAt = "2026-12-29T12:00:20Z"
+        )
+        val finished = next(live, base.copy(compaction = concreteDone, compactionTurnId = "", currentTurnId = ""))
+        assertEquals(SlashReceipt.Mode.COMPLETED, finished.mode)
+        assertEquals("s|cx-cp-t2-item1", finished.compactKey)
+
+        // Late metrics on the concrete item enrich once; a different concrete item on same turn is ignored
+        val enriched = next(finished, base.copy(compaction = concreteDone.copy(beforePercent = 82.0, afterPercent = 14.0), currentTurnId = ""))
+        assertTrue(enriched.message.contains("82% → 14%"))
+        val otherItem = concreteDone.copy(eventId = "cx-cp-t2-item2", beforePercent = 90.0, afterPercent = 10.0)
+        assertEquals(SlashReceiptReconcile.Unchanged, reconcileAcceptedSlashReceipt(enriched, base.copy(compaction = otherItem, currentTurnId = "")))
     }
 
     @Test fun stripSuppressionNeedsBothVisibleBarAndActiveState() {
