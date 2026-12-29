@@ -40,6 +40,12 @@ internal class PocketSessionLifecycle(
     @Volatile
     private var appInForeground: Boolean = true
 
+    @Volatile
+    private var lastObservedRouteKind: String = ""
+
+    @Volatile
+    private var lastObservedBaseUrl: String = ""
+
     fun refreshWorkspaces() {
         if (state.value.offlineDemoMode) {
             state.update { st ->
@@ -234,7 +240,15 @@ internal class PocketSessionLifecycle(
             ) {
                 return@launch
             }
-            val alreadyLan = snap.connMeta.online && !snap.connMeta.stale && snap.connMeta.via == "lan"
+            val alreadySamePrivateLan = isAlreadyOnSamePrivateLan(
+                online = snap.connMeta.online,
+                stale = snap.connMeta.stale,
+                observedRouteKind = lastObservedRouteKind,
+                observedBaseUrl = lastObservedBaseUrl,
+                promotedLanUrl = binding.cleanLanUrl,
+            )
+            lastObservedRouteKind = "lan"
+            lastObservedBaseUrl = binding.cleanLanUrl
             applyProbeConnectionState(
                 connected = true,
                 reportedChannel = "lan",
@@ -243,10 +257,13 @@ internal class PocketSessionLifecycle(
             )
             AppLogManager.log(
                 "net_conn",
-                "lan_promoted_live mode=${binding.mode} rtt=${rttMs}ms alreadyLan=$alreadyLan"
+                "lan_promoted_live mode=${binding.mode} rtt=${rttMs}ms alreadySamePrivateLan=$alreadySamePrivateLan"
             )
-            if (!alreadyLan && snap.activeSession != null) {
-                history.onConnectionChanged()
+            if (!alreadySamePrivateLan) {
+                if (snap.activeSession != null) {
+                    history.onConnectionChanged()
+                }
+                directory.refreshDirectory(includeTimeline = true)
             }
         }
     }
@@ -293,6 +310,9 @@ internal class PocketSessionLifecycle(
             preferredRouteProbe = scope.launch {
                 if (!appInForeground) return@launch
                 val probeOutcome = withContext(Dispatchers.IO) {
+                    if (networkRecovered || fromForegroundResume) {
+                        PocketHttp.maybeScheduleLanPromotion(appContext, store)
+                    }
                     val prevEp = PocketHttp.activeEndpoint(appContext, store)
                     val beforeGw = PocketHttp.knownGatewayId(store, prevEp)
                     // Recovery already checks the paired routes. Don't wait for the same
@@ -325,6 +345,10 @@ internal class PocketSessionLifecycle(
                     probeOutcome.previous?.baseUrl != probeOutcome.current?.baseUrl ||
                     probeOutcome.previous?.bindingRouteIdentity().orEmpty() != probeOutcome.current?.bindingRouteIdentity().orEmpty()
                 if (probeOutcome.healthy) {
+                    probeOutcome.current?.let { ep ->
+                        lastObservedRouteKind = PocketHttp.displayRouteKind(ep, store)
+                        lastObservedBaseUrl = ep.baseUrl
+                    }
                     val resolvedVia = probeOutcome.reportedChannel?.takeIf { it.isNotBlank() }
                         ?: store.get("last_good_channel", "").takeIf { it.isNotBlank() }
                         ?: state.value.connMeta.via
@@ -382,6 +406,10 @@ internal class PocketSessionLifecycle(
             PocketHttp.pingAnyHealthyEndpoint(appContext, store)
         }
         if (!appInForeground || !ping.ok) return false
+        lastObservedRouteKind = ping.routeKind.ifBlank {
+            PocketHttp.displayRouteKind(PocketHttp.Endpoint(ping.baseUrl, ping.channel), store)
+        }
+        lastObservedBaseUrl = ping.baseUrl
         val recoveredChannel = ping.channel.ifBlank { store.get("last_good_channel", "").ifBlank { "lan" } }
         state.update { st ->
             if (st.offlineDemoMode || st.fixtureScenario == WorkbenchModels.FixtureScenario.OFFLINE_STALE) st
@@ -487,6 +515,12 @@ internal class PocketSessionLifecycle(
                 ?: store.get("last_good_channel", "").takeIf { it.isNotBlank() }
                 ?: state.value.connMeta.via
             if (probeCoordinator.isLatest(gen)) {
+                if (connected) {
+                    outcome.current?.let { ep ->
+                        lastObservedRouteKind = PocketHttp.displayRouteKind(ep, store)
+                        lastObservedBaseUrl = ep.baseUrl
+                    }
+                }
                 applyProbeConnectionState(
                     connected = connected,
                     reportedChannel = resolvedVia,
@@ -708,3 +742,17 @@ internal fun shouldTriggerAuthoritativeAutoRecovery(
     currentlyOffline ||
     fromForegroundResume ||
     rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
+
+internal fun isAlreadyOnSamePrivateLan(
+    online: Boolean,
+    stale: Boolean,
+    observedRouteKind: String,
+    observedBaseUrl: String,
+    promotedLanUrl: String,
+): Boolean {
+    if (!online || stale) return false
+    if (observedRouteKind != "lan") return false
+    val cleanPromoted = PocketHttpRouting.cleanUrl(promotedLanUrl)
+    val cleanObserved = PocketHttpRouting.cleanUrl(observedBaseUrl)
+    return cleanPromoted.isNotEmpty() && cleanObserved == cleanPromoted
+}

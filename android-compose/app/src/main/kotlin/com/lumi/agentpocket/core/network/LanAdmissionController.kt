@@ -19,6 +19,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -129,6 +131,7 @@ internal object LanAdmissionController {
     const val STEP1_STAGE_CAP_MS = 900L
     const val DEFAULT_FALLBACK_MIN_REMAINING_MS = 400L
     const val STEP2_MIN_REMAINING_MS = 300L
+    const val SAME_SUBNET_HEAD_START_MS = 350L
     private const val CONSECUTIVE_FAILURE_DEMOTE_THRESHOLD = 2
 
     private val outcomes = ConcurrentHashMap<LanAdmissionKey, LanAdmissionOutcome>()
@@ -373,6 +376,49 @@ internal object LanAdmissionController {
         return job.awaitDetachingOnCancel()
     }
 
+    /**
+     * Bounded Happy-Eyeballs head-start await for auto mode when a local Wi-Fi matches the
+     * private LAN subnet and Tailscale is the primary remote candidate (e.g. home Wi-Fi with
+     * Clash VPN active). Returns the outcome if ready within timeoutMs, or null on timeout
+     * while keeping the shared single-flight probe running in background to commit sticky state
+     * and fire promotion listeners.
+     */
+    @JvmStatic
+    @Throws(InterruptedException::class)
+    fun awaitAdmissionBounded(
+        context: Context?,
+        store: RouteKvStore,
+        rawLanUrl: String,
+        timeoutMs: Long,
+    ): LanAdmissionOutcome? {
+        LocalWifiTracker.ensureRegistered(context)
+        val cleanUrl = PocketHttpRouting.cleanUrl(rawLanUrl)
+        val snap = LocalWifiTracker.snapshot()
+        val key = buildKey(store, cleanUrl, snap)
+        if (cleanUrl.isEmpty() || !PocketHttpRouting.isPrivateLanUrl(cleanUrl)) {
+            return LanAdmissionOutcome(key, LanAdmissionState.NEGATIVE_UNREACHABLE, detailCode = "NOT_PRIVATE_LAN")
+        }
+        if (key.expectedGatewayId.isEmpty()) {
+            return LanAdmissionOutcome(key, LanAdmissionState.NO_TRUSTED_ANCHOR, detailCode = "MISSING_GATEWAY_ANCHOR")
+        }
+        if (!snap.hasUsableLocalNetwork()) {
+            return LanAdmissionOutcome(key, LanAdmissionState.NEGATIVE_UNREACHABLE, detailCode = "NO_LOCAL_WIFI")
+        }
+        val existing = outcomes[key]
+        if (existing != null) {
+            val b = existing.binding
+            if (b == null || b.isStillValid(snap, key.expectedGatewayId, key.pairingVersion)) {
+                return existing
+            }
+            outcomes.remove(key, existing)
+        }
+        val appKey = resolveActiveAppKey(store)
+        if (appKey.isEmpty()) return null
+        val job = getOrStartSingleFlight(key, store, appKey, backgroundKeepAlive = true)
+        job.markBackgroundNeeded()
+        return job.awaitBounded(timeoutMs.coerceAtLeast(1L))
+    }
+
     private fun resolveActiveAppKey(store: RouteKvStore): String =
         if (store is PocketStore) PocketHttp.activeAppKey(store)
         else PocketHttpTls.resolveAppKey(store.get("app_key", ""), BuildConfigLocal.APP_KEY)
@@ -574,6 +620,31 @@ internal object LanAdmissionController {
         fun abortAll() {
             aborted.set(true)
             activeConn.getAndSet(null)?.let { runCatching { it.disconnect() } }
+        }
+
+        @Throws(InterruptedException::class)
+        fun awaitBounded(timeoutMs: Long): LanAdmissionOutcome? {
+            waiters.incrementAndGet()
+            var decremented = false
+            return try {
+                future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                null
+            } catch (ie: InterruptedException) {
+                decremented = true
+                if (waiters.decrementAndGet() <= 0 && !backgroundKeepAlive.get()) {
+                    abortAll()
+                }
+                throw ie
+            } catch (ee: ExecutionException) {
+                decremented = true
+                waiters.decrementAndGet()
+                val cause = ee.cause
+                if (cause is CancellationException) throw InterruptedException("Cancelled")
+                LanAdmissionOutcome(key, LanAdmissionState.NEGATIVE_UNREACHABLE, detailCode = "EXEC_ERROR")
+            } finally {
+                if (!decremented) waiters.decrementAndGet()
+            }
         }
 
         @Throws(InterruptedException::class)

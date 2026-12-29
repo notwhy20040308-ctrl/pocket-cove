@@ -443,18 +443,43 @@ public final class PocketStreamClient {
                 final PocketHttp.Endpoint activeEp = ep;
                 final java.util.concurrent.atomic.AtomicReference<HttpURLConnection> connRef =
                         new java.util.concurrent.atomic.AtomicReference<>(null);
+                final java.util.concurrent.atomic.AtomicBoolean preemptedForFasterRoute =
+                        new java.util.concurrent.atomic.AtomicBoolean(false);
                 final LocalWifiTracker.TopologyListener topoWatcher = (event, snap) -> {
-                    if (activeEp.lanBinding != null && !activeEp.lanBinding.isStillValid(
+                    boolean lanBindingDrifted = activeEp.lanBinding != null && !activeEp.lanBinding.isStillValid(
                             snap,
                             PocketHttpRouting.expectedGatewayId(store),
-                            PocketHttpRouting.pairingVersion(store))) {
+                            PocketHttpRouting.pairingVersion(store));
+                    boolean tailscaleVpnDropped = pendingEndpoint == null
+                            && activeEp.lanBinding == null
+                            && PocketHttpRouting.isTailscaleUrl(activeEp.baseUrl)
+                            && event == LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED
+                            && snap.getDefaultNetworkHandle() != 0L
+                            && !snap.getVpnActive();
+                    if (lanBindingDrifted || tailscaleVpnDropped) {
+                        if (tailscaleVpnDropped) preemptedForFasterRoute.set(true);
                         HttpURLConnection liveConn = connRef.get();
                         if (liveConn != null) {
                             try { liveConn.disconnect(); } catch (Throwable ignored) {}
                         }
                     }
                 };
+                final LanAdmissionController.PromotionListener promotionWatcher =
+                        (pendingEndpoint == null && activeEp.lanBinding == null)
+                                ? (hostId, binding, rttMs) -> {
+                                    if (store != null
+                                            && hostId.equals(store.hostId())
+                                            && "auto".equals(store.get("net_mode", "auto"))) {
+                                        preemptedForFasterRoute.set(true);
+                                        HttpURLConnection liveConn = connRef.get();
+                                        if (liveConn != null) {
+                                            try { liveConn.disconnect(); } catch (Throwable ignored) {}
+                                        }
+                                    }
+                                }
+                                : null;
                 LocalWifiTracker.addListener(topoWatcher);
+                if (promotionWatcher != null) LanAdmissionController.addPromotionListener(promotionWatcher);
                 try {
                     boolean changedOrigin = cursorEndpoint != null && !cursorEndpoint.baseUrl.equals(ep.baseUrl);
                     String targetVerifiedGw = ep.lanBinding != null
@@ -628,12 +653,12 @@ public final class PocketStreamClient {
                             dataBuf.append(line.substring(5).trim());
                         }
                     }
-                    if (!activeHandle.isClosed()) {
+                    if (!activeHandle.isClosed() && !preemptedForFasterRoute.get()) {
                         PocketDiagnostics.record(context, "sse", "stream", ep.channel, "disconnected",
                                 android.os.SystemClock.elapsedRealtime() - started, httpStatus, "EOF");
                     }
                 } catch (Exception e) {
-                    if (!activeHandle.isClosed()) {
+                    if (!activeHandle.isClosed() && !preemptedForFasterRoute.get()) {
                         PocketDiagnostics.record(context, "sse", "stream", ep.channel, "failure",
                                 android.os.SystemClock.elapsedRealtime() - started, httpStatus, PocketHttp.diagnosticFailure(e));
                         if (e instanceof java.net.ProtocolException || (e instanceof PocketHttp.ApiError &&
@@ -649,6 +674,7 @@ public final class PocketStreamClient {
                     }
                 } finally {
                     LocalWifiTracker.removeListener(topoWatcher);
+                    if (promotionWatcher != null) LanAdmissionController.removePromotionListener(promotionWatcher);
                     connRef.set(null);
                     activeHandle.detachConnection(conn, reader);
                     if (conn != null) conn.disconnect();
@@ -658,6 +684,9 @@ public final class PocketStreamClient {
                         } catch (Exception ignored) {
                         }
                     }
+                }
+                if (preemptedForFasterRoute.get()) {
+                    promotedToFasterRoute = true;
                 }
                 // A global feed must re-verify its scoped snapshot before changing routes.
                 if (activeHandle.isClosed() || pendingEndpoint != null) break;

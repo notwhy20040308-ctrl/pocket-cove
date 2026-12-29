@@ -273,7 +273,10 @@ internal fun ObserveForegroundAndNetwork(
             }
         }
         PocketHttp.initNetworkTracker(ctx)
-        val localTopologyListener = LocalWifiTracker.TopologyListener { _, _ ->
+        val localTopologyListener = LocalWifiTracker.TopologyListener { event, snap ->
+            if (event != LocalTopologyEvent.LOCAL_LOST && snap.hasUsableLocalNetwork()) {
+                PocketHttp.maybeScheduleLanPromotion(ctx, vm.store)
+            }
             if (latestIsResumed()) {
                 vm.preferFasterConnection(networkRecovered = true)
                 DeviceSendClient(ctx).recoverAll()

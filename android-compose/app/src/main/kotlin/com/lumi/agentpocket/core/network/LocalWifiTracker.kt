@@ -125,6 +125,11 @@ internal data class LocalNetworkSnapshot(
     fun hasActiveLocalHandle(handle: Long): Boolean =
         localNetworks.any { !it.blocked && it.hasUsableAddress() && it.networkHandle == handle }
 
+    fun matchesLocalSubnetFor(lanUrl: String): Boolean {
+        val targetBytes = parseLiteralHostBytes(lanUrl) ?: return false
+        return localNetworks.any { !it.blocked && it.hasUsableAddress() && it.matchesHostAddress(targetBytes) }
+    }
+
     fun selectLocalNetworkFor(lanUrl: String): LocalNetworkRecord? {
         val usable = localNetworks.filter { !it.blocked && it.hasUsableAddress() }
         if (usable.isEmpty()) return null

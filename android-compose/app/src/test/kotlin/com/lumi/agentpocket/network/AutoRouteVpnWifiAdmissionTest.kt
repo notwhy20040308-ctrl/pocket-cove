@@ -1130,4 +1130,254 @@ class AutoRouteVpnWifiAdmissionTest {
         assertEquals("Post-write SSLException must trigger same-route receiptLookup once", 1, receiptCount.get())
         assertEquals("Post-write SSLException must never fall back to LAN", 0, postSslFallback.get())
     }
+
+    @Test
+    fun b0_8_fastTailscaleToHomeLanHandoffAndPreemptionSafety() {
+        val homeGwId = "99999999-9999-4999-8999-999999999999"
+        val homeLan = "http://192.168.1.6:8899"
+        val tsRemote = "https://desktop-home.tail1234.ts.net"
+        val pubRemote = "https://home.example.test:18899/p-test"
+
+        // 1. Home Wi-Fi + Tailscale OFF (!vpnActive): immediately admits LAN without dialing dead Tailscale!
+        LocalGatewayFixture(homeGwId).use { homeGw ->
+            LocalWifiTracker.setTestSnapshotForTests(
+                wifiSnapshot(gen = 101L, wifiHandle = 9101L, defaultHandle = 9101L, vpnActive = false)
+            )
+            LanAdmissionController.configureForTests(
+                testOpener = redirectingOpener({ _, _, _ -> homeGw.port }),
+                requireRealNetwork = false,
+            )
+            val store = InMemoryRouteStore(
+                "home-handoff-off",
+                mapOf(
+                    "net_mode" to "auto",
+                    "host_gateway_id" to homeGwId,
+                    "lan_base" to homeLan,
+                    "tailscale_base" to tsRemote,
+                    "public_base" to pubRemote,
+                    "last_good_base" to tsRemote,
+                    "last_good_channel" to "lan",
+                    "app_key" to "secret-home-key-12345",
+                ),
+            )
+            val routes = PocketHttpRouting.orderedCandidatesForRequest(null, store)
+            assertEquals(homeLan, routes.first().baseUrl)
+            assertNotNull(routes.first().lanBinding)
+        }
+
+        // 2. Home Wi-Fi + Clash VPN ON (vpnActive=true, matching 192.168.1.0/24 subnet): bounded head-start admits LAN immediately!
+        LanAdmissionController.resetAllForTests()
+        LocalGatewayFixture(homeGwId).use { homeGw ->
+            LocalWifiTracker.setTestSnapshotForTests(
+                wifiSnapshot(
+                    gen = 102L,
+                    wifiHandle = 9102L,
+                    defaultHandle = 9202L,
+                    vpnActive = true,
+                    subnetOctets = byteArrayOf(192.toByte(), 168.toByte(), 1, 0),
+                )
+            )
+            LanAdmissionController.configureForTests(
+                testOpener = redirectingOpener({ _, _, _ -> homeGw.port }),
+                requireRealNetwork = false,
+            )
+            val store = InMemoryRouteStore(
+                "home-handoff-clash",
+                mapOf(
+                    "net_mode" to "auto",
+                    "host_gateway_id" to homeGwId,
+                    "lan_base" to homeLan,
+                    "tailscale_base" to tsRemote,
+                    "last_good_base" to tsRemote,
+                    "last_good_channel" to "lan",
+                    "app_key" to "secret-home-key-12345",
+                ),
+            )
+            val routes = PocketHttpRouting.orderedCandidatesForRequest(null, store)
+            assertEquals(homeLan, routes.first().baseUrl)
+            assertNotNull(routes.first().lanBinding)
+            assertTrue(routes.first().isLanBypassedOverVpn())
+        }
+
+        // 3. Company Wi-Fi with coincidentally matching 192.168.1.0/24 subnet + slow/unreachable LAN + Tailscale ON:
+        //    First call bounds wait at <=350ms, falls through to Tailscale, background finishes sticky NEGATIVE, 2nd call = 0ms & 0 extra probes!
+        LanAdmissionController.resetAllForTests()
+        val slowEnter = CountDownLatch(1)
+        val slowRelease = CountDownLatch(1)
+        val slowProbes = AtomicInteger(0)
+        LocalWifiTracker.setTestSnapshotForTests(
+            wifiSnapshot(
+                gen = 103L,
+                wifiHandle = 9103L,
+                defaultHandle = 9203L,
+                vpnActive = true,
+                subnetOctets = byteArrayOf(192.toByte(), 168.toByte(), 1, 0),
+            )
+        )
+        LanAdmissionController.configureForTests(
+            testOpener = object : BoundConnectionOpener {
+                override fun open(
+                    url: String, mode: LanBindingMode, network: Network?, networkHandle: Long, connectTimeoutMs: Int, readTimeoutMs: Int
+                ): HttpURLConnection {
+                    slowProbes.incrementAndGet()
+                    slowEnter.countDown()
+                    slowRelease.await(3, TimeUnit.SECONDS)
+                    throw java.net.ConnectException("Unreachable on matching-subnet office Wi-Fi")
+                }
+            },
+            requireRealNetwork = false,
+        )
+        val officeMatchingStore = InMemoryRouteStore(
+            "office-matching-subnet",
+            mapOf(
+                "net_mode" to "auto",
+                "host_gateway_id" to homeGwId,
+                "lan_base" to homeLan,
+                "tailscale_base" to tsRemote,
+                "last_good_base" to tsRemote,
+                "last_good_channel" to "lan",
+                "app_key" to "secret-home-key-12345",
+            ),
+        )
+        val t0 = System.nanoTime()
+        val firstOfficeRoutes = PocketHttpRouting.orderedCandidatesForRequest(null, officeMatchingStore)
+        val firstElapsedMs = (System.nanoTime() - t0) / 1_000_000L
+        assertEquals(listOf(tsRemote), firstOfficeRoutes.map { it.baseUrl })
+        assertTrue("Bounded head-start must stay well below 1800ms budget (was ${firstElapsedMs}ms)", firstElapsedMs < 1200L)
+        assertTrue(slowEnter.await(2, TimeUnit.SECONDS))
+        slowRelease.countDown()
+        val negOutcome = LanAdmissionController.awaitAdmission(null, officeMatchingStore, homeLan)
+        assertEquals(LanAdmissionState.NEGATIVE_UNREACHABLE, negOutcome.state)
+        assertEquals(1, slowProbes.get())
+        // 2nd call hits sticky negative cache in 0ms with 0 additional probes.
+        val t1 = System.nanoTime()
+        val secondOfficeRoutes = PocketHttpRouting.orderedCandidatesForRequest(null, officeMatchingStore)
+        val secondElapsedMs = (System.nanoTime() - t1) / 1_000_000L
+        assertEquals(listOf(tsRemote), secondOfficeRoutes.map { it.baseUrl })
+        assertTrue("Cached negative must return immediately (was ${secondElapsedMs}ms)", secondElapsedMs < 100L)
+        assertEquals(1, slowProbes.get())
+
+        // 4. Company Wi-Fi with VPN OFF (!vpnActive): unreachable LAN -> dead Tailscale demoted behind public_base!
+        LanAdmissionController.resetAllForTests()
+        LocalWifiTracker.setTestSnapshotForTests(
+            wifiSnapshot(
+                gen = 104L,
+                wifiHandle = 9104L,
+                defaultHandle = 9104L,
+                vpnActive = false,
+                subnetOctets = byteArrayOf(10, 20, 0, 0),
+            )
+        )
+        LanAdmissionController.configureForTests(
+            testOpener = object : BoundConnectionOpener {
+                override fun open(
+                    url: String, mode: LanBindingMode, network: Network?, networkHandle: Long, connectTimeoutMs: Int, readTimeoutMs: Int
+                ): HttpURLConnection {
+                    throw java.net.ConnectException("No home gateway on office Wi-Fi")
+                }
+            },
+            requireRealNetwork = false,
+        )
+        val officeNoVpnStore = InMemoryRouteStore(
+            "office-no-vpn",
+            mapOf(
+                "net_mode" to "auto",
+                "host_gateway_id" to homeGwId,
+                "lan_base" to homeLan,
+                "tailscale_base" to tsRemote,
+                "public_base" to pubRemote,
+                "last_good_base" to tsRemote,
+                "last_good_channel" to "lan",
+                "app_key" to "secret-home-key-12345",
+            ),
+        )
+        val demoted = PocketHttpRouting.orderedCandidatesForRequest(null, officeNoVpnStore)
+        assertEquals(listOf(pubRemote, tsRemote), demoted.map { it.baseUrl })
+
+        // 5. Mid-dial Tailscale preemption inserts admitted LAN immediately at i+1 (BEFORE public_base) for GET & pre-send POST!
+        val tsEp = PocketHttp.Endpoint(tsRemote, "lan")
+        val pubEp = PocketHttp.Endpoint(pubRemote, "direct_mtls")
+        val lanEp = PocketHttp.Endpoint(homeLan, "lan")
+        val getVisited = mutableListOf<String>()
+        val getRes = PocketHttpExchange.getAcrossRoutes(
+            null,
+            listOf(tsEp, pubEp),
+            "/api/agents/sessions",
+            false,
+            PocketHttpExchange.EndpointCall { ep ->
+                getVisited.add(ep.baseUrl)
+                if (ep === tsEp) throw PocketHttpExchange.TailscalePreemptedForLanException(IOException("disconnect"))
+                "lan-fast-ok"
+            },
+            java.util.function.Predicate { false },
+            java.util.function.Consumer {},
+            PocketHttpExchange.FallbackEndpointsSupplier { listOf(lanEp) },
+        )
+        assertEquals("lan-fast-ok", getRes)
+        assertEquals("Preempted GET must jump straight to LAN before public_base", listOf(tsRemote, homeLan), getVisited)
+
+        val postVisited = mutableListOf<String>()
+        val postRes = PocketHttpExchange.requestRoutes(
+            null,
+            listOf(tsEp, pubEp),
+            "POST",
+            BooleanSupplier { true },
+            PocketHttpExchange.EndpointCall { ep ->
+                postVisited.add(ep.baseUrl)
+                if (ep === tsEp) {
+                    PocketHttpExchange.beforeRequest("POST", PocketHttp.RequestStage.CONNECT) {
+                        throw PocketHttpExchange.TailscalePreemptedForLanException(IOException("disconnect"))
+                    }
+                }
+                JSONObject().put("ok", true)
+            },
+            BiConsumer { _, _ -> fail("Pre-send CONNECT preemption must never invoke receiptLookup") },
+            PocketHttpExchange.FallbackEndpointsSupplier { listOf(lanEp) },
+        )
+        assertTrue(postRes.getBoolean("ok"))
+        assertEquals("Pre-send POST preemption must jump straight to LAN before public_base", listOf(tsRemote, homeLan), postVisited)
+
+        // 6. TailscalePreemptionGuard disconnects on matching host promotion & VPN drop, never after close().
+        val disconnected = AtomicInteger(0)
+        val fakeConn = object : HttpURLConnection(URL(tsRemote + "/api/health")) {
+            override fun connect() {}
+            override fun disconnect() { disconnected.incrementAndGet() }
+            override fun usingProxy(): Boolean = false
+        }
+        val guardStore = InMemoryRouteStore("guard-host", mapOf("net_mode" to "auto"))
+        val guard = PocketHttpExchange.TailscalePreemptionGuard.arm(guardStore, tsEp, fakeConn)
+        LocalWifiTracker.setTestSnapshotForTests(
+            wifiSnapshot(gen = 105L, wifiHandle = 9105L, defaultHandle = 9105L, vpnActive = false),
+            LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED,
+        )
+        assertTrue(guard.wasPreempted())
+        assertEquals(1, disconnected.get())
+        guard.close()
+        // After close() (e.g. once POST getOutputStream starts), subsequent topology events NEVER disconnect!
+        LocalWifiTracker.setTestSnapshotForTests(
+            wifiSnapshot(gen = 106L, wifiHandle = 9106L, defaultHandle = 9106L, vpnActive = false),
+            LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED,
+        )
+        assertEquals(1, disconnected.get())
+
+        // 7. isAlreadyOnSamePrivateLan must NEVER treat Tailscale (channel="lan", routeKind="tailscale") as already private LAN!
+        assertFalse(
+            isAlreadyOnSamePrivateLan(
+                online = true,
+                stale = false,
+                observedRouteKind = "tailscale",
+                observedBaseUrl = tsRemote,
+                promotedLanUrl = homeLan,
+            )
+        )
+        assertTrue(
+            isAlreadyOnSamePrivateLan(
+                online = true,
+                stale = false,
+                observedRouteKind = "lan",
+                observedBaseUrl = "$homeLan/",
+                promotedLanUrl = homeLan,
+            )
+        )
+    }
 }

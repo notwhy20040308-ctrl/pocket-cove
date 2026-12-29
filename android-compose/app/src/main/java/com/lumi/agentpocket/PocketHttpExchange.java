@@ -37,6 +37,83 @@ final class PocketHttpExchange {
         List<PocketHttp.Endpoint> get(List<PocketHttp.Endpoint> tried) throws Exception;
     }
 
+    /** Signals an intentional pre-send or idempotent-GET disconnect of a slow Tailscale socket after LAN promoted. */
+    static final class TailscalePreemptedForLanException extends IOException {
+        TailscalePreemptedForLanException(Throwable cause) {
+            super("Tailscale route preempted for admitted private LAN", cause);
+        }
+    }
+
+    static boolean isTailscalePreempted(Throwable err) {
+        if (err instanceof TailscalePreemptedForLanException) return true;
+        return err instanceof PocketHttp.RequestNotForwarded && err.getCause() instanceof TailscalePreemptedForLanException;
+    }
+
+    /**
+     * Watches for private LAN admission or VPN turn-off while dialing a Tailscale endpoint in auto mode,
+     * disconnecting the stalled Tailscale socket immediately. For writes, MUST be armed strictly around
+     * pre-send CONNECT and closed BEFORE getOutputStream() writes any bytes.
+     */
+    static final class TailscalePreemptionGuard implements AutoCloseable {
+        private static final TailscalePreemptionGuard NOOP = new TailscalePreemptionGuard();
+        private final java.util.concurrent.atomic.AtomicBoolean armed;
+        private final java.util.concurrent.atomic.AtomicBoolean preempted;
+        private final LanAdmissionController.PromotionListener promoListener;
+        private final LocalWifiTracker.TopologyListener topoListener;
+
+        private TailscalePreemptionGuard() {
+            this.armed = null;
+            this.preempted = null;
+            this.promoListener = null;
+            this.topoListener = null;
+        }
+
+        private TailscalePreemptionGuard(RouteKvStore store, HttpURLConnection conn) {
+            final String targetHostId = store.hostId();
+            this.armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+            this.preempted = new java.util.concurrent.atomic.AtomicBoolean(false);
+            this.promoListener = (hostId, binding, rttMs) -> {
+                if (armed.get() && targetHostId.equals(hostId) && "auto".equals(store.get("net_mode", "auto"))) {
+                    preempted.set(true);
+                    try { conn.disconnect(); } catch (Throwable ignored) {}
+                }
+            };
+            this.topoListener = (event, snap) -> {
+                if (armed.get()
+                        && event == LocalTopologyEvent.DEFAULT_OR_VPN_CHANGED
+                        && snap.getDefaultNetworkHandle() != 0L
+                        && !snap.getVpnActive()
+                        && snap.hasUsableLocalNetwork()
+                        && "auto".equals(store.get("net_mode", "auto"))) {
+                    preempted.set(true);
+                    try { conn.disconnect(); } catch (Throwable ignored) {}
+                }
+            };
+            LanAdmissionController.addPromotionListener(promoListener);
+            LocalWifiTracker.addListener(topoListener);
+        }
+
+        static TailscalePreemptionGuard arm(RouteKvStore store, PocketHttp.Endpoint ep, HttpURLConnection conn) {
+            if (store == null || ep == null || conn == null || ep.lanBinding != null
+                    || !PocketHttpRouting.isTailscaleUrl(ep.baseUrl)
+                    || !"auto".equals(store.get("net_mode", "auto"))) {
+                return NOOP;
+            }
+            return new TailscalePreemptionGuard(store, conn);
+        }
+
+        boolean wasPreempted() {
+            return preempted != null && preempted.get();
+        }
+
+        @Override
+        public void close() {
+            if (armed != null) armed.set(false);
+            if (promoListener != null) LanAdmissionController.removePromotionListener(promoListener);
+            if (topoListener != null) LocalWifiTracker.removeListener(topoListener);
+        }
+    }
+
     private PocketHttpExchange() {}
 
     static <T> T beforeRequest(String method, PocketHttp.RequestStage stage, Callable<T> prepare) throws Exception {
@@ -412,6 +489,7 @@ final class PocketHttpExchange {
         ArrayList<Exception> routeFailures = new ArrayList<>();
         for (int i = 0; i < queue.size(); i++) {
             PocketHttp.Endpoint ep = queue.get(i);
+            boolean preemptedThisStep = false;
             for (int attempt = 0; attempt < 2; attempt++) {
                 long t0 = System.currentTimeMillis();
                 try {
@@ -436,6 +514,13 @@ final class PocketHttpExchange {
                     break;
                 } catch (Exception netErr) {
                     if (isInterrupted(netErr)) throw netErr;
+                    if (isTailscalePreempted(netErr)) {
+                        preemptedThisStep = true;
+                        routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, netErr));
+                        lastErr = netErr;
+                        routeFailures.add(netErr);
+                        break;
+                    }
                     if (ep.lanBinding != null) {
                         if (LanAdmissionController.isAttributableBindRefusal(netErr)) {
                             LanAdmissionController.recordBindRefusalDuringSend(ep.lanBinding);
@@ -483,7 +568,7 @@ final class PocketHttpExchange {
                     break;
                 }
             }
-            if (i == queue.size() - 1 && !fallbackEvaluated && fallbackProvider != null) {
+            if ((preemptedThisStep || i == queue.size() - 1) && !fallbackEvaluated && fallbackProvider != null) {
                 fallbackEvaluated = true;
                 List<PocketHttp.Endpoint> extra;
                 try {
@@ -493,7 +578,8 @@ final class PocketHttpExchange {
                     throw withRouteHistory(fallbackErr, routeTrace, routeFailures);
                 }
                 if (extra != null && !extra.isEmpty()) {
-                    queue.addAll(extra);
+                    if (preemptedThisStep) queue.addAll(i + 1, extra);
+                    else queue.addAll(extra);
                 }
             }
         }
@@ -506,12 +592,14 @@ final class PocketHttpExchange {
         long started = android.os.SystemClock.elapsedRealtime();
         String action = PocketHttpJsonAndCrypto.diagnosticAction(path);
         HttpURLConnection conn = null;
+        TailscalePreemptionGuard preemptionGuard = null;
         try {
             conn = open(context, store, ep, path, "GET",
                     PocketHttpRouting.connectTimeoutFor(ep, store),
                     PocketHttpRouting.readTimeoutFor(ep, store, "GET", path),
                     MobileTransport.etag(ifNoneMatch));
             conn.setRequestProperty("Accept", "application/json");
+            preemptionGuard = TailscalePreemptionGuard.arm(store, ep, conn);
             int code = MobileTransport.responseCode(conn);
             String respEtag = conn.getHeaderField("ETag");
             if (respEtag == null) respEtag = "";
@@ -528,10 +616,14 @@ final class PocketHttpExchange {
             PocketHttpJsonAndCrypto.tagRelayConnectionVia(ep, response);
             return new PocketHttp.ConditionalResult(false, respEtag, response);
         } catch (Exception error) {
+            if (preemptionGuard != null && preemptionGuard.wasPreempted()) {
+                throw new TailscalePreemptedForLanException(error);
+            }
             invalidateTransportOnAuthOrIdentityError(ep, error);
             PocketHttpJsonAndCrypto.recordFailureDiagnostic(context, action, ep, started, error);
             throw error;
         } finally {
+            if (preemptionGuard != null) preemptionGuard.close();
             if (conn != null) conn.disconnect();
         }
     }
@@ -542,12 +634,14 @@ final class PocketHttpExchange {
         long started = android.os.SystemClock.elapsedRealtime();
         String action = PocketHttpJsonAndCrypto.diagnosticAction(path);
         HttpURLConnection conn = null;
+        TailscalePreemptionGuard preemptionGuard = null;
         try {
             conn = open(context, store, ep, path, "GET",
                     PocketHttpRouting.connectTimeoutFor(ep, store),
                     PocketHttpRouting.readTimeoutFor(ep, store, "GET", path),
                     MobileTransport.etag(ifNoneMatch));
             conn.setRequestProperty("Accept", "application/json");
+            preemptionGuard = TailscalePreemptionGuard.arm(store, ep, conn);
             int code = MobileTransport.responseCode(conn);
             String respEtag = conn.getHeaderField("ETag");
             if (respEtag == null) respEtag = "";
@@ -571,10 +665,14 @@ final class PocketHttpExchange {
                     android.os.SystemClock.elapsedRealtime() - started, code, "");
             return new PocketHttp.ConditionalBytesResult(false, respEtag, rawBytes);
         } catch (Exception error) {
+            if (preemptionGuard != null && preemptionGuard.wasPreempted()) {
+                throw new TailscalePreemptedForLanException(error);
+            }
             invalidateTransportOnAuthOrIdentityError(ep, error);
             PocketHttpJsonAndCrypto.recordFailureDiagnostic(context, action, ep, started, error);
             throw error;
         } finally {
+            if (preemptionGuard != null) preemptionGuard.close();
             if (conn != null) conn.disconnect();
         }
     }
@@ -634,6 +732,7 @@ final class PocketHttpExchange {
         for (int i = 0; i < queue.size(); i++) {
             PocketHttp.Endpoint ep = queue.get(i);
             long t0 = System.currentTimeMillis();
+            boolean preemptedThisStep = false;
             try {
                 if (!read) requireWritable(canWrite);
                 JSONObject res = exchange.run(ep);
@@ -682,14 +781,18 @@ final class PocketHttpExchange {
                         receiptLookup.accept(ep, uncertain);
                         throw withRouteHistory(uncertain, routeTrace, routeFailures);
                     }
-                    boolean lanReadTimeout = read && PocketHttpJsonAndCrypto.isLanReadTimeout(ep, error);
-                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, queue.size());
-                    if (lanReadTimeout) throw withRouteHistory(error, routeTrace, routeFailures);
+                    if (isTailscalePreempted(error)) {
+                        preemptedThisStep = true;
+                    } else {
+                        boolean lanReadTimeout = read && PocketHttpJsonAndCrypto.isLanReadTimeout(ep, error);
+                        if (!lanReadTimeout) PocketHttpRouting.markRouteFailedIfAlternatesExist(store, ep, queue.size());
+                        if (lanReadTimeout) throw withRouteHistory(error, routeTrace, routeFailures);
+                    }
                 }
                 lastErr = error;
                 routeFailures.add(error);
             }
-            if (i == queue.size() - 1 && !fallbackEvaluated && fallbackProvider != null) {
+            if ((preemptedThisStep || i == queue.size() - 1) && !fallbackEvaluated && fallbackProvider != null) {
                 fallbackEvaluated = true;
                 List<PocketHttp.Endpoint> extra;
                 try {
@@ -699,7 +802,8 @@ final class PocketHttpExchange {
                     throw withRouteHistory(fallbackErr, routeTrace, routeFailures);
                 }
                 if (extra != null && !extra.isEmpty()) {
-                    queue.addAll(extra);
+                    if (preemptedThisStep) queue.addAll(i + 1, extra);
+                    else queue.addAll(extra);
                 }
             }
         }
@@ -747,6 +851,12 @@ final class PocketHttpExchange {
 
     static void writeRequestBody(String method, HttpURLConnection conn, byte[] bytes, BooleanSupplier canWrite)
             throws Exception {
+        writeRequestBody(null, null, method, conn, bytes, canWrite);
+    }
+
+    static void writeRequestBody(RouteKvStore store, PocketHttp.Endpoint ep, String method, HttpURLConnection conn,
+                                 byte[] bytes, BooleanSupplier canWrite)
+            throws Exception {
         beforeRequest(method, PocketHttp.RequestStage.PREPARE, () -> {
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
@@ -756,7 +866,16 @@ final class PocketHttpExchange {
         requireWritable(canWrite);
         if (bytes.length != 0 && !"GET".equals(method)) {
             beforeRequest(method, PocketHttp.RequestStage.CONNECT, () -> {
-                conn.connect();
+                // Strictly armed ONLY during pre-send CONNECT and closed BEFORE getOutputStream() sends any bytes.
+                try (TailscalePreemptionGuard guard = TailscalePreemptionGuard.arm(store, ep, conn)) {
+                    try {
+                        conn.connect();
+                    } catch (Exception err) {
+                        if (guard.wasPreempted()) throw new TailscalePreemptedForLanException(err);
+                        throw err;
+                    }
+                    if (guard.wasPreempted()) throw new TailscalePreemptedForLanException(null);
+                }
                 return null;
             });
         }
@@ -781,6 +900,7 @@ final class PocketHttpExchange {
             }
         }
         HttpURLConnection conn = null;
+        TailscalePreemptionGuard getPreemptionGuard = null;
         String phase = "relay".equals(ep.channel) ? "中继鉴权" : "连接准备";
         int probeStatus = 0;
         try {
@@ -793,8 +913,11 @@ final class PocketHttpExchange {
                 prepared.setRequestProperty("Accept", "application/json");
                 return null;
             });
-            if (bytes != null) writeRequestBody(method, conn, bytes, canWrite);
+            if (bytes != null) writeRequestBody(store, ep, method, conn, bytes, canWrite);
             else if (!"GET".equals(method)) requireWritable(canWrite);
+            if ("GET".equals(method)) {
+                getPreemptionGuard = TailscalePreemptionGuard.arm(store, ep, conn);
+            }
             if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && conn.getResponseCode() == 304) {
                 PocketHttpRouting.observeGateway(store, ep, path, conn, null);
                 PocketDiagnostics.record(context, "network", action, ep.channel, "not_modified",
@@ -832,12 +955,18 @@ final class PocketHttpExchange {
             PocketHttpJsonAndCrypto.tagRelayConnectionVia(ep, response);
             return response;
         } catch (Exception error) {
-            invalidateTransportOnAuthOrIdentityError(ep, error);
-            if (attempts != null) attempts.add(ConnectionProbe.failed(ep, phase, error, probeStatus,
-                    android.os.SystemClock.elapsedRealtime() - started));
-            PocketHttpJsonAndCrypto.recordFailureDiagnostic(context, action, ep, started, error);
+            if (getPreemptionGuard != null && getPreemptionGuard.wasPreempted()) {
+                throw new TailscalePreemptedForLanException(error);
+            }
+            if (!isTailscalePreempted(error)) {
+                invalidateTransportOnAuthOrIdentityError(ep, error);
+                if (attempts != null) attempts.add(ConnectionProbe.failed(ep, phase, error, probeStatus,
+                        android.os.SystemClock.elapsedRealtime() - started));
+                PocketHttpJsonAndCrypto.recordFailureDiagnostic(context, action, ep, started, error);
+            }
             throw error;
         } finally {
+            if (getPreemptionGuard != null) getPreemptionGuard.close();
             if (conn != null) conn.disconnect();
         }
     }
