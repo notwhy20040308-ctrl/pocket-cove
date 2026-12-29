@@ -225,17 +225,31 @@ internal fun EdgeArcHandle(
                     }
 
                     val fromStationaryHold = preResult == null
-                    val dualEntries = openGoalInspectorCb != null
+                    val rawDualEntries = openGoalInspectorCb != null
                     val activeGoalMode = latestGoalModeActive
                     val currentScheduledSummary = latestScheduledTaskSummary
-                    val scheduledAvailable = dualEntries && currentScheduledSummary.hasAny && openScheduledTasksCb != null
-                    val docsAvailable = dualEntries && openDocsCb != null
-                    val slotCount = resolveEdgeArcSlots(
-                        dualEntriesAvailable = dualEntries,
-                        scheduledTasksAvailable = scheduledAvailable,
-                        docsAvailable = docsAvailable,
-                    ).size
-                    val holdVerticalCancelDp = resolveEdgeHoldVerticalCancelDp(slotCount)
+                    val rawScheduledAvailable = rawDualEntries && currentScheduledSummary.hasAny && openScheduledTasksCb != null
+                    val rawDocsAvailable = rawDualEntries && openDocsCb != null
+                    val boundsSnapshot = latestBounds
+                    val effectiveSlots = resolveEffectiveEdgeArcSlots(
+                        dualEntriesAvailable = rawDualEntries,
+                        scheduledTasksAvailable = rawScheduledAvailable,
+                        docsAvailable = rawDocsAvailable,
+                        leftSide = startPos.left,
+                        anchorY = anchorY,
+                        viewportWidth = boundsSnapshot.viewportWidthPx,
+                        safeTop = boundsSnapshot.safeTopPx,
+                        safeBottom = boundsSnapshot.safeBottomPx,
+                        density = safeDensity,
+                    )
+                    val dualEntries = effectiveSlots.size >= 2
+                    val scheduledAvailable = EdgeArcDualTarget.VIEW_SCHEDULED_TASKS in effectiveSlots
+                    val docsAvailable = EdgeArcDualTarget.VIEW_DOCS in effectiveSlots
+                    val holdVerticalCancelDp = resolveEdgeHoldVerticalCancelDp(effectiveSlots.size)
+                    val effectiveScheduledSummary = if (scheduledAvailable) currentScheduledSummary else ScheduleCountSummary.EMPTY
+                    val effectiveGoalCallback = if (dualEntries) openGoalInspectorCb else null
+                    val effectiveScheduledCallback = if (scheduledAvailable) openScheduledTasksCb else null
+                    val effectiveDocsCallback = if (docsAvailable) openDocsCb else null
                     val initialDelta = latestViewport - downViewport
                     val initialInwardDp = (if (startPos.left) initialDelta.x else -initialDelta.x) / safeDensity
                     val initialDyDp = initialDelta.y / safeDensity
@@ -261,12 +275,12 @@ internal fun EdgeArcHandle(
                     runEdgeArcHoldPullLoop(
                         pointerId = down.id, startPos = startPos, downViewport = downViewport, anchorY = anchorY,
                         safeDensity = safeDensity, fromStationaryHold = fromStationaryHold, dualEntries = dualEntries,
-                        activeGoalMode = activeGoalMode, scheduledTaskSummary = currentScheduledSummary,
+                        activeGoalMode = activeGoalMode, scheduledTaskSummary = effectiveScheduledSummary,
                         holdVerticalCancelDp = holdVerticalCancelDp,
                         initialPullState = initialPullState, initialSelectedDualTarget = initialSelectedTarget,
                         toViewport = ::toViewport, haptics = haptics, onOpenHub = openHubCb,
-                        onOpenGoalInspector = openGoalInspectorCb, onOpenScheduledTasks = openScheduledTasksCb,
-                        onOpenDocs = openDocsCb,
+                        onOpenGoalInspector = effectiveGoalCallback, onOpenScheduledTasks = effectiveScheduledCallback,
+                        onOpenDocs = effectiveDocsCallback,
                         onOverlayChange = overlayCb,
                         nextTransitionSeq = { ++transitionSeq },
                     )

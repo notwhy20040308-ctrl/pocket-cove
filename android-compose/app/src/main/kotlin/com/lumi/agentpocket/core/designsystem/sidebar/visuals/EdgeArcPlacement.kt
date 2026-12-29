@@ -35,10 +35,13 @@ internal fun resolveEdgeHubPullPillLayout(
     density: Float,
 ): EdgeHubPullPillLayout {
     val safeDensity = density.coerceAtLeast(0.5f)
-    val margin = EDGE_ARC_SAFE_MARGIN_DP * safeDensity
+    val safeSpan = (safeBottom - safeTop).coerceAtLeast(0f)
+    val margin = minOf(EDGE_ARC_SAFE_MARGIN_DP * safeDensity, safeSpan * 0.1f)
     val pillW = (EDGE_INWARD_HUB_PILL_WIDTH_DP * safeDensity)
         .coerceAtMost((viewportWidth - margin * 2f).coerceAtLeast(1f))
-    val pillH = EDGE_INWARD_HUB_PILL_HEIGHT_DP * safeDensity
+    val nominalPillH = EDGE_INWARD_HUB_PILL_HEIGHT_DP * safeDensity
+    val maxSinglePillH = (safeSpan - margin * 2f).coerceAtLeast(0f)
+    val pillH = if (safeSpan > 0f) minOf(nominalPillH, maxSinglePillH) else 0f
     val clampedProgress = pullProgress.coerceIn(0f, 1f)
     val edgeGapPx = (EDGE_INWARD_HUB_REST_GAP_DP + EDGE_INWARD_HUB_GLIDE_TRAVEL_DP * clampedProgress) * safeDensity
 
@@ -190,12 +193,13 @@ internal fun resolveEdgeOrderedPillLayouts(
     val safeSpan = (safeBottom - safeTop).coerceAtLeast(0f)
     val margin = minOf(EDGE_ARC_SAFE_MARGIN_DP * safeDensity, safeSpan * 0.1f)
     val availableHeight = (safeSpan - margin * 2f).coerceAtLeast(0f)
+    val nominalPillH = EDGE_INWARD_HUB_PILL_HEIGHT_DP * safeDensity
     val desiredStepPx = when (count) {
-        2 -> maxOf(EDGE_DUAL_PILL_VERTICAL_OFFSET_DP * 2f * safeDensity, base.height + 10f * safeDensity)
-        3 -> maxOf(EDGE_TRIPLE_PILL_VERTICAL_OFFSET_DP * safeDensity, base.height + 10f * safeDensity)
-        else -> maxOf(EDGE_QUAD_PILL_VERTICAL_STEP_DP * safeDensity, base.height + 10f * safeDensity)
+        2 -> maxOf(EDGE_DUAL_PILL_VERTICAL_OFFSET_DP * 2f * safeDensity, nominalPillH + 10f * safeDensity)
+        3 -> maxOf(EDGE_TRIPLE_PILL_VERTICAL_OFFSET_DP * safeDensity, nominalPillH + 10f * safeDensity)
+        else -> maxOf(EDGE_QUAD_PILL_VERTICAL_STEP_DP * safeDensity, nominalPillH + 10f * safeDensity)
     }
-    val fullRequiredSpan = base.height + (count - 1).toFloat() * desiredStepPx
+    val fullRequiredSpan = nominalPillH + (count - 1).toFloat() * desiredStepPx
     if (count == 2 && availableHeight >= fullRequiredSpan) {
         val (upper, lower) = resolveEdgeDualPillLayouts(
             leftSide = leftSide,
@@ -230,7 +234,7 @@ internal fun resolveEdgeOrderedPillLayouts(
     val minTopPx = ceil(safeTop + margin)
     val safeBottomBound = floor(safeBottom - margin)
     val floorAvailable = (safeBottomBound - minTopPx).coerceAtLeast(0f)
-    val fullPillH = floor(base.height).coerceAtLeast(1f)
+    val fullPillH = floor(nominalPillH).coerceAtLeast(1f)
     val fullStepPx = ceil(desiredStepPx)
     val fullIntegerSpan = fullPillH + (count - 1).toFloat() * fullStepPx
     val minReadablePillH = maxOf(1f, floor(12f * safeDensity))
@@ -279,6 +283,41 @@ internal fun resolveEdgeOrderedPillLayouts(
         val topPx = firstTopPx + idx * stepPx
         base.copy(centerY = topPx + pillH / 2f, height = pillH)
     }
+}
+
+/**
+ * Shared single source of truth for effective edge-arc slots used by BOTH gesture classification/dispatch
+ * ([EdgeArcHandle]) and overlay rendering ([EdgeArcDockOverlay]). When the safe band cannot fit all
+ * desired peer slots without overlap, both gesture and rendering degrade together to `[OPEN_HUB]`.
+ */
+internal fun resolveEffectiveEdgeArcSlots(
+    dualEntriesAvailable: Boolean,
+    scheduledTasksAvailable: Boolean = false,
+    docsAvailable: Boolean = false,
+    leftSide: Boolean,
+    anchorY: Float,
+    viewportWidth: Float,
+    safeTop: Float,
+    safeBottom: Float,
+    density: Float,
+): List<EdgeArcDualTarget> {
+    val desired = resolveEdgeArcSlots(
+        dualEntriesAvailable = dualEntriesAvailable,
+        scheduledTasksAvailable = scheduledTasksAvailable,
+        docsAvailable = docsAvailable,
+    )
+    if (desired.size <= 1) return desired
+    val fitted = resolveEdgeOrderedPillLayouts(
+        count = desired.size,
+        leftSide = leftSide,
+        anchorY = anchorY,
+        pullProgress = 1f,
+        viewportWidth = viewportWidth,
+        safeTop = safeTop,
+        safeBottom = safeBottom,
+        density = density,
+    )
+    return if (fitted.size == desired.size) desired else listOf(EdgeArcDualTarget.OPEN_HUB)
 }
 
 /**

@@ -421,9 +421,10 @@ internal fun EdgeArcDockOverlay(
                         }
                     }
                 }
-            } else {
+            } else if (pillLayout.height > 0f) {
                 val pillWidthDp = with(density) { pillLayout.width.toDp() }
                 val pillHeightDp = with(density) { pillLayout.height.toDp() }
+                val compactSinglePill = pillLayout.height < 36f * density.density
 
                 Box(
                     modifier = Modifier
@@ -446,6 +447,7 @@ internal fun EdgeArcDockOverlay(
                             armed = pillArmedVisual,
                             night = night,
                             palette = palette,
+                            compactHeight = compactSinglePill,
                         )
                     } else {
                         LiquidGlassEdgeArcPill(
@@ -453,6 +455,7 @@ internal fun EdgeArcDockOverlay(
                             night = night,
                             palette = palette,
                             neonSpec = neonSpec,
+                            compactHeight = compactSinglePill,
                         )
                     }
                 }

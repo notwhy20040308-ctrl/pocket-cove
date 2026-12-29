@@ -583,7 +583,9 @@ class EdgeArcDockTest {
             assertTrue("60dp 3-slot rounded armed overlap at $i", aTop + h + armedExtra < bTop)
         }
 
-        // Exact R2 boundary #2: ultra-crushed 4px safe band (16..20px) degrades cleanly to emptyList() instead of overlapping
+        // Exact R2 boundary #2 + R3 degraded single-target sync & single-pill height clamp:
+        // ultra-crushed 4px safe band (16..20px) degrades BOTH layout and gesture slots to OPEN_HUB,
+        // and the fallback single Hub pill stays strictly within [16, 20] even when armed (1.08x).
         val crushed = resolveEdgeOrderedPillLayouts(
             count = 4,
             leftSide = true,
@@ -595,5 +597,42 @@ class EdgeArcDockTest {
             density = 1f,
         )
         assertTrue("Ultra-crushed viewport must degrade cleanly to emptyList()", crushed.isEmpty())
+
+        val crushedEffectiveSlots = resolveEffectiveEdgeArcSlots(
+            dualEntriesAvailable = true,
+            scheduledTasksAvailable = true,
+            docsAvailable = true,
+            leftSide = true,
+            anchorY = 18f,
+            viewportWidth = 400f,
+            safeTop = 16f,
+            safeBottom = 20f,
+            density = 1f,
+        )
+        assertEquals(listOf(EdgeArcDualTarget.OPEN_HUB), crushedEffectiveSlots)
+        val degradedTarget = classifyEdgeArcDualTarget(
+            goalModeActive = true,
+            armed = true,
+            dyDp = 0f,
+            dualEntriesAvailable = crushedEffectiveSlots.size >= 2,
+            scheduledTasksAvailable = EdgeArcDualTarget.VIEW_SCHEDULED_TASKS in crushedEffectiveSlots,
+            docsAvailable = EdgeArcDualTarget.VIEW_DOCS in crushedEffectiveSlots,
+        )
+        assertEquals(EdgeArcDualTarget.OPEN_HUB, degradedTarget)
+
+        val crushedSinglePill = resolveEdgeHubPullPillLayout(
+            leftSide = true,
+            anchorY = 18f,
+            pullProgress = 1f,
+            viewportWidth = 400f,
+            safeTop = 16f,
+            safeBottom = 20f,
+            density = 1f,
+        )
+        assertTrue("Degraded single pill top=${crushedSinglePill.top} must stay >= 16", crushedSinglePill.top >= 16f)
+        assertTrue("Degraded single pill bottom=${crushedSinglePill.bottom} must stay <= 20", crushedSinglePill.bottom <= 20f)
+        val armedSingleHalfH = crushedSinglePill.height * 0.5f * EDGE_INWARD_HUB_ARMED_SCALE
+        assertTrue(crushedSinglePill.centerY - armedSingleHalfH >= 16f)
+        assertTrue(crushedSinglePill.centerY + armedSingleHalfH <= 20f)
     }
 }
