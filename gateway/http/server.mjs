@@ -45,7 +45,7 @@ import { collaboration } from "./collaboration.mjs";
 import { deviceFileRoutes } from "./device-files.mjs";
 import { boardRoutes } from "../bff/board-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.306";
+const gatewayVersion = "0.1.0-coordination.307";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
