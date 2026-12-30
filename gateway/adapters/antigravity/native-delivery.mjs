@@ -222,8 +222,18 @@ export function createNativeDelivery(config, connection, execution, models, mode
     return { stopped: true, effective: "native_interrupt", interruptedTurnId: actualTurn, clearedQueueCount: 0 };
   }
 
+  function preSideEffectError(error) {
+    if (error instanceof HttpError) return Object.assign(error, { preSideEffect: true });
+    return error;
+  }
+
   async function createInIde(connection, { cwd, model, onCreated }) {
-    const models = await nativeRequest(connection, "GetCascadeModelConfigData", {}, 3500);
+    let models;
+    try {
+      models = await nativeRequest(connection, "GetCascadeModelConfigData", {}, 3500);
+    } catch (error) {
+      throw preSideEffectError(error);
+    }
     const profiles = models?.clientModelConfigs ?? [];
     rememberModelLabels(profiles);
     const profile = deliveryModel(profiles, models?.defaultOverrideModelConfig, model ?? nativeDefaultProfile);
@@ -295,13 +305,15 @@ export function createNativeDelivery(config, connection, execution, models, mode
 
   async function create({ cwd, initialMessage, model, effort, mode, onCreated }) {
     if (config?.connectionFile) {
-      return createInIde(await endpoint(), { cwd, model, onCreated });
+      let connection;
+      try { connection = await endpoint(); } catch (error) { throw preSideEffectError(error); }
+      return createInIde(connection, { cwd, model, onCreated });
     }
     if (config?.createIdeVersion) {
       const available = await endpoints();
       const candidates = selectCreateCandidates(available, config.createIdeVersion);
       if (!candidates.length) {
-        throw new HttpError(503, "ANTIGRAVITY_CREATE_IDE_UNAVAILABLE", "请确认用于新建会话的 Antigravity IDE 实例");
+        throw preSideEffectError(new HttpError(503, "ANTIGRAVITY_CREATE_IDE_UNAVAILABLE", "请确认用于新建会话的 Antigravity IDE 实例"));
       }
       if (candidates.length === 1) return createInIde(candidates[0], { cwd, model, onCreated });
       const target = workspaceKey(cwd);
@@ -313,7 +325,7 @@ export function createNativeDelivery(config, connection, execution, models, mode
       return createInIde(ranked[0].connection, { cwd, model, onCreated });
     }
     if (!(await executableReady())) {
-      throw new HttpError(503, "ANTIGRAVITY_CLI_UNAVAILABLE", "本机未配置可用的 Antigravity CLI (agy.exe)");
+      throw preSideEffectError(new HttpError(503, "ANTIGRAVITY_CLI_UNAVAILABLE", "本机未配置可用的 Antigravity CLI (agy.exe)"));
     }
     const args = [...(config.cliArgs ?? []), "-p", initialMessage, "--output-format", "stream-json"];
     if (model) args.push("--model", model);

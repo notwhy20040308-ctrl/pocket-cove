@@ -49,7 +49,19 @@ async function setup(t, { modelOverrides, nativeIde = false, createIdeVersion, i
   const nativeSends = [];
   const nativeStarts = [];
   const nativeRuns = new Map();
+  let failModelsStatus = 0;
+  let failStartStatus = 0;
   const stub = createServer(async (req, res) => {
+    if (req.url.endsWith("/GetCascadeModelConfigData") && failModelsStatus) {
+      res.writeHead(failModelsStatus, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "transient_model_config_error" }));
+      return;
+    }
+    if (req.url.endsWith("/StartCascade") && failStartStatus) {
+      res.writeHead(failStartStatus, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "start_cascade_ambiguous_error" }));
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     if (req.url.endsWith("/GetCascadeModelConfigData")) {
       res.end(JSON.stringify({
@@ -164,7 +176,9 @@ async function setup(t, { modelOverrides, nativeIde = false, createIdeVersion, i
     });
   };
 
-  return { root, workDir, configFile, codexQueue, agyLog, agTranscript, existingAgId, brain, nativeSends, nativeStarts, nativeRuns, api, start, close: () => gw.close() };
+  return { root, workDir, configFile, codexQueue, agyLog, agTranscript, existingAgId, brain, nativeSends, nativeStarts, nativeRuns, api, start, close: () => gw.close(),
+    setFailModelsStatus: (code) => { failModelsStatus = code; },
+    setFailStartStatus: (code) => { failStartStatus = code; } };
 }
 
 test("Antigravity IDE creation binds one native session and first input across retries", async (t) => {
@@ -221,6 +235,79 @@ test("Antigravity rejects ambiguous IDE versions and unsupported creation polici
   assert.equal((await unsupported.json()).error, "CREATE_POLICY_UNSUPPORTED");
   assert.equal(f.nativeStarts.length, 0);
   assert.equal(f.nativeSends.length, 0);
+});
+
+test("AP-465: pre-side-effect 503 ANTIGRAVITY_CREATE_IDE_UNAVAILABLE releases op claim for same-ID retry", async (t) => {
+  const f = await setup(t, { createIdeVersion: "configured", ideVersion: "other" });
+  const other = createServer((_req, res) => res.end(JSON.stringify({ trajectorySummaries: {} })));
+  other.listen(0, "127.0.0.1");
+  await once(other, "listening");
+  t.after(() => new Promise(resolve => other.close(resolve)));
+  const extraHub = join(f.root, "hub_12346.json");
+  await writeFile(extraHub, JSON.stringify({
+    httpPort: other.address().port, csrfToken: "ide-test", lsVersion: "another",
+  }));
+
+  const operationId = "iss-542-swan-trail-a6i-see-repro";
+  const payload = { agent: "antigravity", cwd: f.workDir, operationId, initialMessage: "Retry same op after pre-503" };
+  const create = () => f.api("/api/runtime/v1/sessions", { method: "POST", body: JSON.stringify(payload) });
+
+  // First attempt fails BEFORE StartCascade with 503 ANTIGRAVITY_CREATE_IDE_UNAVAILABLE.
+  const first = await create();
+  assert.equal(first.status, 503);
+  assert.equal((await first.json()).error, "ANTIGRAVITY_CREATE_IDE_UNAVAILABLE");
+  assert.equal(f.nativeStarts.length, 0);
+
+  // Lookup must NOT falsely claim receiptState=uncertain (no ghost session was created).
+  const lookup = await f.api("/api/runtime/v1/operations/" + operationId);
+  assert.equal(lookup.status, 404);
+
+  // Remove the conflicting Hub so the living IDE candidate becomes unambiguous, then retry with the EXACT SAME operationId.
+  await (await import("node:fs/promises")).unlink(extraHub);
+  await new Promise(r => setTimeout(r, 600));
+  const retry = await create();
+  assert.equal(retry.status, 201);
+  const created = await retry.json();
+  assert.equal(created.replayed, undefined);
+  assert.equal(f.nativeStarts.length, 1);
+  assert.equal(f.nativeSends.length, 1);
+  assert.equal(created.session.nativeId, f.nativeStarts[0].cascadeId);
+});
+
+test("AP-465: pre-StartCascade GetCascadeModelConfigData failure allows same-ID retry, while post-StartCascade stays uncertain", async (t) => {
+  const f = await setup(t, { createIdeVersion: "fixture" });
+  const opId = "ap465-model-preflight-retry";
+  const payload = { agent: "antigravity", cwd: f.workDir, operationId: opId, initialMessage: "Preflight failure test" };
+  const create = () => f.api("/api/runtime/v1/sessions", { method: "POST", body: JSON.stringify(payload) });
+
+  f.setFailModelsStatus(503);
+  const failed = await create();
+  assert.equal(failed.status, 502);
+  assert.equal(f.nativeStarts.length, 0);
+  assert.equal((await f.api("/api/runtime/v1/operations/" + opId)).status, 404);
+
+  f.setFailModelsStatus(0);
+  const ok = await create();
+  assert.equal(ok.status, 201);
+  assert.equal(f.nativeStarts.length, 1);
+  assert.equal(f.nativeSends.length, 1);
+
+  // Contrast: an error during StartCascade MAY have created a native session, so it MUST stay uncertain -> 409 on retry.
+  const uncertainOp = "ap465-post-start-uncertain";
+  const createUncertain = () => f.api("/api/runtime/v1/sessions", {
+    method: "POST",
+    body: JSON.stringify({ agent: "antigravity", cwd: f.workDir, operationId: uncertainOp, initialMessage: "Post-start error" }),
+  });
+  f.setFailStartStatus(503);
+  const failedStart = await createUncertain();
+  assert.equal(failedStart.status, 502);
+  const uncertainLookup = await f.api("/api/runtime/v1/operations/" + uncertainOp);
+  assert.equal(uncertainLookup.status, 200);
+  assert.deepEqual(await uncertainLookup.json(), { ok: true, operationId: uncertainOp, receiptState: "uncertain" });
+  f.setFailStartStatus(0);
+  const blockedRetry = await createUncertain();
+  assert.equal(blockedRetry.status, 409);
+  assert.equal((await blockedRetry.json()).error, "SESSION_CHANGE_UNCERTAIN");
 });
 
 test("session creation survives a disconnected client, reordered JSON and restart with one native submission", async (t) => {

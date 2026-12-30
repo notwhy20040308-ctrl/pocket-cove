@@ -183,3 +183,41 @@ test("turn action reads use a short-lived summary and refresh once on an owner m
   await actions.turnActionFacts("qa");
   assert.deepEqual(ages,[undefined,undefined,0]);
 });
+
+test("AP-465: transient probe timeout on a verified live Hub avoids 20s blackout and recovers quickly after eviction", { timeout: 10000 }, async t => {
+  const f = await setup(t);
+  let stall = false;
+  let calls = 0;
+  const openRes = new Set();
+  const port = await f.server((_req, res) => {
+    calls++;
+    if (stall) {
+      openRes.add(res);
+      res.on("close", () => openRes.delete(res));
+      return;
+    }
+    res.end(JSON.stringify({ workspaceInfos: [] }));
+  });
+  t.after(() => { for (const res of openRes) res.destroy(); });
+  await f.register(1, port);
+
+  // Initial discovery verifies the live Hub.
+  assert.deepEqual((await f.api.endpoints()).map(c => c.httpPort), [port]);
+  assert.equal(calls, 1);
+
+  // Under transient load (1st and 2nd consecutive timeouts), the verified live PID stays usable (no 20s blackout).
+  stall = true;
+  f.tick(2600);
+  assert.deepEqual((await f.api.endpoints()).map(c => c.httpPort), [port]);
+  f.tick(1600);
+  assert.deepEqual((await f.api.endpoints()).map(c => c.httpPort), [port]);
+
+  // On 3rd consecutive timeout the wedged Hub is evicted, but with short 1.5s negative TTL (not 20s).
+  f.tick(1600);
+  assert.deepEqual(await f.api.endpoints(), []);
+
+  // Once the Hub recovers, it is rediscovered after 1.5s rather than waiting 20s.
+  stall = false;
+  f.tick(1600);
+  assert.deepEqual((await f.api.endpoints()).map(c => c.httpPort), [port]);
+});

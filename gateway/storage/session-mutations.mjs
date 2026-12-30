@@ -41,6 +41,8 @@ export function sessionMutations(file) {
   )`);
   // Keep the existing retention table so older gateways also preserve these operation IDs.
   const retainMutation = db.prepare("INSERT OR IGNORE INTO slash_command_operations VALUES(?)");
+  const releaseClaim = db.prepare("DELETE FROM session_mutations WHERE id=? AND result IS NULL");
+  const releaseRetention = db.prepare("DELETE FROM slash_command_operations WHERE id=?");
   const expire = db.prepare("DELETE FROM session_mutations WHERE result IS NOT NULL AND started<? AND id NOT IN (SELECT id FROM slash_command_operations)");
   const saveCreation = db.prepare(`INSERT OR IGNORE INTO session_creations (
     session_id, create_operation_id, initial_operation_id, initial_message_sha256, initial_message_text,
@@ -90,6 +92,18 @@ export function sessionMutations(file) {
       fingerprint: sha(JSON.stringify([scope, payload])),
       normalized: sha(JSON.stringify([scope, canonical(payload)])),
     };
+  }
+
+  function releaseUncommittedClaim(id) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const removed = releaseClaim.run(id).changes;
+      if (removed) releaseRetention.run(id);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   function run(scope, input, execute, replayAliases = []) {
@@ -149,12 +163,17 @@ export function sessionMutations(file) {
       if (!deferred) finish.run(JSON.stringify({ value }), id);
       return value;
     }, (error) => {
-      if (error instanceof HttpError && ((!nativeRecorded && error.status < 500) || slashCommand)) {
+      if (error instanceof HttpError && !nativeRecorded && error.preSideEffect === true) {
+        if (pending.get(id) === job) pending.delete(id);
+        releaseUncommittedClaim(id);
+      } else if (error instanceof HttpError && ((!nativeRecorded && error.status < 500) || slashCommand)) {
         finish.run(JSON.stringify({ error: { status: error.status, code: error.code, message: error.message,
           ...(error.catalogRevision && { catalogRevision: error.catalogRevision }) } }), id);
       }
       throw error;
-    }).finally(() => pending.delete(id));
+    }).finally(() => {
+      if (pending.get(id) === job) pending.delete(id);
+    });
     pending.set(id, job);
     return priorCheckpoint ? job.then(value => ({ ...value, replayed: true })) : job;
   }

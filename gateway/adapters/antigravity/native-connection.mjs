@@ -88,22 +88,34 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   }
 
   async function probe(info, daemon) {
-    if (!processAlive(info)) return false;
-    const reachable = await new Promise(resolve => {
+    if (!processAlive(info)) return { ok: false, reason: "dead_pid" };
+    const tcp = await new Promise(resolve => {
       const socket = connect({ host: "127.0.0.1", port: info.httpPort });
       const finish = result => { socket.destroy(); resolve(result); };
-      socket.once("connect", () => finish(true));
-      socket.once("error", () => finish(false));
-      socket.setTimeout(80, () => finish(false));
+      socket.once("connect", () => finish("ok"));
+      socket.once("error", () => finish("error"));
+      socket.setTimeout(250, () => finish("timeout"));
     });
-    if (!reachable || !daemon) return reachable;
+    if (tcp === "error") return { ok: false, reason: "tcp_refused" };
+    if (tcp === "timeout") return { ok: false, reason: "tcp_timeout" };
+    if (!daemon) return { ok: true };
     // A recycled PID and an open TCP port alone do not identify a Hub.
-    const workspace = await request(info, "GetWorkspaceInfos", {}, 400).catch(() => undefined);
+    let workspaceTimedOut = false;
+    const workspace = await request(info, "GetWorkspaceInfos", {}, 1200).catch(error => {
+      if (error?.code === "UPSTREAM_TIMEOUT") workspaceTimedOut = true;
+      return undefined;
+    });
     if (typeof workspace?.homeDirUri === "string" || typeof workspace?.homeDirPath === "string" ||
-        Array.isArray(workspace?.workspaceInfos)) return true;
-    const response = await request(info, "GetAllCascadeTrajectories", { excludeSubtrajectories: true }, 800).catch(() => undefined);
-    return response?.trajectorySummaries != null && typeof response.trajectorySummaries === "object" &&
-      !Array.isArray(response.trajectorySummaries);
+        Array.isArray(workspace?.workspaceInfos)) return { ok: true };
+    if (workspaceTimedOut) return { ok: false, reason: "rpc_timeout" };
+    let trajectoriesTimedOut = false;
+    const response = await request(info, "GetAllCascadeTrajectories", { excludeSubtrajectories: true }, 1200).catch(error => {
+      if (error?.code === "UPSTREAM_TIMEOUT") trajectoriesTimedOut = true;
+      return undefined;
+    });
+    if (response?.trajectorySummaries != null && typeof response.trajectorySummaries === "object" &&
+        !Array.isArray(response.trajectorySummaries)) return { ok: true };
+    return { ok: false, reason: trajectoriesTimedOut ? "rpc_timeout" : "wrong_service" };
   }
 
   async function readEndpoint(file) {
@@ -114,18 +126,40 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
       if (previous?.stamp === stamp && previous.expires > clock()) {
         if (previous.connection && !processAlive(previous.connection)) {
           previous.connection = undefined;
+          previous.transientFailures = 0;
           previous.expires = clock() + 20000;
         }
         return previous.connection;
       }
+      const prevVerified = previous?.stamp === stamp && previous.connection && processAlive(previous.connection)
+        ? previous : undefined;
       const contents = await readFile(file, "utf8");
       const info = JSON.parse(contents.replace(/^\uFEFF/, ""));
       if (!Number.isInteger(info.httpPort) || info.httpPort < 1 || info.httpPort > 65535 ||
           typeof info.csrfToken !== "string" || !info.csrfToken || typeof info.lsVersion !== "string") return;
-      const available = await probe(info, !config.connectionFile);
-      const connection = available ? { ...info, registeredAt: Number(metadata.mtimeMs) } : undefined;
-      records.set(file, { stamp, connection, expires: clock() + (available ? 2500 : 20000) });
-      return connection;
+      const result = await probe(info, !config.connectionFile);
+      if (result.ok) {
+        const connection = { ...info, registeredAt: Number(metadata.mtimeMs) };
+        records.set(file, { stamp, connection, transientFailures: 0, expires: clock() + 2500 });
+        return connection;
+      }
+      const transient = result.reason === "rpc_timeout" || result.reason === "tcp_timeout";
+      if (transient && prevVerified && (prevVerified.transientFailures ?? 0) < 2) {
+        records.set(file, {
+          stamp,
+          connection: prevVerified.connection,
+          transientFailures: (prevVerified.transientFailures ?? 0) + 1,
+          expires: clock() + 1500,
+        });
+        return prevVerified.connection;
+      }
+      records.set(file, {
+        stamp,
+        connection: undefined,
+        transientFailures: 0,
+        expires: clock() + (transient ? 1500 : 20000),
+      });
+      return undefined;
     } catch { return undefined; }
   }
 
@@ -146,7 +180,10 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
       ports.add(connection.httpPort);
       return true;
     });
-    directoryCache = { stamp, available, expires: clock() + (available.length ? 2500 : 500) };
+    const nextExpire = available.length
+      ? Math.min(clock() + 2500, ...files.map(file => records.get(file)?.connection ? records.get(file).expires : Infinity))
+      : clock() + 500;
+    directoryCache = { stamp, available, expires: nextExpire };
     return available;
   }
 
@@ -223,14 +260,14 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   }
 
   async function trajectories(connection, excludeSubtrajectories = false) {
-    const view = await nativeRequest(connection, "GetAllCascadeTrajectories", { excludeSubtrajectories }, 1800);
+    const view = await nativeRequest(connection, "GetAllCascadeTrajectories", { excludeSubtrajectories }, 3500);
     return view?.trajectorySummaries;
   }
 
   async function windowWorkspaces(connection) {
     const paths = workspaceKeys(connection.workspaceUris ?? connection.workspace ?? connection.cwd);
     if (paths.length) return paths;
-    const response = await nativeRequest(connection, "GetWorkspaceInfos", {}, 1000).catch(() => undefined);
+    const response = await nativeRequest(connection, "GetWorkspaceInfos", {}, 1500).catch(() => undefined);
     return workspaceKeys(response?.workspaceInfos);
   }
 

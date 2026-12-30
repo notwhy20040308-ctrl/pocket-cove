@@ -21,7 +21,7 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
   }
   const { capabilities: { firstMessage }, session: adapter } = platform;
   if (!adapter?.create) {
-    throw new HttpError(501, "CREATE_UNAVAILABLE", "当前平台适配器暂未开放新建会话");
+    throw Object.assign(new HttpError(501, "CREATE_UNAVAILABLE", "当前平台适配器暂未开放新建会话"), { preSideEffect: true });
   }
   let resolvedCwd;
   if (cwd !== undefined && cwd !== null && String(cwd).trim() !== "") {
