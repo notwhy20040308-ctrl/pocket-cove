@@ -138,13 +138,19 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
       if (!Number.isInteger(info.httpPort) || info.httpPort < 1 || info.httpPort > 65535 ||
           typeof info.csrfToken !== "string" || !info.csrfToken || typeof info.lsVersion !== "string") return;
       const result = await probe(info, !config.connectionFile);
+      if (prevVerified && records.get(file) !== prevVerified) return undefined;
       if (result.ok) {
+        if (!processAlive(info)) {
+          records.set(file, { stamp, connection: undefined, transientFailures: 0, expires: clock() + 20000 });
+          return undefined;
+        }
         const connection = { ...info, registeredAt: Number(metadata.mtimeMs) };
         records.set(file, { stamp, connection, transientFailures: 0, expires: clock() + 2500 });
         return connection;
       }
       const transient = result.reason === "rpc_timeout" || result.reason === "tcp_timeout";
-      if (transient && prevVerified && (prevVerified.transientFailures ?? 0) < 2) {
+      const aliveNow = transient ? processAlive(info) : false;
+      if (transient && aliveNow && prevVerified && (prevVerified.transientFailures ?? 0) < 2) {
         records.set(file, {
           stamp,
           connection: prevVerified.connection,
@@ -157,7 +163,7 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
         stamp,
         connection: undefined,
         transientFailures: 0,
-        expires: clock() + (transient ? 1500 : 20000),
+        expires: clock() + (transient && aliveNow ? 1500 : 20000),
       });
       return undefined;
     } catch { return undefined; }
@@ -173,15 +179,20 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
       .filter(name => /^hub_[0-9]+\.json$/.test(name)).map(name => join(location, name));
     const present = new Set(files);
     for (const file of records.keys()) if (!present.has(file)) records.delete(file);
-    const candidates = await Promise.all(files.map(readEndpoint));
+    const pairs = await Promise.all(files.map(async file => [file, await readEndpoint(file)]));
     const ports = new Set();
-    const available = candidates.filter(connection => {
-      if (!connection || ports.has(connection.httpPort)) return false;
+    const available = [];
+    const activeExpiries = [];
+    for (const [file, connection] of pairs) {
+      if (!connection || ports.has(connection.httpPort)) continue;
+      const current = records.get(file);
+      if (!current || current.connection !== connection || !processAlive(connection)) continue;
       ports.add(connection.httpPort);
-      return true;
-    });
+      available.push(connection);
+      activeExpiries.push(current.expires);
+    }
     const nextExpire = available.length
-      ? Math.min(clock() + 2500, ...files.map(file => records.get(file)?.connection ? records.get(file).expires : Infinity))
+      ? Math.min(clock() + 2500, ...activeExpiries)
       : clock() + 500;
     directoryCache = { stamp, available, expires: nextExpire };
     return available;

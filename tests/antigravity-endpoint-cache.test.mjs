@@ -221,3 +221,70 @@ test("AP-465: transient probe timeout on a verified live Hub avoids 20s blackout
   f.tick(1600);
   assert.deepEqual((await f.api.endpoints()).map(c => c.httpPort), [port]);
 });
+
+test("AP-465 R1 P1: invalidated or exited Hub during an in-flight probe timeout is never resurrected", { timeout: 10000 }, async t => {
+  // Case 1: nativeRequest 502 invalidates cached record while re-probe is hanging and then times out.
+  const f1 = await setup(t);
+  let stallProbe = false;
+  const probeEntered = Promise.withResolvers();
+  const openRes = new Set();
+  const port1 = await f1.server((req, res) => {
+    if (req.url.endsWith("/Broken")) return res.writeHead(502).end();
+    if (stallProbe) {
+      openRes.add(res);
+      res.on("close", () => openRes.delete(res));
+      probeEntered.resolve();
+      return;
+    }
+    res.end(JSON.stringify({ workspaceInfos: [] }));
+  });
+  t.after(() => { for (const res of openRes) res.destroy(); });
+  await f1.register(1, port1);
+  const [oldConn] = await f1.api.endpoints();
+  assert.equal(oldConn.httpPort, port1);
+
+  stallProbe = true;
+  f1.tick(2600);
+  const inFlightScan = f1.api.endpoints();
+  await probeEntered.promise;
+  await assert.rejects(f1.api.nativeRequest(oldConn, "Broken", {}, 500));
+  assert.deepEqual(await inFlightScan, []);
+  f1.tick(600);
+  assert.deepEqual(await f1.api.endpoints(), []);
+
+  // Case 2: registered PID exits while re-probe is hanging and then times out.
+  const f2 = await setup(t);
+  let stall2 = false;
+  let pidAlive = true;
+  const probe2Entered = Promise.withResolvers();
+  const openRes2 = new Set();
+  const kill = process.kill.bind(process);
+  t.mock.method(process, "kill", (pid, signal) => {
+    if (pid === 2000000222) {
+      if (!pidAlive) throw new Error("dead");
+      return true;
+    }
+    return kill(pid, signal);
+  });
+  const port2 = await f2.server((_req, res) => {
+    if (stall2) {
+      openRes2.add(res);
+      res.on("close", () => openRes2.delete(res));
+      probe2Entered.resolve();
+      return;
+    }
+    res.end(JSON.stringify({ workspaceInfos: [] }));
+  });
+  t.after(() => { for (const res of openRes2) res.destroy(); });
+  await f2.register(1, port2, 2000000222);
+  assert.deepEqual((await f2.api.endpoints()).map(c => c.httpPort), [port2]);
+
+  stall2 = true;
+  f2.tick(2600);
+  const scanDuringExit = f2.api.endpoints();
+  await probe2Entered.promise;
+  pidAlive = false;
+  assert.deepEqual(await scanDuringExit, []);
+  f2.tick(600);
+  assert.deepEqual(await f2.api.endpoints(), []);
+});
